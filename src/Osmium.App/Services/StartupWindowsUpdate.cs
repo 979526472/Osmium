@@ -156,8 +156,53 @@ internal static partial class StartupWindowsUpdate
             AllowAutoRedirect = false,
             Proxy = LocalProxyPolicy.Instance
         });
-        return await new UpdateDownloadClient(client).CheckAsync(origin, arch, AppVersionInfo.Current, token)
-            .ConfigureAwait(false);
+        try
+        {
+            return await new UpdateDownloadClient(client).CheckAsync(origin, arch, AppVersionInfo.Current, token)
+                .ConfigureAwait(false);
+        }
+        catch (HttpRequestException error) when (error.StatusCode == System.Net.HttpStatusCode.UpgradeRequired)
+        {
+            await DiscardPendingOfferAsync(origin, arch).ConfigureAwait(false);
+            throw new NotSupportedException("A full Windows package is required.", error);
+        }
+    }
+
+    private static byte[] OfferIdentity(string state, Uri origin, string arch, UpdateEnvelope? offer)
+    {
+        // An exclusive reader can also prevent checking the signature. Bind that
+        // rejection to the current cache file, never to future downloads.
+        var file = new FileInfo(UpdateHandoff.PendingPath(state));
+        var id = offer?.Signature ?? $"{file.CreationTimeUtc.Ticks}:{file.LastWriteTimeUtc.Ticks}:{file.Length}";
+        return SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{origin.GetLeftPart(UriPartial.Authority)}|{arch}|{id}"));
+    }
+
+    private static async Task DiscardPendingOfferAsync(Uri origin, string arch)
+    {
+        string state = ReleaseIndex.StateDirectory(Root);
+        string pending = UpdateHandoff.PendingPath(state);
+        if (!File.Exists(pending)) return;
+        try
+        {
+            string gate = UpdateHandoff.LockPath(state);
+            ReleaseIndex.RequirePlainPath(gate);
+            using var lease = File.Open(gate, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            if (WindowsUpdateLocation.IsInstalling(Root) || WindowsUpdateLocation.RequiresRecovery(Root)) return;
+            UpdateEnvelope? offer = null;
+            try
+            {
+                offer = ReadPending(state, arch, origin, propagateIo: true);
+                if (offer == null) return;
+                File.Delete(pending);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                await ReleaseIndex.WriteAtomicAsync(pending + ".rejected", OfferIdentity(state, origin, arch, offer),
+                    CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+        // A busy updater or failed cleanup must not turn a 426 into an offline retry.
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
 
     private static bool IsNewerRelease(UpdateEnvelope envelope, string arch)
@@ -167,7 +212,7 @@ internal static partial class StartupWindowsUpdate
             Version.Parse(release.Version) > installed;
     }
 
-    private static UpdateEnvelope? ReadPending(string state, string arch, Uri origin)
+    private static UpdateEnvelope? ReadPending(string state, string arch, Uri origin, bool propagateIo = false)
     {
         try
         {
@@ -175,9 +220,20 @@ internal static partial class StartupWindowsUpdate
             if (pending?.Envelope == null || !string.Equals(pending.Origin, origin.GetLeftPart(UriPartial.Authority),
                 StringComparison.OrdinalIgnoreCase)) return null;
             _ = ReleaseIndex.Verify(pending.Envelope, arch);
+            var rejected = UpdateHandoff.PendingPath(state) + ".rejected";
+            if (File.Exists(rejected))
+            {
+                ReleaseIndex.RequirePlainPath(rejected);
+                using var input = File.OpenRead(rejected);
+                Span<byte> digest = stackalloc byte[SHA256.HashSizeInBytes];
+                input.ReadExactly(digest);
+                if (digest.SequenceEqual(OfferIdentity(state, origin, arch, pending.Envelope)) ||
+                    digest.SequenceEqual(OfferIdentity(state, origin, arch, null))) return null;
+            }
             return pending.Envelope;
         }
-        catch (Exception error) when (error is IOException or CryptographicException or JsonException or FormatException or InvalidDataException) { return null; }
+        catch (Exception error) when (error is CryptographicException or JsonException or FormatException or InvalidDataException ||
+            (!propagateIo && error is IOException or UnauthorizedAccessException)) { return null; }
     }
 
     private static string ReadSignalingServer(string root)
