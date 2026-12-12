@@ -17,6 +17,7 @@
 #include "MobileTransport.h"
 #include "OsmiumFec.h"
 #include "WanVideoPolicy.h"
+#include "VideoControlOrder.h"
 #include "VideoStreamLimits.h"
 #include <algorithm>
 #include <array>
@@ -728,6 +729,7 @@ struct Host {
     osmium::audio::AdaptiveAudioEncoding audioEncoding{128};
     std::atomic<bool> audioMuted{false};
     SpeakerMute speakerMute;
+    video::VideoControlOrder videoControls;
     uint16_t lastVirtualAudioAction = 0;
     AndroidAudioEngine micPlayback;
     OpusEncoder* audioEncoder = nullptr;
@@ -2280,6 +2282,7 @@ void Host::Process(const std::vector<uint8_t>& packet, uint64_t wireSequence) {
     const auto* data = packet.data();
     const auto* hdr = reinterpret_cast<const proto::AppPacketHeader*>(data);
     const auto type = static_cast<Type>(hdr->type);
+    const auto position = videoControls.Observe(*hdr);
     const size_t len = packet.size();
     if (type == Type::AudioPing || type == Type::AudioControl || type == Type::ClientMicAudioFrame) {
         if (!isExtendedDisplay) ProcessAudio(transport, packet);
@@ -2316,7 +2319,7 @@ void Host::Process(const std::vector<uint8_t>& packet, uint64_t wireSequence) {
             reconfigure = true;
         }
     } else if (type == Type::ControlSwitchDisplay && len == sizeof(proto::ControlSwitchDisplayPayload)) {
-        if (isExtendedDisplay) return;
+        if (isExtendedDisplay || !videoControls.AcceptDisplay(position)) return;
         const int index = reinterpret_cast<const proto::ControlSwitchDisplayPayload*>(data)->displayIndex;
         if (index >= 0 && static_cast<size_t>(index) < displays.size() && index != activeDisplay) {
             ReleaseMouse();
@@ -2326,26 +2329,20 @@ void Host::Process(const std::vector<uint8_t>& packet, uint64_t wireSequence) {
             reconfigure = true;
         }
     } else if (type == Type::ControlVideoParams && len == sizeof(proto::ControlVideoParamsPayload)) {
-        const auto* params = reinterpret_cast<const proto::ControlVideoParamsPayload*>(data);
-        const auto w = params->targetWidth >= 0 ? params->targetWidth : profile.desiredWidth;
-        const auto h = params->targetHeight >= 0 ? params->targetHeight : profile.desiredHeight;
-        const auto f = params->fps > 0 ? params->fps : profile.desiredFps;
-        const auto b = params->bitrateKbps > 0 ? params->bitrateKbps : profile.desiredBitrateKbps;
-        const auto hdrReq = params->enableHdr != 0 ? 1 : 0;
-        const bool hdrChanged = hdrReq != (profile.enableHdr != 0 ? 1 : 0);
+        const auto oldWidth = profile.desiredWidth, oldHeight = profile.desiredHeight;
+        const auto oldFps = profile.desiredFps, oldBitrate = profile.desiredBitrateKbps;
+        const bool oldHdr = profile.enableHdr != 0;
+        videoControls.Apply(position, *reinterpret_cast<const proto::ControlVideoParamsPayload*>(data), profile);
+        const bool hdrChanged = oldHdr != (profile.enableHdr != 0);
         if (hdrChanged) hdrFallback = false;
-        const bool relayRateChanged = b != profile.desiredBitrateKbps && f > 60 && OnRelay() &&
-            video::RelayCaptureFpsLimit(VideoBitrateLimit(b, true)) !=
+        const bool bitrateChanged = oldBitrate != profile.desiredBitrateKbps;
+        const bool relayRateChanged = bitrateChanged && profile.desiredFps > 60 && OnRelay() &&
+            video::RelayCaptureFpsLimit(VideoBitrateLimit(oldBitrate, true)) !=
             video::RelayCaptureFpsLimit(VideoBitrateLimit(profile.desiredBitrateKbps, true));
-        const bool captureChanged = w != profile.desiredWidth || h != profile.desiredHeight ||
-            f != profile.desiredFps || hdrChanged || relayRateChanged;
+        const bool captureChanged = oldWidth != profile.desiredWidth || oldHeight != profile.desiredHeight ||
+            oldFps != profile.desiredFps || hdrChanged || relayRateChanged;
         if (captureChanged) reconfigure = true;
-        else if (b != profile.desiredBitrateKbps) updatedBitrateLimit.store(VideoBitrateLimit(b, OnRelay()));
-        profile.desiredWidth = w;
-        profile.desiredHeight = h;
-        profile.desiredFps = f;
-        profile.desiredBitrateKbps = b;
-        profile.enableHdr = hdrReq;
+        else if (bitrateChanged) updatedBitrateLimit.store(VideoBitrateLimit(profile.desiredBitrateKbps, OnRelay()));
     } else if (type == Type::ControlTextFocus && !viewOnly && len == sizeof(proto::ControlTextFocusPayload)) {
         trackTextFocus = reinterpret_cast<const proto::ControlTextFocusPayload*>(data)->enabled != 0;
         lastFocusCheck = 0;

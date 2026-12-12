@@ -3856,6 +3856,9 @@ namespace
         uint16_t lastMouseMotionEpoch = 0;
         uint64_t lastAudioPosition = 0;
         uint64_t lastDisplayPosition = 0;
+        // Partial updates leave omitted fields available to earlier packets. HDR and YUV always travel together.
+        uint64_t lastWidthPosition = 0, lastHeightPosition = 0, lastFpsPosition = 0;
+        uint64_t lastBitratePosition = 0, lastColorPosition = 0;
         uint64_t lastKeyboardInputMs = 0;
         uint32_t lastKeyboardRequest = 0;
         keyboard::ReceiveOrder keyboardOrder;
@@ -4238,14 +4241,27 @@ namespace
                     proto::ControlVideoParamsPayload))
                 {
                     const auto* p = reinterpret_cast<const proto::ControlVideoParamsPayload*>(plain.data());
+                    const auto position = (p->hdr.flags & proto::kAppFlagHasActionSeq) && p->hdr.reserved
+                        ? ctx->actionDedup.PositionOf(p->hdr.reserved) : 0;
+                    const auto accept = [position](uint64_t& last)
+                    {
+                        if (!position) return true;
+                        if (position <= last) return false;
+                        last = position;
+                        return true;
+                    };
                     std::lock_guard<std::mutex> lock(ctx->cfgMutex);
                     HostVideoSettings settings = ctx->requestedVideoSettings;
-                    if (p->targetWidth >= 0) settings.width = p->targetWidth;
-                    if (p->targetHeight >= 0) settings.height = p->targetHeight;
-                    if (p->fps > 0) settings.fps = p->fps;
-                    if (p->bitrateKbps > 0) settings.bitrateKbps = p->bitrateKbps;
-                    settings.hdr = (p->enableHdr != 0);
-                    settings.yuv444 = (p->enableYuv444 != 0);
+                    if (p->targetWidth >= 0 && accept(lastWidthPosition)) settings.width = p->targetWidth;
+                    if (p->targetHeight >= 0 && accept(lastHeightPosition)) settings.height = p->targetHeight;
+                    if (p->fps > 0 && accept(lastFpsPosition)) settings.fps = p->fps;
+                    if (p->bitrateKbps > 0 && accept(lastBitratePosition)) settings.bitrateKbps = p->bitrateKbps;
+                    if (accept(lastColorPosition))
+                    {
+                        settings.hdr = (p->enableHdr != 0);
+                        settings.yuv444 = (p->enableYuv444 != 0);
+                    }
+                    if (settings == ctx->requestedVideoSettings) continue;
                     const bool requestedFpsChanged = ctx->requestedVideoSettings.fps != settings.fps;
                     ctx->requestedVideoSettings = settings;
                     settings = GetSessionVideoSettings(ctx, ctx->transport->GetTransportRoute());
