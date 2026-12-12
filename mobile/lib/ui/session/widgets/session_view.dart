@@ -132,7 +132,10 @@ class _SessionViewState extends State<SessionView>
   static bool _savedRailFolded = false;
 
   late final AnimationController _videoReveal;
-  final ValueNotifier<double> _keyboardCover = ValueNotifier(0);
+  final _keyboardCover = ValueNotifier<KeyboardCover>((
+    height: 0,
+    floating: null,
+  ));
   final GlobalKey _precisionDockBoundsKey = GlobalKey();
   late bool _railFolded = widget.initialRailFolded ?? _savedRailFolded;
   int _phoneImeRequest = 0;
@@ -645,7 +648,7 @@ class _SessionViewState extends State<SessionView>
                   : railExpanded
                   ? 0
                   : pad.bottom + foldedInset,
-              visibleHeight: _keyboardCover,
+              cover: _keyboardCover,
             ),
           ),
 
@@ -700,7 +703,7 @@ class _DraggableOsd extends StatefulWidget {
 
   final RemoteSessionController controller;
 
-  final ValueListenable<double> keyboardCover;
+  final ValueListenable<KeyboardCover> keyboardCover;
   final GlobalKey precisionDockBoundsKey;
   final double rightInset;
   final double bottomInset;
@@ -799,9 +802,10 @@ class _DraggableOsdState extends State<_DraggableOsd> {
         duration: OsmiumMotion.durationOr(context, OsmiumMotion.small),
         curve: Curves.easeOutCubic,
         padding: EdgeInsets.fromLTRB(pad.left + 8, pad.top + 8, right, bottom),
-        child: ValueListenableBuilder<double>(
+        child: ValueListenableBuilder<KeyboardCover>(
           valueListenable: widget.keyboardCover,
-          builder: (context, cover, _) {
+          builder: (context, bounds, _) {
+            final cover = bounds.height;
             final keyboard = cover > 0
                 ? math.max(ime, cover + widget.bottomInset)
                 : ime;
