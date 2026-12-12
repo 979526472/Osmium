@@ -12,3 +12,5 @@
 /.appanalyzer
 *.log
 .DS_Store
+/entry/libs/*/libosmiumdec.so
+/entry/libs/*/libosmiumaudio.so
