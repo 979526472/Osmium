@@ -187,6 +187,9 @@ public sealed partial class RemoteSessionWindow : Window
             byte pressed = PressedButtonOf(kind);
             if (released != 0)
             {
+                if (_openFlyoutCount == 0 &&
+                    TryComputeNormalizedVideoCoords(e.GetCurrentPoint(VideoInputSurface).Position, out float rx, out float ry))
+                    SendAbsoluteMouseImmediate(rx, ry, force: true);
                 NativeMethods.Osmium_ClientSendMouseButton(_clientHandle, released, 0);
             }
             else if (pressed != 0 && _openFlyoutCount == 0 &&

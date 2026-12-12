@@ -22,6 +22,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <initializer_list>
@@ -702,7 +703,12 @@ struct Host {
     std::array<int, std::size(mouse)> clickCount{};
     std::array<uint64_t, std::size(mouse)> lastClick{};
     std::array<CGPoint, std::size(mouse)> clickAt{};
+    int wheelRemainderX = 0, wheelRemainderY = 0;
     uint16_t lastAction = 0;
+    uint16_t mouseMotionEpoch = 0;
+    uint64_t newestAbsoluteMove = 0;
+    std::optional<CGPoint> postedMouse;
+    uint64_t postedMouseMs = 0;
     uint64_t lastKeyRequest = 0;
     CGEventSourceRef source = CGEventSourceCreate(kCGEventSourceStatePrivate);
     std::thread worker;
@@ -828,7 +834,7 @@ struct Host {
     void EncodeLatestAsKeyFrame();
     void Encode(CVPixelBufferRef image, CMTime pts);
     void SendFrame(CMSampleBufferRef sample);
-    void Process(const std::vector<uint8_t>& packet);
+    void Process(const std::vector<uint8_t>& packet, uint64_t wireSequence = 0);
     void SendStatus();
     bool CanMuteSpeaker() const {
         auto* audio = audioTransport.load();
@@ -863,7 +869,15 @@ struct Host {
         CGEventPost(screenLocked.load() ? kCGHIDEventTap : kCGSessionEventTap, event);
         CFRelease(event);
     }
+    void ReleaseMouse() {
+        for (size_t i = 0; i < buttons.size(); ++i) if (buttons[i]) Button(i, false, Cursor());
+        postedMouse.reset();
+    }
     CGPoint Cursor() const {
+        // CGEventPost is asynchronous. Keep the remote position through a drag or
+        // a burst of events, then let local mouse movement take over when idle.
+        if (postedMouse && (MobileTransport::NowMillis() - postedMouseMs <= 100 ||
+            std::find(buttons.begin(), buttons.end(), true) != buttons.end())) return *postedMouse;
         auto event = CGEventCreate(source);
         if (!event) return bounds.origin;
         auto point = CGEventGetLocation(event);
@@ -967,8 +981,9 @@ void Host::Run() {
 }
 
 void Host::ReleaseInput() {
+    wheelRemainderX = wheelRemainderY = 0;
     for (uint16_t vk = 0; vk < keys.size(); ++vk) Key(vk, false);
-    for (size_t i = 0; i < buttons.size(); ++i) if (buttons[i]) Button(i, false, Cursor());
+    ReleaseMouse();
 }
 
 bool Host::ShowPrivacyScreen() {
@@ -1277,12 +1292,13 @@ CaptureResult Host::RunCapture(uint64_t& recoveryDeadline) {
             while (!Stopping() && !reconfigure) {
                 @autoreleasepool {
                     if (output.captureError || secondaryOutput.captureError) break;
-                    const int received = transport.ReceiveEncrypted(packet, 25);
+                    uint64_t wireSequence = 0;
+                    const int received = transport.ReceiveEncrypted(packet, 25, &wireSequence);
                     const auto now = MobileTransport::NowMillis();
                     if (Stopping() || received < 0 || now - lastRx >= (OnRelay() ? 35000 : 15000)) break;
                     if (received > 0) {
                         lastRx = now;
-                        Process(packet);
+                        Process(packet, wireSequence);
                     }
                     if (hasCaptureFrame.load()) {
                         recoveryDeadline = 0;
@@ -2214,9 +2230,11 @@ void Host::Key(uint16_t vk, bool down, bool extended) {
 void Host::Button(size_t i, bool down, CGPoint pos) {
     if (i >= buttons.size() || buttons[i] == down) return;
     buttons[i] = down;
+    postedMouse = pos;
+    postedMouseMs = MobileTransport::NowMillis();
     const auto& m = mouse[i];
     if (down) {
-        const auto now = MobileTransport::NowMillis();
+        const auto now = postedMouseMs;
         clickCount[i] = (now - lastClick[i] <= 450 && std::hypot(pos.x - clickAt[i].x, pos.y - clickAt[i].y) <= 4)
             ? std::min(clickCount[i] + 1, 3) : 1;
         lastClick[i] = now;
@@ -2227,7 +2245,7 @@ void Host::Button(size_t i, bool down, CGPoint pos) {
     Post(event);
 }
 
-void Host::Process(const std::vector<uint8_t>& packet) {
+void Host::Process(const std::vector<uint8_t>& packet, uint64_t wireSequence) {
     if (packet.size() < sizeof(proto::AppPacketHeader)) return;
     const auto* data = packet.data();
     const auto* hdr = reinterpret_cast<const proto::AppPacketHeader*>(data);
@@ -2263,8 +2281,7 @@ void Host::Process(const std::vector<uint8_t>& packet) {
         desktopPairRequestId = request.requestId;
         const bool requested = request.enabled != 0 && CanStreamDesktopPair();
         if (requested != desktopPairRequested) {
-            for (size_t i = 0; i < buttons.size(); ++i)
-                if (buttons[i]) Button(i, false, Cursor());
+            ReleaseMouse();
             desktopPairRequested = requested;
             reconfigure = true;
         }
@@ -2272,7 +2289,7 @@ void Host::Process(const std::vector<uint8_t>& packet) {
         if (isExtendedDisplay) return;
         const int index = reinterpret_cast<const proto::ControlSwitchDisplayPayload*>(data)->displayIndex;
         if (index >= 0 && static_cast<size_t>(index) < displays.size() && index != activeDisplay) {
-            for (size_t i = 0; i < buttons.size(); ++i) if (buttons[i]) Button(i, false, Cursor());
+            ReleaseMouse();
             display = displays[index];
             hdrFallback = false;
             reconfigure = true;
@@ -2468,9 +2485,19 @@ void Host::Process(const std::vector<uint8_t>& packet) {
         Gamepad(*reinterpret_cast<const proto::InputGamepadPayload*>(data));
     } else if (type == Type::InputMouseMove && len == sizeof(proto::InputMouseMovePayload)) {
         auto* move = reinterpret_cast<const proto::InputMouseMovePayload*>(data);
+        if (move->motionEpoch != 0) {
+            if (mouseMotionEpoch && static_cast<int16_t>(move->motionEpoch - mouseMotionEpoch) < 0) return;
+            mouseMotionEpoch = move->motionEpoch;
+        }
+        if (move->motionFlags & proto::kMouseMotionFlagModeChange) return;
+        if (move->isAbsolute && wireSequence) {
+            if (wireSequence <= newestAbsoluteMove) return;
+            newestAbsoluteMove = wireSequence;
+        }
         bounds = CGDisplayBounds(display);
         if (!std::isfinite(move->xOrDeltaX) || !std::isfinite(move->yOrDeltaY) || CGRectIsEmpty(bounds)) return;
-        auto pos = Cursor();
+        const auto previous = Cursor();
+        auto pos = previous;
         auto pointerBounds = bounds;
         double x = move->xOrDeltaX, y = move->yOrDeltaY;
         if (move->isAbsolute && desktopPairActive.load() && displays.size() == 2) {
@@ -2485,9 +2512,19 @@ void Host::Process(const std::vector<uint8_t>& packet) {
         pos.y = move->isAbsolute ? pointerBounds.origin.y + y * pointerBounds.size.height : pos.y + y;
         pos.x = std::clamp(pos.x, CGRectGetMinX(pointerBounds), CGRectGetMaxX(pointerBounds) - 1);
         pos.y = std::clamp(pos.y, CGRectGetMinY(pointerBounds), CGRectGetMaxY(pointerBounds) - 1);
+        postedMouse = pos;
+        postedMouseMs = MobileTransport::NowMillis();
         for (size_t i = 0; i < buttons.size(); ++i) {
             if (!buttons[i]) continue;
-            Post(CGEventCreateMouseEvent(source, mouse[i].drag, pos, mouse[i].button));
+            // The client repeats the absolute position before each button edge.
+            if (previous.x == pos.x && previous.y == pos.y) return;
+            auto event = CGEventCreateMouseEvent(source, mouse[i].drag, pos, mouse[i].button);
+            if (event) {
+                CGEventSetIntegerValueField(event, kCGMouseEventClickState, clickCount[i]);
+                CGEventSetIntegerValueField(event, kCGMouseEventDeltaX, std::lround(pos.x - previous.x));
+                CGEventSetIntegerValueField(event, kCGMouseEventDeltaY, std::lround(pos.y - previous.y));
+            }
+            Post(event);
             return;
         }
         Post(CGEventCreateMouseEvent(source, kCGEventMouseMoved, pos, kCGMouseButtonLeft));
@@ -2496,8 +2533,12 @@ void Host::Process(const std::vector<uint8_t>& packet) {
         Button(static_cast<size_t>(btn->button) - 1, btn->isDown != 0, Cursor());
     } else if (type == Type::InputMouseWheel && len == sizeof(proto::InputMouseWheelPayload)) {
         auto* wheel = reinterpret_cast<const proto::InputMouseWheelPayload*>(data);
-        Post(CGEventCreateScrollWheelEvent(source, kCGScrollEventUnitPixel, 2,
-              static_cast<int>(wheel->deltaY) / 3, -static_cast<int>(wheel->deltaX) / 3));
+        const auto x = std::div(wheelRemainderX + wheel->deltaX, 3);
+        const auto y = std::div(wheelRemainderY + wheel->deltaY, 3);
+        wheelRemainderX = x.rem;
+        wheelRemainderY = y.rem;
+        if (x.quot || y.quot)
+            Post(CGEventCreateScrollWheelEvent(source, kCGScrollEventUnitPixel, 2, y.quot, -x.quot));
     } else if (type == Type::InputUnicodeText && len <= sizeof(*hdr) + 4096) {
         NSString* text = [[NSString alloc] initWithBytes:data + sizeof(*hdr) length:len - sizeof(*hdr)
             encoding:NSUTF8StringEncoding];
