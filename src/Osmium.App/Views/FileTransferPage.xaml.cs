@@ -39,7 +39,8 @@ public sealed partial class FileTransferPage : Page
     private int _localReadVersion;
     private string? _remoteError;
     private string? _notice;
-    private long _lastCompletedId;
+    private bool _refreshLocalPending;
+    private bool _refreshRemotePending;
 
     public FileTransferPage()
     {
@@ -150,8 +151,9 @@ public sealed partial class FileTransferPage : Page
 
     private bool CanUseWorkspace => _workspace != null && !_disconnected.IsCancellationRequested;
 
-    private bool PathsConfirmed => !_loadingRemote && !_readingLocal &&
-        LocalPath.Text == _localPath && RemotePath.Text == _remote?.Path;
+    private bool LocalPathConfirmed => !_readingLocal && LocalPath.Text == _localPath;
+    private bool RemotePathConfirmed => !_loadingRemote && RemotePath.Text == _remote?.Path;
+    private bool PathsConfirmed => LocalPathConfirmed && RemotePathConfirmed;
     private bool CanUpload => CanUseWorkspace && PathsConfirmed && _remote?.CanUpload == true;
     private bool CanDownload => CanUseWorkspace && PathsConfirmed && _localPath.Length > 0 && _remote?.CanDownload == true;
 
@@ -203,6 +205,8 @@ public sealed partial class FileTransferPage : Page
         if (_pageLifetime is not { } lifetime) return;
         var token = lifetime.Token;
         var version = ++_localReadVersion;
+        bool pending = _refreshLocalPending;
+        _refreshLocalPending = false;
         _readingLocal = true;
         RefreshControls();
         try
@@ -221,7 +225,7 @@ public sealed partial class FileTransferPage : Page
                 .OrderByDescending(item => item.Directory).ThenBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase)
                 .Select(item => new FileTransferEntryRow(item)).ToArray(), token);
             if (token.IsCancellationRequested || version != _localReadVersion) return;
-            _notice = null;
+            if (!pending || path != _localPath) _notice = null;
             _localPath = path;
             ToolTipService.SetToolTip(LocalPath, path);
             LocalFiles.ItemsSource = entries;
@@ -230,7 +234,10 @@ public sealed partial class FileTransferPage : Page
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
             if (!token.IsCancellationRequested && version == _localReadVersion)
+            {
+                if (pending && path != _localPath) _refreshLocalPending = true;
                 _notice = LocalizationService.GetString("FileTransfer_LocalReadFailed");
+            }
         }
         finally
         {
@@ -260,16 +267,17 @@ public sealed partial class FileTransferPage : Page
     {
         if (_workspace is not { } workspace || _loadingRemote || !CanUseWorkspace) return;
         var token = _disconnected;
+        bool pending = _refreshRemotePending;
+        _refreshRemotePending = false;
         _loadingRemote = true;
-        _notice = null;
-        _remoteError = null;
+        if (!pending || path != _remote?.Path) _notice = _remoteError = null;
         RefreshControls();
         try
         {
             var folder = await workspace.ListRemoteAsync(path, offset, token);
             if (token.IsCancellationRequested || !ReferenceEquals(workspace, _workspace)) return;
             _remote = folder;
-            if (folder.Limited) _remoteError = LocalizationService.GetString("FileTransfer_DirectoryLimited");
+            if (folder.Limited) _remoteError ??= LocalizationService.GetString("FileTransfer_DirectoryLimited");
             _offset = offset;
             PresentRemote();
         }
@@ -285,6 +293,7 @@ public sealed partial class FileTransferPage : Page
                     _offset = 0;
                     PresentRemote();
                 }
+                else if (pending && path != _remote?.Path) _refreshRemotePending = true;
             }
         }
         finally
@@ -361,7 +370,7 @@ public sealed partial class FileTransferPage : Page
         _queue = new FileWorkspaceQueue(workspace, App.Engine.SettingsService.Settings.ParallelFileTransfers);
         _jobRows.Clear();
         _rows.Clear();
-        _lastCompletedId = 0;
+        _refreshLocalPending = _refreshRemotePending = false;
         _attemptedInitial = false;
         try
         {

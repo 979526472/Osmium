@@ -38,7 +38,14 @@ public sealed partial class FileTransferPage
         }
         foreach (var job in items)
         {
-            if (_jobRows.TryGetValue(job.Id, out var row))
+            _jobRows.TryGetValue(job.Id, out var row);
+            // Defer each pane independently, even if the user clears the finished jobs.
+            if (job.State == FileJobState.Completed && row?.Completed != true)
+            {
+                if (job.Upload) _refreshRemotePending = true;
+                else _refreshLocalPending = true;
+            }
+            if (row != null)
                 row.Update(job);
             else
             {
@@ -71,16 +78,11 @@ public sealed partial class FileTransferPage
         CancelAll.IsEnabled = active;
         ClearFinished.IsEnabled = !active && items.Any(job => !job.Active);
 
-        if (!active && !_loadingRemote && CanUseWorkspace && _pageLifetime != null)
-        {
-            var saved = items.Where(job => job.Id > _lastCompletedId && job.State == FileJobState.Completed).ToArray();
-            if (saved.Length == 0) return;
-            _lastCompletedId = saved.Max(job => job.Id);
-            if (saved.Any(job => !job.Upload) && !_readingLocal && LocalFiles.SelectedItems.Count == 0)
-                _ = ReadLocalAsync(_localPath);
-            if (saved.Any(job => job.Upload) && RemoteFiles.SelectedItems.Count == 0)
-                _ = ReadRemoteAsync(_remote?.Path ?? "", 0);
-        }
+        if (active || !CanUseWorkspace || _pageLifetime == null) return;
+        if (_refreshLocalPending && LocalPathConfirmed && LocalFiles.SelectedItems.Count == 0)
+            _ = ReadLocalAsync(_localPath);
+        if (_refreshRemotePending && RemotePathConfirmed && RemoteFiles.SelectedItems.Count == 0)
+            _ = ReadRemoteAsync(_remote?.Path ?? "", 0);
     }
 
     internal static double Percentage(decimal bytes, decimal total, bool complete) =>
@@ -143,6 +145,7 @@ public sealed record FileTransferEntryRow(WorkspaceEntry Entry)
 public sealed class FileTransferJobRow : INotifyPropertyChanged
 {
     public long Id => Current.Id;
+    internal bool Completed => Current.State == FileJobState.Completed;
     private FileJobSnapshot Current { get; set; }
 
     internal FileTransferJobRow(FileJobSnapshot job) => Current = job;

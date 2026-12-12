@@ -51,9 +51,8 @@ class StandaloneFileChannel {
   Future<void> get ended => _ended.future;
 
   void start() {
-    if (_timer != null || _ended.isCompleted) return;
+    if (_clock.isRunning || _ended.isCompleted) return;
     _clock.start();
-    _timer = Timer.periodic(const Duration(milliseconds: 20), (_) => _poll());
     _poll();
   }
 
@@ -62,11 +61,16 @@ class StandaloneFileChannel {
   void _poll() {
     if (!_allowed() || !isP2pRoute(_route())) return close();
     final now = _clock.elapsedMilliseconds;
+    // Yield after a full batch, but only wait 20 ms when the queue is empty.
+    var delay = Duration.zero;
     for (var i = 0; i < 48; i++) {
       final packet = _receive(AuxTransferChannel.maxPortPacketBytes);
       if (packet.status == -2) continue;
       if (packet.status < 0) return close();
-      if (packet.status == 0) break;
+      if (packet.status == 0) {
+        delay = const Duration(milliseconds: 20);
+        break;
+      }
       if (packet.packetType != auxData) continue;
       if (packet.payload.length == 1 && packet.payload[0] == 0) return _finish();
       _lastReceived = now;
@@ -82,11 +86,12 @@ class StandaloneFileChannel {
       _lastSent = now;
       _sendDirect(Uint8List(0));
     }
+    _timer = Timer(delay, _poll);
   }
 
   void close() {
     if (_ended.isCompleted) return;
-    if (_timer != null) _sendDirect(_closePacket);
+    if (_clock.isRunning) _sendDirect(_closePacket);
     _finish();
   }
 
