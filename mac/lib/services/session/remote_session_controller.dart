@@ -2415,7 +2415,10 @@ class RemoteSessionController extends ChangeNotifier {
     );
   }
 
-  void switchDisplay(int displayIndex, {bool remember = true}) {
+  void switchDisplay(int displayIndex) =>
+      _switchDisplay(displayIndex, remember: true);
+
+  void _switchDisplay(int displayIndex, {required bool remember}) {
     if (_sessionHandle == null || isExtendedDisplay) return;
     engine.switchDisplay(_sessionHandle, displayIndex);
     if (!remember) return;
@@ -2587,7 +2590,7 @@ class RemoteSessionController extends ChangeNotifier {
           displays.where((d) => d.isPrimary).firstOrNull ??
           displays.first;
       if (target.index != _hostStatus.activeDisplayIndex) {
-        switchDisplay(target.index, remember: false);
+        _switchDisplay(target.index, remember: false);
       }
     }
     if (profile.privacyScreen == true &&
