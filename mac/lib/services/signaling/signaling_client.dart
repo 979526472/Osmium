@@ -331,6 +331,8 @@ class IncomingConnectEvent {
   final int stunPort;
 }
 
+typedef DeviceListOwner = ({String userId, int generation});
+
 class SignalingClient {
   SignalingClient() : _windowSend = null, _windowEnsure = null;
 
@@ -459,7 +461,9 @@ class SignalingClient {
   }
 
   final _stateCtrl = StreamController<SignalingConnectionState>.broadcast();
-  final _devicesCtrl = StreamController<List<AccountDeviceDto>>.broadcast();
+  DeviceListOwner? Function()? deviceListOwner;
+  final _devicesCtrl =
+      StreamController<(DeviceListOwner, List<AccountDeviceDto>)>.broadcast();
   final _incomingCtrl = StreamController<IncomingConnectEvent>.broadcast();
   final _hostAuthCtrl = StreamController<(String, String, String, bool)>.broadcast();
   Stream<IncomingConnectEvent> get incomingConnectStream =>
@@ -514,8 +518,9 @@ class SignalingClient {
   };
 
   Stream<SignalingConnectionState> get stateStream => _stateCtrl.stream;
-  Stream<List<AccountDeviceDto>> get accountDevicesStream =>
-      _devicesCtrl.stream;
+  Stream<List<AccountDeviceDto>> get accountDevicesStream => _devicesCtrl.stream
+      .where((event) => event.$1 == deviceListOwner?.call())
+      .map((event) => event.$2);
   Stream<bool> get accountAuthStatusStream => _accountAuthCtrl.stream;
   Stream<String> get accountRevokedStream => _accountRevokedCtrl.stream;
   bool get isAccountAuthenticated => _registered && _accountAuthenticated;
@@ -1277,15 +1282,18 @@ class SignalingClient {
         break;
 
       case 'account_devices_sync':
-        if (_ltoken.isEmpty) break;
-        _accountAuthenticated = true;
+        final owner = deviceListOwner?.call();
+        if (_ltoken.isEmpty || owner == null || root['userId'] != owner.userId) {
+          break;
+        }
         final rawDevices = root['devices'];
         if (rawDevices is List) {
           final list = rawDevices
               .whereType<Map<String, dynamic>>()
               .map(AccountDeviceDto.fromJson)
               .toList();
-          _devicesCtrl.add(list);
+          _accountAuthenticated = true;
+          _devicesCtrl.add((owner, list));
         }
         break;
 

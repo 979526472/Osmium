@@ -2298,6 +2298,7 @@ class AccountService {
       final resp = await _sendAuthed(
         'POST',
         '/api/account/devices/rename',
+        scope: requestScope,
         body: {
           'device_id': normalizedId,
           'custom_name': customName.trim(),
@@ -2330,6 +2331,7 @@ class AccountService {
       final resp = await _sendAuthed(
         'POST',
         '/api/account/devices/remove',
+        scope: requestScope,
         body: {'device_id': normalizedId},
       );
       final parsed = _parseEnvelope<List<AccountDeviceDto>>(resp, (m) {

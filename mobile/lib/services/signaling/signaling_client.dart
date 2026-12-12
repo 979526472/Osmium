@@ -200,6 +200,8 @@ class ExtendedDisplayInviteEvent {
   final String hostUserName;
 }
 
+typedef DeviceListOwner = ({String userId, int generation});
+
 class SignalingClient {
   static const _relayTransportCaps = [
     'kcp-v1',
@@ -262,7 +264,9 @@ class SignalingClient {
   String get serverUrl => _serverUrl;
 
   final _stateCtrl = StreamController<SignalingConnectionState>.broadcast();
-  final _devicesCtrl = StreamController<List<AccountDeviceDto>>.broadcast();
+  DeviceListOwner? Function()? deviceListOwner;
+  final _devicesCtrl =
+      StreamController<(DeviceListOwner, List<AccountDeviceDto>)>.broadcast();
   final _challengeCtrl = StreamController<ConnectChallengeEvent>.broadcast();
   final _authVerifiedCtrl = StreamController<String>.broadcast();
   final _bridgeReadyCtrl = StreamController<BridgeReadyEvent>.broadcast();
@@ -296,8 +300,9 @@ class SignalingClient {
   final _activityCtrl = StreamController<DateTime>.broadcast();
 
   Stream<SignalingConnectionState> get stateStream => _stateCtrl.stream;
-  Stream<List<AccountDeviceDto>> get accountDevicesStream =>
-      _devicesCtrl.stream;
+  Stream<List<AccountDeviceDto>> get accountDevicesStream => _devicesCtrl.stream
+      .where((event) => event.$1 == deviceListOwner?.call())
+      .map((event) => event.$2);
   Stream<bool> get accountAuthStatusStream => _accountAuthCtrl.stream;
   Stream<String> get accountRevokedStream => _accountRevokedCtrl.stream;
   bool get isAccountAuthenticated => _registered && _accountAuthenticated;
@@ -972,15 +977,18 @@ class SignalingClient {
         break;
 
       case 'account_devices_sync':
-        if (_ltoken.isEmpty) break;
-        _accountAuthenticated = true;
+        final owner = deviceListOwner?.call();
+        if (_ltoken.isEmpty || owner == null || root['userId'] != owner.userId) {
+          break;
+        }
         final rawDevices = root['devices'];
         if (rawDevices is List) {
           final list = rawDevices
               .whereType<Map<String, dynamic>>()
               .map(AccountDeviceDto.fromJson)
               .toList();
-          _devicesCtrl.add(list);
+          _accountAuthenticated = true;
+          _devicesCtrl.add((owner, list));
         }
         break;
 
