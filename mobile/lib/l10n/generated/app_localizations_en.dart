@@ -770,6 +770,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get microphone => 'Microphone';
 
   @override
+  String get micPlaybackHint => 'Your voice may play on the remote device.';
+
+  @override
   String get virtualAudioDevice => 'Virtual audio device';
 
   @override

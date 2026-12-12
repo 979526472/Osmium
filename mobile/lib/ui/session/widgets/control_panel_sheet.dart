@@ -178,10 +178,11 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
   }
 
   Future<void> _pickAndSendFile() async {
+    if (!widget.controller.canSendFiles) return;
     await FilePermissionService.ensureFilePickerAccess(
       platformBridge: widget.controller.platformBridge,
     );
-    if (!mounted) return;
+    if (!mounted || !widget.controller.canSendFiles) return;
     FilePickerResult? result;
     try {
       result = await FilePicker.platform.pickFiles();
@@ -1083,7 +1084,7 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // Card 1: File Transfer (Image 7)
-          if (!ctrl.viewOnlyLocked)
+          if (ctrl.canSendFiles)
             _MoreActionCard(
               icon: Icons.drive_file_move_outlined,
               title: isZh ? '文件传输' : context.l10n.sendFile,
@@ -1184,7 +1185,8 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
               onTap: _openPortMapping,
             ),
             const SizedBox(height: 10),
-
+          ],
+          if (!ctrl.viewOnly) ...[
             // Card 5: Send Clipboard
             _MoreActionCard(
               icon: Icons.content_paste_go_rounded,
@@ -1200,12 +1202,17 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
           // Card 6: Audio passthrough toggles
           if (!ctrl.viewOnlyLocked) SessionGroup(
             children: [
-              SessionToggleRow(
-                label: context.l10n.microphone,
-                value: ctrl.micEnabled,
-                onChanged: (_) => ctrl.toggleMicPassthrough(),
-              ),
-              _panelDivider(),
+              if (ctrl.canUseMic) ...[
+                SessionToggleRow(
+                  label: context.l10n.microphone,
+                  subtitle: ctrl.hostStatus.micMode == HostMicMode.virtualInput
+                      ? null
+                      : context.l10n.micPlaybackHint,
+                  value: ctrl.micEnabled,
+                  onChanged: (_) => ctrl.toggleMicPassthrough(),
+                ),
+                _panelDivider(),
+              ],
               SessionToggleRow(
                 label: context.l10n.virtualAudioDevice,
                 value: ctrl.virtualSpeaker,

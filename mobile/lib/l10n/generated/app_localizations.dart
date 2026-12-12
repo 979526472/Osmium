@@ -1327,6 +1327,12 @@ abstract class AppLocalizations {
   /// **'Microphone'**
   String get microphone;
 
+  /// No description provided for @micPlaybackHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Your voice may play on the remote device.'**
+  String get micPlaybackHint;
+
   /// No description provided for @virtualAudioDevice.
   ///
   /// In en, this message translates to:

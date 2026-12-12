@@ -714,9 +714,11 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
             _item(
               _session.micEnabled
                   ? '关闭麦克风'
-                  : status.micPlayback
+                  : status.supportsVirtualMic
+                  ? '麦克风直通'
+                  : status.micMode == HostMicMode.playback
                   ? '在被控端播放麦克风'
-                  : '麦克风直通',
+                  : '开启麦克风（可能在被控端播放）',
               _session.canUseMic ? _session.toggleMicPassthrough : null,
             ),
         ],
