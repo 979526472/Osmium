@@ -738,6 +738,12 @@ struct Host {
     std::atomic<bool> pendingEncode{false};
     std::atomic<bool> encoderClosing{false};
     std::mutex frameMutex;
+    std::vector<uint8_t> avccScratch;
+    std::vector<uint8_t> annexBScratch;
+    std::vector<uint8_t> videoChunkScratch;
+    std::vector<uint8_t> videoParityScratch;
+    FecFramePlan fecPlan;
+    std::vector<uint8_t> fecPadScratch;
     std::mutex auxMutex;
     std::deque<std::vector<uint8_t>> auxPackets;
     // Last sent keyframe kept for NACK-driven chunk repair.
@@ -1460,8 +1466,9 @@ bool Host::SetupEncoder() {
     const int route = transport.GetRoute();
     const bool relay = route == static_cast<int>(TransportRoute::CloudRelay);
     encoderUsesRelay = relay;
+    const int ceiling = VideoBitrateLimit(profile.desiredBitrateKbps, relay);
     int targetFps = cap(profile.desiredFps > 0 ? profile.desiredFps : 60, 10,
-        cap(config.maxFps, 10, relay ? 60 : video::kMaxStreamFps));
+        cap(config.maxFps, 10, relay ? video::RelayCaptureFpsLimit(ceiling) : video::kMaxStreamFps));
     if (displayMode.refreshRate >= 24.0 && displayMode.refreshRate < targetFps) {
         targetFps = static_cast<int>(std::lround(displayMode.refreshRate));
     }
@@ -1473,7 +1480,6 @@ bool Host::SetupEncoder() {
     mode = video::FitVideoMode(mode, nonzeroMinimum(config.maxWidth, 320), nonzeroMinimum(config.maxHeight, 240));
     mode = video::FitVideoMode(mode, nonzeroMinimum(profile.desiredWidth * (paired ? 2 : 1), 320),
         nonzeroMinimum(profile.desiredHeight, 240));
-    const int ceiling = VideoBitrateLimit(profile.desiredBitrateKbps, relay);
     bitrate.store(ceiling);
     updatedBitrateLimit.store(0);
     NSMutableDictionary* specification = [NSMutableDictionary dictionary];
@@ -1867,7 +1873,10 @@ void Host::Encode(CVPixelBufferRef image, CMTime pts) {
         const auto lastFailure = lastVideoSendFailureMs.load();
         const bool pressured = lastFailure && now >= lastFailure && now - lastFailure < 600;
         const bool delay = pathBaselineRttMs && rtt >= pathBaselineRttMs + std::max(90U, pathBaselineRttMs / 2);
-        target = bitrateProbe.Observe(now, rtt, loss, trafficKbps, target, currentBitrate, ceiling, false, pressured || delay);
+        const auto path = relay ? video::BitrateProbePath::Relay :
+            (route == static_cast<int>(TransportRoute::LanIPv4) ? video::BitrateProbePath::Lan : video::BitrateProbePath::Wan);
+        target = bitrateProbe.Observe(now, rtt, loss, trafficKbps, target, currentBitrate, ceiling, false,
+                                     pressured || delay, path, fps > 60);
         if ((loss >= 50U || (delay && loss >= 10U) || (pressured && loss >= 20U)) &&
             now - lastBitrateChange >= 800) {
             target = std::min(target, std::max(500, currentBitrate * 3 / 4));
@@ -1916,8 +1925,18 @@ void Host::SendFrame(CMSampleBufferRef sample) {
     size_t setCount = 0;
     if (parameterSet(format, 0, nullptr, nullptr, &setCount, &nalLength) != noErr ||
         nalLength < 1 || nalLength > 4) return;
-    std::vector<uint8_t> avcc(bytes), annexB;
-    if (CMBlockBufferCopyDataBytes(buffer, 0, bytes, avcc.data()) != noErr) return;
+    char* memory = nullptr;
+    size_t contiguous = 0;
+    const uint8_t* avcc = nullptr;
+    if (CMBlockBufferGetDataPointer(buffer, 0, &contiguous, nullptr, &memory) == noErr && memory && contiguous >= bytes) {
+        avcc = reinterpret_cast<const uint8_t*>(memory);
+    } else {
+        avccScratch.resize(bytes);
+        if (CMBlockBufferCopyDataBytes(buffer, 0, bytes, avccScratch.data()) != noErr) return;
+        avcc = avccScratch.data();
+    }
+    auto& annexB = annexBScratch;
+    annexB.clear();
     annexB.reserve(bytes + 256);
     const auto appendNal = [&annexB](const uint8_t* begin, size_t size) {
         annexB.insert(annexB.end(), {0, 0, 0, 1});
@@ -1934,7 +1953,7 @@ void Host::SendFrame(CMSampleBufferRef sample) {
         size_t size = 0;
         for (int i = 0; i < nalLength; ++i) size = (size << 8) | avcc[offset++];
         if (!size || size > bytes - offset) return;
-        appendNal(avcc.data() + offset, size);
+        appendNal(avcc + offset, size);
         offset += size;
     }
     const int route = transport.GetRoute();
@@ -1956,8 +1975,10 @@ void Host::SendFrame(CMSampleBufferRef sample) {
         forceKey.store(true);
         return;
     }
-    std::vector<uint8_t> packet(sizeof(proto::VideoChunkHeader) + chunkSize);
+    auto& packet = videoChunkScratch;
+    packet.resize(sizeof(proto::VideoChunkHeader) + chunkSize);
     auto* hdr = reinterpret_cast<proto::VideoChunkHeader*>(packet.data());
+    std::memset(hdr, 0, sizeof(*hdr));
     hdr->frameId = ++frame;
     hdr->totalChunks = static_cast<uint16_t>(chunks);
     hdr->codecId = static_cast<uint8_t>(hevc ? proto::VideoCodecId::HEVC : proto::VideoCodecId::H264);
@@ -1971,8 +1992,6 @@ void Host::SendFrame(CMSampleBufferRef sample) {
         chunks >= 1 && chunks <= 65535;
     uint32_t lossPermille = 0;
     int congLevel = 0;
-    FecFramePlan fecPlan;
-    std::vector<uint8_t> fecPadScratch;
     if (fecWanted) {
         lossPermille = lastPeerLossSteps.load(std::memory_order_relaxed) * 2U;
         congLevel = lossPermille >= 40 ? 2 : (lossPermille >= 15 ? 1 : 0);
@@ -2019,8 +2038,10 @@ void Host::SendFrame(CMSampleBufferRef sample) {
     }
     if (fecWanted && fecPlan.parityTotal) {
         const size_t shardBytes = fecPlan.shardBytes;
-        std::vector<uint8_t> fecPacket(sizeof(proto::VideoFecHeader) + shardBytes);
+        auto& fecPacket = videoParityScratch;
+        fecPacket.resize(sizeof(proto::VideoFecHeader) + shardBytes);
         auto* fh = reinterpret_cast<proto::VideoFecHeader*>(fecPacket.data());
+        std::memset(fh, 0, sizeof(*fh));
         const bool paceWan = !relay && !lan;
         const int pacingBitrate = pathBitrate.load();
         const uint64_t rateKbps = paceWan ? video::WanPacingRateKbps(
@@ -2265,8 +2286,11 @@ void Host::Process(const std::vector<uint8_t>& packet) {
         const auto hdrReq = params->enableHdr != 0 ? 1 : 0;
         const bool hdrChanged = hdrReq != (profile.enableHdr != 0 ? 1 : 0);
         if (hdrChanged) hdrFallback = false;
+        const bool relayRateChanged = b != profile.desiredBitrateKbps && f > 60 && OnRelay() &&
+            video::RelayCaptureFpsLimit(VideoBitrateLimit(b, true)) !=
+            video::RelayCaptureFpsLimit(VideoBitrateLimit(profile.desiredBitrateKbps, true));
         const bool captureChanged = w != profile.desiredWidth || h != profile.desiredHeight ||
-            f != profile.desiredFps || hdrChanged;
+            f != profile.desiredFps || hdrChanged || relayRateChanged;
         if (captureChanged) reconfigure = true;
         else if (b != profile.desiredBitrateKbps) updatedBitrateLimit.store(VideoBitrateLimit(b, OnRelay()));
         profile.desiredWidth = w;

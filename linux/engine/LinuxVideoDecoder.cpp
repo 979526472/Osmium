@@ -36,9 +36,16 @@ class LinuxFrameSink {
 public:
     LinuxFrameSink(LinuxFrameReady notify, void* context) : notify_(notify), context_(context) {}
 
-    void Present(std::shared_ptr<const LinuxPixelFrame> frame) {
+    std::shared_ptr<LinuxPixelFrame> Acquire() {
+        std::lock_guard lock(mutex_);
+        if (spare_ && spare_.use_count() == 1) return std::move(spare_);
+        return std::make_shared<LinuxPixelFrame>();
+    }
+
+    void Present(std::shared_ptr<LinuxPixelFrame> frame) {
         std::lock_guard lock(mutex_);
         if (!notify_) return;
+        spare_ = std::move(frame_);
         frame_ = std::move(frame);
         notify_(context_);
     }
@@ -51,6 +58,7 @@ public:
     void Detach() {
         std::lock_guard lock(mutex_);
         frame_.reset();
+        spare_.reset();
         notify_ = nullptr;
     }
 
@@ -58,7 +66,8 @@ private:
     std::mutex mutex_;
     LinuxFrameReady notify_;
     void* context_;
-    std::shared_ptr<const LinuxPixelFrame> frame_;
+    std::shared_ptr<LinuxPixelFrame> frame_;
+    std::shared_ptr<LinuxPixelFrame> spare_;
 };
 
 namespace {
@@ -205,7 +214,7 @@ uint32_t LinuxVideoDecoder::DrainLocked(uint64_t* renderedCaptureUs) {
         const auto* coefficients = sws_getCoefficients(matrix);
         sws_setColorspaceDetails(converter_, coefficients, raw->color_range == AVCOL_RANGE_JPEG,
                                  coefficients, 1, 0, 1 << 16, 1 << 16);
-        auto frame = std::make_shared<LinuxPixelFrame>();
+        auto frame = surface_->Acquire();
         frame->width = raw->width;
         frame->height = raw->height;
         const auto bytes = static_cast<size_t>(frame->width) * frame->height * 4;

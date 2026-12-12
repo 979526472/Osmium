@@ -455,6 +455,9 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         }
         m_PanelUnk.Reset();
         m_SwapChain.Reset();
+        m_PresentDeferred = false;
+        m_HasPresented = false;
+        m_NonblockingPresent = true;
         m_Factory.Reset();
         m_Context.Reset();
         m_Device.Reset();
@@ -594,6 +597,9 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
             }
         }
         m_SwapChain.Reset();
+        m_PresentDeferred = false;
+        m_HasPresented = false;
+        m_NonblockingPresent = true;
         m_Factory.Reset();
         m_Context.Reset();
         m_Device.Reset();
@@ -1318,6 +1324,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
             m_D2DRenderTarget.Reset();
             m_BackbufferVpOutView.Reset();
             m_BackbufferRtv.Reset();
+            m_HasPresented = false;
             const HRESULT hr = m_SwapChain->ResizeBuffers(0, static_cast<UINT>(m_WindowWidth),
                 static_cast<UINT>(m_WindowHeight), format, desc.Flags);
             if (SUCCEEDED(hr)) bufferFormat = format;
@@ -1826,10 +1833,17 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
             {
                 // A swap-chain failure cannot be repaired by re-decoding or changing draw paths.
                 drewAny = true;
-                if (PresentSwapChainLocked((forceImmediatePresent || !m_Vsync.load()) ? 0U : 1U))
+                const auto presentStart = NowMicros();
+                if (PresentSwapChainLocked((forceImmediatePresent || !m_Vsync.load()) ? 0U : 1U,
+                                           forceImmediatePresent && !isKeyFrame))
                 {
                     ++output.presented;
                 }
+                else if (m_PresentDeferred)
+                {
+                    ++output.deferred;
+                }
+                output.presentUs += NowMicros() - presentStart;
             }
             av_frame_unref(m_Frame);
         }
@@ -1860,11 +1874,24 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         return false;
     }
 
-    bool ClientVideoDecoder::PresentSwapChainLocked(UINT syncInterval)
+    bool ClientVideoDecoder::PresentSwapChainLocked(UINT syncInterval, bool newerFrameReady)
     {
         const int32_t syncMode = GetAdvancedTuning().presentSyncMode.load(std::memory_order_relaxed);
         const UINT effectiveSyncInterval = (syncMode == 1) ? 0U : (syncMode == 2 ? 1U : syncInterval);
-        const HRESULT hr = m_SwapChain->Present(effectiveSyncInterval, 0);
+        const bool canDefer = newerFrameReady && !m_PresentDeferred && m_NonblockingPresent &&
+            effectiveSyncInterval == 0 && m_HasPresented;
+        HRESULT hr = m_SwapChain->Present(effectiveSyncInterval, canDefer ? DXGI_PRESENT_DO_NOT_WAIT : 0);
+        if (canDefer && hr == DXGI_ERROR_WAS_STILL_DRAWING)
+        {
+            m_PresentDeferred = true;
+            return false;
+        }
+        if (canDefer && (hr == DXGI_ERROR_INVALID_CALL || hr == DXGI_ERROR_UNSUPPORTED || hr == E_INVALIDARG))
+        {
+            m_NonblockingPresent = false;
+            hr = m_SwapChain->Present(effectiveSyncInterval, 0);
+        }
+        m_PresentDeferred = false;
         m_DiagLastPresentHr.store(static_cast<uint32_t>(hr), std::memory_order_relaxed);
         if (FAILED(hr))
         {
@@ -1877,6 +1904,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         }
         // DXGI_STATUS_OCCLUDED is non-negative but no frame was presented.
         if (hr != S_OK) return false;
+        m_HasPresented = true;
         m_DesktopPairDisplayed.store(m_RenderDesktopPair, std::memory_order_relaxed);
         m_SnapshotPending = false;
         m_DiagActualPresents.fetch_add(1, std::memory_order_relaxed);

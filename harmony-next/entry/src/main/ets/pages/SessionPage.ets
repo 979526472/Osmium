@@ -40,7 +40,7 @@ struct SessionPage {
   @State viewOnly: boolean = false;
   @State clipboardOn: boolean = true;
   @State showTools: boolean = false;
-  @State preset: number = 2;
+  @State preset: number = -1;
   @State phase: string = 'requesting';
   @State phaseDetail: string = '正在联络目标主机';
   @State streamStarted: boolean = false;
@@ -61,6 +61,13 @@ struct SessionPage {
   private surfaceId: string = '';
   private decoderReady: boolean = false;
   private decoderMime: number = 0;
+  private decoderWidth: number = 0;
+  private decoderHeight: number = 0;
+  private outputSampleAt: number = 0;
+  private outputSampleCount: number = -1;
+  private lastRecoveryAt: number = 0;
+  private presetWidths: number[] = [1280, 1920, 2560, 3840];
+  private presetRates: number[] = [60, 90, 120, 144];
   private touchMoved: boolean = false;
   private touchLastX: number = 0;
   private touchLastY: number = 0;
@@ -145,7 +152,7 @@ struct SessionPage {
     };
     ctrl.onSnapshot = (snap: SessionSnapshot) => {
       this.latency = snap.latencyMs;
-      this.fps = snap.fps;
+      this.sampleOutputRate();
       this.bitrate = Math.round(snap.bitrateKbps / 100) / 10;
       if (this.startedAt > 0) {
         this.elapsed = Math.floor((Date.now() - this.startedAt) / 1000);
@@ -204,6 +211,8 @@ struct SessionPage {
       targetH = 2160;
     }
     const targetFps = Math.max(24, Math.min(165, Math.round(Store.getNumber('fps', 60))));
+    const presetIndex = this.presetWidths.indexOf(targetW);
+    this.preset = presetIndex >= 0 && this.presetRates[presetIndex] === targetFps ? presetIndex : -1;
     let customBitrate = 0;
     const customMbps = Store.getNumber('bitrateMbps', 0);
     if (customMbps > 0) {
@@ -283,7 +292,8 @@ struct SessionPage {
     if (this.surfaceId.length === 0) {
       return;
     }
-    if (this.decoderReady && this.decoderMime === codecId) {
+    if (this.decoderReady && this.decoderMime === codecId &&
+      this.decoderWidth === width && this.decoderHeight === height) {
       return;
     }
     this.releaseDecoder();
@@ -298,8 +308,31 @@ struct SessionPage {
     }
     // Native counters can span multiple decoders, including a retry on the same page.
     this.outputBaseline = this.outputCount();
+    this.outputSampleCount = this.outputBaseline;
+    this.outputSampleAt = Date.now();
+    this.lastRecoveryAt = this.outputSampleAt;
     this.decoderMime = codecId;
+    this.decoderWidth = width;
+    this.decoderHeight = height;
     this.controller?.requestIdr();
+  }
+
+  private sampleOutputRate(): void {
+    if (!this.decoderReady) {
+      this.fps = 0;
+      return;
+    }
+    const now = Date.now();
+    const elapsed = now - this.outputSampleAt;
+    if (elapsed >= 0 && elapsed < 500) return;
+    const count = this.outputCount();
+    if (elapsed > 0 && this.outputSampleCount >= 0 && count >= this.outputSampleCount) {
+      this.fps = Math.round((count - this.outputSampleCount) * 1000 / elapsed);
+    } else {
+      this.fps = 0;
+    }
+    this.outputSampleCount = count;
+    this.outputSampleAt = now;
   }
 
   private outputCount(): number {
@@ -351,7 +384,11 @@ struct SessionPage {
   private pushVideoFrame(data: Uint8Array, isKey: boolean): void {
     if (this.decoderReady) {
       try {
-        dec.pushFrame(data, 0, data.length, isKey);
+        const queued = dec.pushFrame(data, 0, data.length, isKey);
+        if (queued < 0 && Date.now() - this.lastRecoveryAt >= 400) {
+          this.lastRecoveryAt = Date.now();
+          this.controller?.requestIdr();
+        }
       } catch (e) {
       }
       this.pushedFrames++;
@@ -685,15 +722,9 @@ struct SessionPage {
     .borderRadius(13)
     .backgroundColor(this.preset === index ? C.brand : (this.isDark ? '#1B2130' : '#F4F7FC'))
     .onClick(() => {
-      this.preset = index;
-      if (index === 0) {
-        this.fps = 60;
-      } else if (index === 1) {
-        this.fps = 90;
-      } else if (index === 2) {
-        this.fps = 120;
-      } else {
-        this.fps = 144;
+      const width = this.presetWidths[index];
+      if (this.controller?.setVideoMode(width, width * 9 / 16, this.presetRates[index])) {
+        this.preset = index;
       }
     })
   }

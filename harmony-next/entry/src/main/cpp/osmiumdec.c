@@ -33,6 +33,12 @@
 #define MIME_H264 "video/avc"
 #define MIME_HEVC "video/hevc"
 #define QUEUE_CAP 6
+#define INPUT_CAP 32
+
+typedef struct {
+  uint32_t index;
+  OH_AVBuffer *buffer;
+} DecoderInput;
 
 typedef struct {
   uint8_t *data;
@@ -49,8 +55,10 @@ typedef struct {
   int head;
   int tail;
   int count;
-  int pending_index;
-  OH_AVBuffer *pending_buffer;
+  DecoderInput pending[INPUT_CAP];
+  int input_head;
+  int input_count;
+  int need_key;
   int started;
   int mime; /* 1 = H.264, 2 = HEVC */
   int width;
@@ -75,7 +83,6 @@ static void decoder_once(void) {
   pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
   pthread_mutex_init(&g.lock, &attr);
   pthread_mutexattr_destroy(&attr);
-  g.pending_index = -1;
 }
 
 static int64_t now_us(void) {
@@ -94,36 +101,27 @@ static void clear_queue_locked(void) {
   }
   g.head = 0;
   g.tail = 0;
-  g.pending_index = -1;
-  g.pending_buffer = NULL;
+}
+
+static void discard_backlog_locked(void) {
+  g.dropped += g.count;
+  clear_queue_locked();
+}
+
+static void retain_input_locked(uint32_t index, OH_AVBuffer *buffer) {
+  if (g.input_count == INPUT_CAP || buffer == NULL) return;
+  int slot = (g.input_head + g.input_count) % INPUT_CAP;
+  g.pending[slot] = (DecoderInput){index, buffer};
+  g.input_count++;
 }
 
 static int queue_push_locked(const uint8_t *data, int32_t size, uint32_t flags) {
   if (data == NULL || size <= 0) {
     return 0;
   }
-  const int is_key = (flags & AVCODEC_BUFFER_FLAGS_SYNC_FRAME) != 0;
   if (g.count >= QUEUE_CAP) {
-    /* Live stream: keep the queue short so latency stays bounded. */
-    if (is_key) {
-      while (g.count > 0) {
-        Frame *old = &g.queue[g.head];
-        free(old->data);
-        old->data = NULL;
-        g.head = (g.head + 1) % QUEUE_CAP;
-        g.count--;
-        g.dropped++;
-      }
-      g.head = 0;
-      g.tail = 0;
-    } else {
-      Frame *old = &g.queue[g.head];
-      free(old->data);
-      old->data = NULL;
-      g.head = (g.head + 1) % QUEUE_CAP;
-      g.count--;
-      g.dropped++;
-    }
+    g.dropped++;
+    return 0;
   }
   uint8_t *copy = (uint8_t *)malloc((size_t)size);
   if (copy == NULL) {
@@ -150,6 +148,7 @@ static int feed_index_locked(uint32_t index, OH_AVBuffer *buffer, Frame *f) {
   const int32_t cap = OH_AVBuffer_GetCapacity(buffer);
   if (addr == NULL || cap <= 0 || f->size > cap) {
     LOGW("input buffer too small (cap=%{public}d need=%{public}d)", cap, f->size);
+    if (addr != NULL && cap > 0) retain_input_locked(index, buffer);
     g.dropped++;
     return 0;
   }
@@ -164,12 +163,14 @@ static int feed_index_locked(uint32_t index, OH_AVBuffer *buffer, Frame *f) {
   attr.flags = f->flags;
   if (OH_AVBuffer_SetBufferAttr(buffer, &attr) != AV_ERR_OK) {
     LOGE("SetBufferAttr failed");
+    retain_input_locked(index, buffer);
     g.dropped++;
     return 0;
   }
   const OH_AVErrCode rc = OH_VideoDecoder_PushInputBuffer(g.codec, index);
   if (rc != AV_ERR_OK) {
     g.last_error = (int)rc;
+    g.dropped++;
     LOGW("PushInputBuffer failed rc=%{public}d", (int)rc);
     return 0;
   }
@@ -203,27 +204,24 @@ static void on_stream_changed(OH_AVCodec *codec, OH_AVFormat *format, void *user
 }
 
 static void on_need_input(OH_AVCodec *codec, uint32_t index, OH_AVBuffer *buffer, void *userData) {
-  (void)codec;
   (void)userData;
   pthread_mutex_lock(&g.lock);
-  if (!g.started) {
+  if (!g.started || g.codec != codec || buffer == NULL) {
     pthread_mutex_unlock(&g.lock);
     return;
   }
   if (g.count == 0) {
-    if (g.pending_index < 0) {
-      g.pending_index = (int)index;
-      g.pending_buffer = buffer;
-    }
-    pthread_mutex_unlock(&g.lock);
-    return;
-  }
-  Frame *f = &g.queue[g.head];
-  if (feed_index_locked(index, buffer, f)) {
-    free(f->data);
-    f->data = NULL;
+    retain_input_locked(index, buffer);
+  } else {
+    Frame frame = g.queue[g.head];
+    g.queue[g.head].data = NULL;
     g.head = (g.head + 1) % QUEUE_CAP;
     g.count--;
+    if (!feed_index_locked(index, buffer, &frame)) {
+      discard_backlog_locked();
+      g.need_key = 1;
+    }
+    free(frame.data);
   }
   pthread_mutex_unlock(&g.lock);
 }
@@ -278,6 +276,9 @@ static void destroy_codec_locked(void) {
     pthread_mutex_lock(&g.lock);
   }
   clear_queue_locked();
+  g.input_head = 0;
+  g.input_count = 0;
+  g.need_key = 0;
   g.eos = 0;
   g.last_pts = 0;
   g.last_error = 0;
@@ -463,9 +464,9 @@ static napi_value js_create(napi_env env, napi_callback_info info) {
   }
   const OH_AVErrCode prc = OH_VideoDecoder_Prepare(codec);
   if (prc == AV_ERR_OK) {
+    g.started = 1;
     const OH_AVErrCode src = OH_VideoDecoder_Start(codec);
     if (src == AV_ERR_OK) {
-      g.started = 1;
       ok = 1;
       LOGI("decoder started mime=%{public}d %{public}dx%{public}d surface=%{public}s",
            mime, width, height, surface_id);
@@ -507,51 +508,45 @@ static napi_value js_push_frame(napi_env env, napi_callback_info info) {
   napi_get_value_int64(env, argv[1], &offset);
   napi_get_value_int64(env, argv[2], &length);
   if (argc > 3) napi_get_value_bool(env, argv[3], &is_key);
-  if (length <= 0) {
+  if (length <= 0 && offset >= 0 && (uint64_t)offset <= total) {
     length = (int64_t)total - offset;
   }
-  if (offset < 0 || length <= 0 || (size_t)offset + (size_t)length > total) {
+  if (offset < 0 || length <= 0 || length > INT32_MAX ||
+      (uint64_t)offset > total || (size_t)length > total - (size_t)offset) {
     LOGE("bad frame span off=%{public}lld len=%{public}lld total=%{public}zu",
          (long long)offset, (long long)length, total);
     return NULL;
   }
 
   pthread_mutex_lock(&g.lock);
-  int consumed = 0;
   if (g.started) {
     const uint32_t flags = is_key ? (uint32_t)AVCODEC_BUFFER_FLAGS_SYNC_FRAME
                                   : (uint32_t)AVCODEC_BUFFER_FLAGS_NONE;
-    if (g.pending_index >= 0 && g.pending_buffer != NULL) {
-      /* Re-offer the buffer the codec lent us before any frame arrived. */
-      Frame tmp;
-      tmp.data = (uint8_t *)data + span_offset + offset;
-      tmp.size = (int32_t)length;
-      tmp.pts = now_us();
-      tmp.flags = flags;
-      if (feed_index_locked((uint32_t)g.pending_index, g.pending_buffer, &tmp)) {
-        g.pending_index = -1;
-        g.pending_buffer = NULL;
-        consumed = 1;
-        if (is_key) {
-          /* A fresh key frame supersedes any queued backlog. */
-          while (g.count > 0) {
-            Frame *old = &g.queue[g.head];
-            free(old->data);
-            old->data = NULL;
-            g.head = (g.head + 1) % QUEUE_CAP;
-            g.count--;
-            g.dropped++;
-          }
-          g.head = 0;
-          g.tail = 0;
-        }
+    if (is_key) {
+      discard_backlog_locked();
+      g.need_key = 0;
+    }
+    if (g.need_key) {
+      g.dropped++;
+    } else {
+      uint8_t *bytes = (uint8_t *)data + span_offset + offset;
+      int accepted;
+      if (g.input_count > 0 && g.count == 0) {
+        DecoderInput input = g.pending[g.input_head];
+        g.input_head = (g.input_head + 1) % INPUT_CAP;
+        g.input_count--;
+        Frame frame = {bytes, (int32_t)length, now_us(), flags};
+        accepted = feed_index_locked(input.index, input.buffer, &frame);
+      } else {
+        accepted = queue_push_locked(bytes, (int32_t)length, flags);
+      }
+      if (!accepted) {
+        discard_backlog_locked();
+        g.need_key = 1;
       }
     }
-    if (!consumed) {
-      queue_push_locked((const uint8_t *)data + span_offset + offset, (int32_t)length, flags);
-    }
   }
-  const int64_t queued = g.count;
+  const int64_t queued = g.need_key ? -1 : g.count;
   pthread_mutex_unlock(&g.lock);
 
   napi_value result;

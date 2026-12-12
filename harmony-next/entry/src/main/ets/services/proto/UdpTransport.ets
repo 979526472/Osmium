@@ -31,6 +31,8 @@ export class UdpTransport {
 
   private maxRecvSeq: number = 0;
   private recvSeen: Uint8Array = new Uint8Array(64);
+  private lossBoundary: number = -1;
+  private receivedForLoss: number = 0;
 
   onFrame: ((frame: WireFrame) => void) | null = null;
   onEstablished: ((endpoint: string) => void) | null = null;
@@ -204,9 +206,25 @@ export class UdpTransport {
     if (!this.acceptSequence(frame.sequence)) {
       return;
     }
+    if (this.lossBoundary < 0) this.lossBoundary = frame.sequence - 1;
+    if (frame.sequence > this.lossBoundary) this.receivedForLoss++;
     if (this.onFrame !== null) {
       this.onFrame(frame);
     }
+  }
+
+  sampleLossPermille(): number {
+    const grace = 16;
+    const boundary = this.maxRecvSeq - grace;
+    const expected = boundary - this.lossBoundary;
+    if (this.lossBoundary < 0 || expected < 32) return 0;
+    let pending = 0;
+    for (let i = 0; i < grace; i++) pending += this.recvSeen[i];
+    const received = this.receivedForLoss - pending;
+    this.receivedForLoss = pending;
+    this.lossBoundary = boundary;
+    if (expected > 65536) return 0;
+    return Math.ceil(Math.max(0, expected - received) * 1000 / expected);
   }
 
   private adoptPeer(address: string, port: number): void {
@@ -245,12 +263,8 @@ export class UdpTransport {
       if (adv >= 64) {
         this.recvSeen.fill(0);
       } else {
-        for (let i = 63; i >= adv; i--) {
-          this.recvSeen[i] = this.recvSeen[i - adv];
-        }
-        for (let i = 0; i < adv; i++) {
-          this.recvSeen[i] = 0;
-        }
+        this.recvSeen.copyWithin(adv, 0, 64 - adv);
+        this.recvSeen.fill(0, 0, adv);
       }
       this.recvSeen[0] = 1;
       this.maxRecvSeq = seq;

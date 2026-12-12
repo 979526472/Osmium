@@ -4,6 +4,7 @@
 #include "PulseStream.h"
 #include "LinuxDesktop.h"
 #include "VideoStreamLimits.h"
+#include "VideoStage.h"
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -20,9 +21,11 @@ extern "C" {
 #include <cmath>
 #include <cstring>
 #include <deque>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <sstream>
+#include <string>
 #include <system_error>
 #include <thread>
 
@@ -110,8 +113,10 @@ VideoProfile ChooseProfile(const DisplayInfo& display, const CaptureLimits& limi
     const auto cap = [](int a, int b, int limit) {
         return std::min({a > 0 ? a : limit, b > 0 ? b : limit, limit});
     };
+    const int bitrate = std::max(250, cap(limits.bitrate,
+        request.desiredBitrateKbps > 0 ? request.desiredBitrateKbps : 8000, relay ? 8000 : 500000));
     const int targetFps = std::max(10, cap(limits.fps, request.desiredFps > 0 ? request.desiredFps : 30,
-                                          relay ? 60 : video::kMaxStreamFps));
+                                          relay ? video::RelayCaptureFpsLimit(bitrate) : video::kMaxStreamFps));
     auto mode = video::FitVideoMode({display.width, display.height, targetFps},
                                     relay ? 1920 : video::kMaxStreamWidth, relay ? 1080 : video::kMaxStreamHeight);
     mode = video::FitVideoMode(mode, limits.width, limits.height);
@@ -119,8 +124,7 @@ VideoProfile ChooseProfile(const DisplayInfo& display, const CaptureLimits& limi
     const int codec = limits.codec > 0 ? limits.codec : request.codecPreference;
     return {
         mode.width, mode.height, mode.fps,
-        std::max(250, cap(limits.bitrate, request.desiredBitrateKbps > 0 ? request.desiredBitrateKbps : 8000,
-                          relay ? 8000 : 500000)),
+        bitrate,
         codec == static_cast<int>(proto::VideoCodecId::HEVC) ||
             (codec == 0 && (mode.width > 4096 || mode.height > 4096))
     };
@@ -193,15 +197,22 @@ private:
         codec_->rc_buffer_size = static_cast<int>(codec_->bit_rate / 4);
         codec_->max_b_frames = 0;
         codec_->gop_size = profile.fps * 2;
-        codec_->thread_count = 4;
+        const bool highThroughput = profile.fps > 60 || profile.width * profile.height > 1920 * 1080;
+        const unsigned int cores = std::thread::hardware_concurrency();
+        const unsigned int workers = highThroughput && cores > 8 ? std::min(cores / 2, 12U) : 4U;
+        codec_->thread_count = static_cast<int>(workers);
         AVDictionary* opts = nullptr;
         av_dict_set(&opts, "preset", "ultrafast", 0);
         av_dict_set(&opts, "tune", "zerolatency", 0);
         av_dict_set(&opts, "forced-idr", "1", 0);
-        if (encoder->id == AV_CODEC_ID_HEVC)
-            av_dict_set(&opts, "x265-params", "annexb=1:repeat-headers=1:pools=2:frame-threads=1:log-level=error", 0);
-        else
+        if (encoder->id == AV_CODEC_ID_HEVC) {
+            const auto pool = highThroughput && cores >= 8 ? std::min(workers, 8U) : 2U;
+            const auto params = "annexb=1:repeat-headers=1:pools=" + std::to_string(pool) +
+                ":frame-threads=1:log-level=error";
+            av_dict_set(&opts, "x265-params", params.c_str(), 0);
+        } else {
             av_dict_set(&opts, "x264-params", "annexb=1:repeat-headers=1", 0);
+        }
         const int result = avcodec_open2(codec_, encoder, &opts);
         av_dict_free(&opts);
         if (result < 0) return false;
@@ -255,6 +266,7 @@ public:
 private:
     bool ConfigureVideo(const VideoProfile& profile) {
         if (requestedProfile_ == profile) return true;
+        requestedProfile_ = {};
         video::VideoMode mode{profile.width, profile.height, profile.fps};
         auto candidate = profile;
         if (!video::OpenVideoMode(mode, [&](const video::VideoMode& size) {
@@ -273,7 +285,7 @@ private:
     void Process(const std::vector<uint8_t>& packet, uint64_t wireSequence);
     void ProcessAudio(MobileTransport& channel, const std::vector<uint8_t>& packet);
     void Audio(const float* samples, uint32_t frames);
-    void SendFrame(const AVPacket& source, uint64_t capturedAt, bool desktopPair);
+    void SendFrame(const AVPacket& source, uint64_t capturedAt, bool desktopPair, int route, uint8_t codecId);
     void SendStatus(int displayIndex, int route, bool desktopPair);
     void Input(Type, const std::vector<uint8_t>& packet);
     void QueueMouseMove(const proto::InputMouseMovePayload& move, uint64_t wireSequence);
@@ -307,6 +319,7 @@ private:
     std::atomic<bool> forceKey_{true};
     uint64_t lastKeyRequest_ = 0;
     uint32_t frameId_ = 0;
+    std::vector<uint8_t> videoPacket_;
     uint16_t lastAction_ = 0;
     bool hasAction_ = false;
     std::optional<MouseMove> pendingMouseMove_;
@@ -397,6 +410,19 @@ bool Host::RefreshDisplays() {
 }
 
 void Host::RunVideo() {
+    struct FreePacket {
+        void operator()(AVPacket* packet) const noexcept { av_packet_free(&packet); }
+    };
+    struct Delivery {
+        std::unique_ptr<AVPacket, FreePacket> packet;
+        uint64_t capturedAt;
+        bool paired;
+        int route;
+        uint8_t codecId;
+    };
+    video::VideoStage<Delivery> sender([this](Delivery& job) {
+        SendFrame(*job.packet, job.capturedAt, job.paired, job.route, job.codecId);
+    });
     auto nextStatus = Clock::time_point{};
     auto nextFrame = Clock::now();
     int lastDisplay = -1;
@@ -434,6 +460,7 @@ void Host::RunVideo() {
         const bool paired = pair.has_value();
         const bool changed = displayIndex != lastDisplay || route != lastRoute || requested != requestedProfile_ ||
             paired != lastDesktopPair;
+        if (changed) sender.Wait();
         if (!ConfigureVideo(requested)) {
             if (!paired) break;
             std::lock_guard lock(videoSettingsMutex_);
@@ -451,7 +478,11 @@ void Host::RunVideo() {
             lastDesktopPair = paired;
         }
 
-        nextFrame = Clock::now() + std::chrono::microseconds(1000000 / profile_.fps);
+        const auto interval = std::chrono::duration_cast<Clock::duration>(
+            std::chrono::nanoseconds(1'000'000'000 / profile_.fps));
+        const auto now = Clock::now();
+        if (changed || now >= nextFrame + interval) nextFrame = now;
+        nextFrame += interval;
         const auto capturedAt = MobileTransport::NowMicros();
         const auto& display = pair ? *pair : displays_[displayIndex];
         const bool keyFrame = forceKey_.exchange(false) || changed;
@@ -470,30 +501,44 @@ void Host::RunVideo() {
             continue;
         }
         captureFailures = 0;
-        while (const auto* output = encoder_.Receive()) SendFrame(*output, capturedAt, paired);
+        const auto codecId = encoder_.CodecId();
+        while (const auto* output = encoder_.Receive()) {
+            std::unique_ptr<AVPacket, FreePacket> packet(sender.Threaded() ? av_packet_clone(output) : nullptr);
+            if (packet) {
+                sender.Submit({std::move(packet), capturedAt, paired, route, codecId});
+            } else {
+                sender.Wait();
+                SendFrame(*output, capturedAt, paired, route, codecId);
+            }
+        }
     }
+    sender.Wait();
     if (!Stopping()) status.store(-2);
     stop_.store(true);
 }
 
-void Host::SendFrame(const AVPacket& source, uint64_t capturedAt, bool desktopPair) {
+void Host::SendFrame(const AVPacket& source, uint64_t capturedAt, bool desktopPair, int route, uint8_t codecId) {
     if (source.size <= 0 || source.size > 4 * 1024 * 1024) return;
-    const int route = transport.GetRoute();
+    if (transport.GetRoute() != route) { forceKey_.store(true); return; }
     const bool relay = route == static_cast<int>(TransportRoute::CloudRelay);
-    size_t chunk = relay ? proto::kMaxRelayVideoChunkPayload : proto::kMaxWanVideoChunkPayload;
+    const bool lan = route == static_cast<int>(TransportRoute::LanIPv4);
+    size_t chunk = relay ? proto::kMaxRelayVideoChunkPayload :
+        (lan ? proto::kMaxLanVideoChunkPayload : proto::kMaxWanVideoChunkPayload);
     if (!relay && limits_.mtu) {
         constexpr size_t overhead = sizeof(proto::EncryptedFrameHeader) + sizeof(proto::VideoChunkHeader) + 48;
         chunk = std::min(chunk, std::clamp<size_t>(std::max(0, limits_.mtu), 1000, 1280) - overhead);
     }
     const auto count = (source.size + chunk - 1) / chunk;
     if (count > (relay ? 96 : 8192)) { forceKey_.store(true); return; }
-    std::vector<uint8_t> packet(sizeof(proto::VideoChunkHeader) + chunk);
+    auto& packet = videoPacket_;
+    packet.resize(sizeof(proto::VideoChunkHeader) + chunk);
     auto* header = reinterpret_cast<proto::VideoChunkHeader*>(packet.data());
+    std::memset(header, 0, sizeof(*header));
     header->frameId = ++frameId_;
     header->totalChunks = static_cast<uint16_t>(count);
     header->width = profile_.width;
     header->height = profile_.height;
-    header->codecId = encoder_.CodecId();
+    header->codecId = codecId;
     if (desktopPair) header->colorFlags = proto::kVideoFlagDesktopPair;
     header->isKeyFrame = (source.flags & AV_PKT_FLAG_KEY) != 0;
     header->captureTimeUs = capturedAt;
@@ -507,7 +552,7 @@ void Host::SendFrame(const AVPacket& source, uint64_t capturedAt, bool desktopPa
             if (header->isKeyFrame) forceKey_.store(true);
             return;
         }
-        if (!relay && i % 8 == 7 && i + 1 < count) std::this_thread::sleep_for(std::chrono::microseconds(350));
+        if (!relay && !lan && i % 8 == 7 && i + 1 < count) std::this_thread::sleep_for(std::chrono::microseconds(350));
     }
     int32_t starting = 0;
     status.compare_exchange_strong(starting, 1);

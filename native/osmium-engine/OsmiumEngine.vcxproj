@@ -228,6 +228,7 @@
         <ClInclude Include="src\HostTextFocus.h"/>
         <ClInclude Include="src\HostSystemAgent.h"/>
         <ClInclude Include="src\HostVideoEncoder.h"/>
+        <ClInclude Include="include\VideoStage.h"/>
         <ClInclude Include="src\KeyboardInput.h"/>
         <ClInclude Include="src\KeyboardHidReport.h"/>
         <ClInclude Include="src\OsmiumCommon.h"/>

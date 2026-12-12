@@ -49,7 +49,8 @@ public sealed partial class P2PCoordinator
         int targetHeight = profile?.TargetHeight ?? settings.TargetHeight;
         bool enableYuv444 = profile?.EnableYuv444 ?? settings.EnableYuv444;
         int bitrateKbps = (profile?.AutoAdjustBitrate ?? settings.AutoAdjustBitrate)
-            ? OsmiumSettings.GetDefaultBitrateKbps(targetWidth, targetHeight, fps, enableYuv444)
+            ? Math.Min(OsmiumSettings.GetDefaultBitrateKbps(targetWidth, targetHeight, fps, enableYuv444),
+                settings.UnlockBitrate ? 500000 : 150000)
             : profile?.BitrateKbps > 0 ? profile.BitrateKbps : settings.BitrateKbps;
         string micId = profile?.LocalMicDeviceId ?? settings.PreferredLocalMicDeviceId;
         return new OsmiumClientConfig

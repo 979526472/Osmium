@@ -1099,7 +1099,7 @@ public sealed class OsmiumSettings
     {
         int effW = width > 0 ? width : 1920;
         int effH = height > 0 ? height : 1080;
-        double fpsFactor = (fps <= 60 ? fps : Math.Sqrt(fps / 60.0) * 60.0) / 30.0;
+        double fpsFactor = fps <= 60 ? fps / 30.0 : 2.0 * Math.Pow(fps / 60.0, 0.75);
         long pixels = (long)Math.Max(1, effW) * Math.Max(1, effH);
         (long px, double factor)[] table =
         [

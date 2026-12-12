@@ -95,7 +95,7 @@ namespace osmium::mobile
                                bool isHdr);
         void DestroySessionLocked();
         CVPixelBufferRef ToneMapHdr(CVPixelBufferRef source);
-        bool BuildSampleLocked(uint8_t codecId, const std::vector<Nal>& units, std::vector<uint8_t>& out) const;
+        CMBlockBufferRef BuildSampleLocked(uint8_t codecId, std::vector<Nal>& units) const;
 
         static void SplitAnnexB(const uint8_t* data, size_t size, std::vector<Nal>& out);
         static void SplitObus(const uint8_t* data, size_t size, std::vector<Nal>& out);

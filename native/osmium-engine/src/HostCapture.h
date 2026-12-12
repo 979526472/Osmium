@@ -117,7 +117,7 @@ namespace osmium
         bool EnsureHdrTonemapPipeline(UINT width, UINT height, DXGI_FORMAT srcFmt, DXGI_FORMAT dstFmt);
         bool IsHdrCaptureFormat(DXGI_FORMAT format) const;
         bool ConvertAcquiredTexture(ID3D11Texture2D* srcTex, const D3D11_TEXTURE2D_DESC& srcDesc, bool outputPqHdr,
-                                    bool copyToStaging = true);
+                                    bool copyToStaging = true, ID3D11RenderTargetView* target = nullptr);
         bool StageRgbTexture(ID3D11Texture2D* source);
         bool CaptureHdrFrame(ID3D11Texture2D* source, const D3D11_TEXTURE2D_DESC& desc,
                              bool wantYuv420, bool keepOnGpu, bool captureCursor);
@@ -168,6 +168,10 @@ namespace osmium
         uint32_t m_DiagTimeouts = 0;
         uint32_t m_DiagPointerOnly = 0;
         uint32_t m_DiagNewFrames = 0;
+        uint64_t m_DiagDesktopUpdates = 0;
+        uint64_t m_DiagMergedUpdates = 0;
+        uint64_t m_DiagAcquireUs = 0;
+        uint64_t m_DiagMaxAcquireUs = 0;
         uint64_t m_DiagLastLogMs = 0;
         int m_DiagLastWaitMs = 0;
         DXGI_FORMAT m_LastLoggedAcqFmt = DXGI_FORMAT_UNKNOWN;

@@ -9,6 +9,14 @@ namespace osmium::video
     inline constexpr int kMaxStreamHeight = 4320;
     inline constexpr int kMaxStreamFps = 460;
 
+    constexpr int RelayCaptureFpsLimit(int bitrateKbps)
+    {
+        if (bitrateKbps >= 8000) return 165;
+        if (bitrateKbps >= 6000) return 120;
+        if (bitrateKbps >= 4000) return 90;
+        return 60;
+    }
+
     struct VideoMode
     {
         int width;

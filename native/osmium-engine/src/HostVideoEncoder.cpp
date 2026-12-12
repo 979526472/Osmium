@@ -1420,6 +1420,13 @@ namespace osmium
         ID3D11Texture2D* yuv420Texture)
     {
         outPackets.clear();
+        return PrepareFrame(pixels, srcStride, inputFormat, pixelRevision, yuv420Texture) &&
+            EncodePreparedFrame(outPackets, false);
+    }
+
+    bool HostVideoEncoder::PrepareFrame(const uint8_t* pixels, int srcStride, AVPixelFormat inputFormat,
+                                        uint64_t pixelRevision, ID3D11Texture2D* yuv420Texture)
+    {
         m_LastCodecError = 0;
         if (!m_CodecCtx || !m_YuvFrame || (yuv420Texture ? !m_HardwareFrame : !pixels)) return false;
 
@@ -1484,6 +1491,11 @@ namespace osmium
             if (!PrepareHardwareFrame(nullptr)) return false;
         }
 
+        return true;
+    }
+
+    bool HostVideoEncoder::EncodePreparedFrame(std::vector<EncodedPacket>& outPackets, bool retainBuffers)
+    {
         const bool forcedIdr = m_ForceIdr.exchange(false);
         AVFrame* submitFrame = m_HardwareFrame ? m_HardwareFrame : m_YuvFrame;
         submitFrame->pts = m_Pts++;
@@ -1523,6 +1535,11 @@ namespace osmium
                     return false;
                 }
 
+                if (!m_Pkt->data || m_Pkt->size <= 0)
+                {
+                    av_packet_unref(m_Pkt);
+                    continue;
+                }
                 EncodedPacket pkt;
                 const bool avKey = (m_Pkt->flags & AV_PKT_FLAG_KEY) != 0;
                 bool isKey = avKey;
@@ -1569,7 +1586,6 @@ namespace osmium
                     if (ExtractAnnexBParamSets(m_CodecId, m_Pkt->data, static_cast<size_t>(m_Pkt->size), inlinePs))
                     {
                         m_CachedParamSets = std::move(inlinePs);
-                        pkt.data.assign(m_Pkt->data, m_Pkt->data + m_Pkt->size);
                     }
                     else if (!m_CachedParamSets.empty())
                     {
@@ -1577,15 +1593,8 @@ namespace osmium
                         pkt.data.insert(pkt.data.end(), m_CachedParamSets.begin(), m_CachedParamSets.end());
                         pkt.data.insert(pkt.data.end(), m_Pkt->data, m_Pkt->data + m_Pkt->size);
                     }
-                    else
-                    {
-                        pkt.data.assign(m_Pkt->data, m_Pkt->data + m_Pkt->size);
-                    }
                 }
-                else
-                {
-                    pkt.data.assign(m_Pkt->data, m_Pkt->data + m_Pkt->size);
-                }
+                if (pkt.data.empty()) pkt.SetPayload(*m_Pkt, retainBuffers);
                 outPackets.push_back(std::move(pkt));
                 av_packet_unref(m_Pkt);
             }

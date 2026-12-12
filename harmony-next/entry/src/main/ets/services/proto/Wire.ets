@@ -40,6 +40,7 @@ export class Wire {
   static readonly APP_INPUT_MOUSE_WHEEL: number = 0x33;
   static readonly APP_INPUT_UNICODE_TEXT: number = 0x34;
   static readonly APP_INPUT_TOUCH: number = 0x37;
+  static readonly APP_CONTROL_VIDEO_PARAMS: number = 0x39;
   static readonly APP_HOST_CURSOR_SHAPE: number = 0x42;
   static readonly APP_HOST_STATUS_JSON: number = 0x3F;
 
@@ -260,14 +261,20 @@ export class WireCodec {
     ]);
   }
 
-  static buildPing(timestampUs: number): Uint8Array {
-    // PingPongPayload carries hdr + timestampUs + hostTimeUs (20 bytes); a
-    // shorter packet is ignored by the host engine.
+  static buildVideoParams(width: number, height: number, fps: number, bitrateKbps: number): Uint8Array {
     return Bytes.concat([
-      WireCodec.appHeader(Wire.APP_PING, 0),
-      Bytes.u64le(timestampUs),
-      Bytes.u64le(0)
+      WireCodec.appHeader(Wire.APP_CONTROL_VIDEO_PARAMS, 0),
+      Bytes.i32le(width), Bytes.i32le(height), Bytes.i32le(fps),
+      Bytes.i32le(bitrateKbps), Bytes.i32le(0), Bytes.i32le(0)
     ]);
+  }
+
+  static buildPing(timestampUs: number, rttMs: number, lossPermille: number): Uint8Array {
+    const lossSteps = Math.min(63, Math.max(0, Math.ceil(lossPermille / 2)));
+    const flags = rttMs > 0 || lossSteps > 0 ? 0x80 | (lossSteps << 1) : 0;
+    const header = WireCodec.appHeader(Wire.APP_PING, flags);
+    header.set(Bytes.u16le(Math.min(65535, Math.max(0, Math.round(rttMs)))), 2);
+    return Bytes.concat([header, Bytes.u64le(timestampUs), Bytes.u64le(0)]);
   }
 
   static buildIdrRequest(): Uint8Array {

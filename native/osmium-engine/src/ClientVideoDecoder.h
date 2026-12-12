@@ -92,6 +92,8 @@ namespace osmium
         {
             uint32_t decoded = 0;
             uint32_t presented = 0;
+            uint32_t deferred = 0;
+            uint64_t presentUs = 0;
         };
 
         bool DecodeAndRenderFrame(
@@ -159,7 +161,7 @@ namespace osmium
         bool EnsureVideoIntermediate(int w, int h, DXGI_FORMAT format);
         bool InitQuadRenderer();
         bool EnsureDecoder(proto::VideoCodecId codecId, int width, int height, uint8_t colorFlags, bool isKeyFrame);
-        bool PresentSwapChainLocked(UINT syncInterval);
+        bool PresentSwapChainLocked(UINT syncInterval, bool newerFrameReady = false);
         bool DrawD3D11Frame(AVFrame* frame, bool srcHdr, const OsmiumClientStats& stats);
         bool DrawSoftwareFrame(AVFrame* frame, bool srcHdr, const OsmiumClientStats& stats);
         bool RenderHwSurfaceLocked(ID3D11Texture2D* srcTex, UINT subresource, int frameW, int frameH, bool srcHdr,
@@ -205,6 +207,9 @@ namespace osmium
         Microsoft::WRL::ComPtr<ID3D11DeviceContext> m_HwDecodeContext;
         Microsoft::WRL::ComPtr<IDXGIFactory2> m_Factory;
         Microsoft::WRL::ComPtr<IDXGISwapChain1> m_SwapChain;
+        bool m_NonblockingPresent = true;
+        bool m_PresentDeferred = false;
+        bool m_HasPresented = false;
         Microsoft::WRL::ComPtr<ID3D11RenderTargetView> m_BackbufferRtv;
         std::string m_PreferredGpuId;
         LUID m_ActiveRenderGpuLuid{};

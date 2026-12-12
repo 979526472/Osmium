@@ -163,7 +163,9 @@ namespace osmium
             {
                 if (m_GapSinceMs == 0) m_GapSinceMs = nowMs;
                 
-                if (!queue.front().isKeyFrame && nowMs - m_GapSinceMs < reorderGraceMs) return false;
+                if (nowMs - m_GapSinceMs < reorderGraceMs &&
+                    std::none_of(queue.rbegin(), queue.rend(), [](const Frame& frame) { return frame.isKeyFrame; }))
+                    return false;
                 waitingForKeyframe = true;
             }
 

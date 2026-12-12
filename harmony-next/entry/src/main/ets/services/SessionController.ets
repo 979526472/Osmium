@@ -122,7 +122,9 @@ export class SessionController {
   private statsTimer: number = -1;
   private idrTimer: number = -1;
   private idrRepeatTimer: number = -1;
-  private pingSentAt: number = 0;
+  private lastPongTimestampUs: number = 0;
+  private feedbackRttMs: number = 0;
+  private lastAudioPingUs: number = 0;
 
   private snapshot: SessionSnapshot = new SessionSnapshot();
   private negotiated: boolean = false;
@@ -237,7 +239,7 @@ export class SessionController {
   private static recommendedBitrateKbps(width: number, height: number, fps: number): number {
     const effW = width > 0 ? width : 1920;
     const effH = height > 0 ? height : 1080;
-    const fpsFactor = (fps <= 60 ? fps : Math.sqrt(fps / 60) * 60) / 30;
+    const fpsFactor = fps <= 60 ? fps / 30 : 2 * Math.pow(fps / 60, 0.75);
     const pixels = effW * effH;
     const limits: number[] = [640 * 360, 854 * 480, 1280 * 720, 1920 * 1080,
       2560 * 1440, 3840 * 2160, 5120 * 2880, 7680 * 4320];
@@ -639,11 +641,15 @@ export class SessionController {
   private startRuntime(): void {
     this.lastStatsAt = Date.now();
     this.lastPeerPacketAt = this.lastStatsAt;
+    this.lastPongTimestampUs = 0;
+    this.feedbackRttMs = 0;
+    this.lastAudioPingUs = 0;
     this.frameCountWindow = 0;
     this.byteCountWindow = 0;
+    this.sendPing();
     this.pingTimer = setInterval(() => {
       this.sendPing();
-    }, 2000);
+    }, 250);
     this.statsTimer = setInterval(() => {
       this.publishStats();
     }, 1000);
@@ -669,9 +675,13 @@ export class SessionController {
     if (transport === null || this.closing) {
       return;
     }
-    this.pingSentAt = nowUs();
-    transport.sendApp(WireCodec.buildPing(this.pingSentAt));
-    if (this.audioEnabled) transport.sendApp(this.audio.feedback(this.pingSentAt));
+    const sentAt = nowUs();
+    transport.sendApp(WireCodec.buildPing(sentAt, this.feedbackRttMs, transport.sampleLossPermille()));
+    this.feedbackRttMs = 0;
+    if (this.audioEnabled && sentAt - this.lastAudioPingUs >= 2000000) {
+      this.lastAudioPingUs = sentAt;
+      transport.sendApp(this.audio.feedback(sentAt));
+    }
   }
 
   private requestKeyFrame(): void {
@@ -730,11 +740,13 @@ export class SessionController {
       return;
     }
     if (type === Wire.APP_PONG) {
-      if (this.pingSentAt > 0) {
-        const rtt = (nowUs() - this.pingSentAt) / 1000;
-        this.pingSentAt = 0;
-        if (rtt > 0 && rtt < 5000) {
-          this.rttSumMs += rtt;
+      if (payload.length >= 12) {
+        const sentAt = Bytes.readU64le(payload, 4);
+        const rtt = (nowUs() - sentAt) / 1000;
+        if (sentAt > this.lastPongTimestampUs && rtt >= 0 && rtt < 5000) {
+          this.lastPongTimestampUs = sentAt;
+          this.feedbackRttMs = Math.max(1, Math.round(rtt));
+          this.rttSumMs += this.feedbackRttMs;
           this.pingSamples++;
         }
       }
@@ -952,17 +964,27 @@ export class SessionController {
 
   private deliverFrame(parts: Array<Uint8Array | null>, isKey: boolean, codecId: number,
     width: number, height: number, captureUs: number): void {
-    const collected: Uint8Array[] = [];
     let total = 0;
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i];
       if (part === null) {
         return;
       }
-      collected.push(part);
       total += part.length;
     }
-    const frameData = Bytes.concat(collected);
+    const first = parts[0];
+    if (first === null || total === 0) return;
+    let frameData = first;
+    if (parts.length > 1) {
+      frameData = new Uint8Array(total);
+      let offset = 0;
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i];
+        if (part === null) return;
+        frameData.set(part, offset);
+        offset += part.length;
+      }
+    }
 
     if (this.snapshot.width !== width || this.snapshot.height !== height ||
       this.snapshot.codecId !== codecId) {
@@ -1053,6 +1075,18 @@ export class SessionController {
   /** Ask the host for a fresh key frame (e.g. after a decoder reset). */
   requestIdr(): void {
     this.requestKeyFrame();
+  }
+
+  setVideoMode(width: number, height: number, fps: number): boolean {
+    const transport = this.transport;
+    if (transport === null || this.closing || !this.negotiated) return false;
+    const bitrate = this.config.bitrateKbps > 0 ? this.config.bitrateKbps :
+      SessionController.recommendedBitrateKbps(width, height, fps);
+    if (!transport.sendApp(WireCodec.buildVideoParams(width, height, fps, bitrate))) return false;
+    this.config.width = width;
+    this.config.height = height;
+    this.config.fps = fps;
+    return true;
   }
 
   setAudioEnabled(enabled: boolean): void {

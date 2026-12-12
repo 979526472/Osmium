@@ -1335,7 +1335,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
     }
 
     bool HostCapture::ConvertAcquiredTexture(ID3D11Texture2D* srcTex, const D3D11_TEXTURE2D_DESC& srcDesc,
-                                             bool outputPqHdr, bool copyToStaging)
+                                             bool outputPqHdr, bool copyToStaging, ID3D11RenderTargetView* target)
     {
         DXGI_FORMAT dstFmt = outputPqHdr ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_B8G8R8A8_UNORM;
         if (!EnsureHdrTonemapPipeline(srcDesc.Width, srcDesc.Height, srcDesc.Format, dstFmt))
@@ -1363,7 +1363,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
         m_Context->OMSetDepthStencilState(nullptr, 0);
         m_Context->RSSetState(nullptr);
 
-        ID3D11RenderTargetView* rtv = m_TonemapRtv.Get();
+        ID3D11RenderTargetView* rtv = target ? target : m_TonemapRtv.Get();
         m_Context->OMSetRenderTargets(1, &rtv, nullptr);
 
         D3D11_VIEWPORT vp{};
@@ -2060,6 +2060,11 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
         restoreOldBox();
         if (!inBounds) return true;
 
+        const D3D11_BOX background{static_cast<UINT>(x0), static_cast<UINT>(y0), 0,
+                                   static_cast<UINT>(x1), static_cast<UINT>(y1), 1};
+        m_Context->CopySubresourceRegion(yuv420.cleanInput.Get(), 0, background.left, background.top, 0,
+                                         yuv420.input.Get(), 0, &background);
+
         D3D11_MAPPED_SUBRESOURCE cbMap{};
         if (FAILED(m_Context->Map(yuv420.cursorCb.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &cbMap))) return false;
         auto* cb = static_cast<CbCursorData*>(cbMap.pData);
@@ -2179,10 +2184,9 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
         auto& yuv420 = m_Yuv420;
         if (captureCursor && !yuv420.gpuCursorSupported) return false;
 
-        m_Context->CopyResource(yuv420.input.Get(), source);
+        if (source != yuv420.input.Get()) m_Context->CopyResource(yuv420.input.Get(), source);
         if (captureCursor)
         {
-            m_Context->CopyResource(yuv420.cleanInput.Get(), source);
             yuv420.hasCleanInput = true;
             yuv420.hasDrawnCursor = false;
             bool cursorChanged = false;
@@ -2353,14 +2357,18 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
             if (diagNow - m_DiagLastLogMs >= 2000)
             {
                 const double secs = static_cast<double>(diagNow - m_DiagLastLogMs) / 1000.0;
-                OSM_LOG_INFO("[diag] capture calls=%.1f/s timeout=%.1f/s pointerOnly=%.1f/s newFrames=%.1f/s waitMs=%d dupl=%d held=%d",
+                OSM_LOG_INFO("[diag] capture calls=%.1f/s timeout=%.1f/s pointerOnly=%.1f/s newFrames=%.1f/s waitMs=%d dupl=%d held=%d "
+                             "desktopUpdates=%.1f/s merged=%.1f/s acquire=%.2f/%.2f ms (per call/max)",
                              m_DiagCalls / secs, m_DiagTimeouts / secs, m_DiagPointerOnly / secs,
                              m_DiagNewFrames / secs, m_DiagLastWaitMs, m_Duplication ? 1 : 0,
-                             m_DuplicationFrameHeld ? 1 : 0);
+                             m_DuplicationFrameHeld ? 1 : 0, m_DiagDesktopUpdates / secs, m_DiagMergedUpdates / secs,
+                             m_DiagCalls ? m_DiagAcquireUs / (1000.0 * m_DiagCalls) : 0.0, m_DiagMaxAcquireUs / 1000.0);
                 m_DiagCalls = 0;
                 m_DiagTimeouts = 0;
                 m_DiagPointerOnly = 0;
                 m_DiagNewFrames = 0;
+                m_DiagDesktopUpdates = m_DiagMergedUpdates = 0;
+                m_DiagAcquireUs = m_DiagMaxAcquireUs = 0;
                 m_DiagLastLogMs = diagNow;
             }
             ++m_DiagCalls;
@@ -2531,13 +2539,22 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
             }
             desktopRes.Reset();
             frameInfo = {};
+            const auto acquireStartUs = NowMicros();
             hr = m_Duplication->AcquireNextFrame(remainingMs, &frameInfo, &desktopRes);
+            const auto acquireUs = NowMicros() - acquireStartUs;
+            m_DiagAcquireUs += acquireUs;
+            m_DiagMaxAcquireUs = std::max(m_DiagMaxAcquireUs, acquireUs);
             if (hr == DXGI_ERROR_WAIT_TIMEOUT || FAILED(hr))
             {
                 break;
             }
 
             m_DuplicationFrameHeld = true;
+            if (frameInfo.LastPresentTime.QuadPart != 0)
+            {
+                m_DiagDesktopUpdates += frameInfo.AccumulatedFrames;
+                if (frameInfo.AccumulatedFrames > 1) m_DiagMergedUpdates += frameInfo.AccumulatedFrames - 1;
+            }
             m_LastDxgiFrameOrGdiProbeMs = NowMillis();
             m_InitialHdrTimeouts = 0;
 
@@ -2766,18 +2783,21 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
             {
                 if (!wantPq && wantYuv420)
                 {
-                    // Zero-copy GPU HDR->SDR tonemap directly into GPU NV12 texture!
-                    if (ConvertAcquiredTexture(acquiredTex.Get(), acqDesc, false, false) && m_TonemapRtTex)
+                    const bool direct = wantGpuFrame && !captureCursor &&
+                        PrepareYuv420Conversion(m_Width, m_Height) && m_Yuv420.inputRtv;
+                    auto* target = direct ? m_Yuv420.inputRtv.Get() : nullptr;
+                    if (ConvertAcquiredTexture(acquiredTex.Get(), acqDesc, false, false, target))
                     {
                         m_HasTonemapSource = true;
-                        if (CaptureYuv420(m_TonemapRtTex.Get(), wantGpuFrame, captureCursor))
+                        auto* converted = direct ? m_Yuv420.input.Get() : m_TonemapRtTex.Get();
+                        if (CaptureYuv420(converted, wantGpuFrame, captureCursor))
                         {
                             outputYuv420 = true;
                             mapSucceeded = true;
                         }
                         else
                         {
-                            copied = StageRgbTexture(m_TonemapRtTex.Get());
+                            copied = StageRgbTexture(converted);
                         }
                     }
                 }

@@ -173,7 +173,7 @@ class OsmiumSettings {
   }) {
     final effW = width > 0 ? width : 1920;
     final effH = height > 0 ? height : 1080;
-    final fpsFactor = (fps <= 60 ? fps : math.sqrt(fps / 60.0) * 60.0) / 30.0;
+    final fpsFactor = fps <= 60 ? fps / 30.0 : 2.0 * math.pow(fps / 60.0, 0.75);
     final pixels = effW * effH;
     const table = <(int, double)>[
       (640 * 360, 1.0),

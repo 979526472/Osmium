@@ -56,7 +56,7 @@ namespace osmium::mobile
         int64_t g_NextSinkId = 1;
         std::map<int64_t, std::shared_ptr<AppleFrameSink>> g_Sinks;
 
-        constexpr uint8_t kH264Sps = 7, kH264Pps = 8, kH264Aud = 9, kH264Sei = 6;
+        constexpr uint8_t kH264Sps = 7, kH264Pps = 8, kH264Aud = 9;
         constexpr uint8_t kHevcVps = 32, kHevcSps = 33, kHevcPps = 34, kHevcAud = 35;
         constexpr uint8_t kObuSequenceHeader = 1, kObuTemporalDelimiter = 2, kObuPadding = 15;
 
@@ -628,39 +628,65 @@ namespace osmium::mobile
         return true;
     }
 
-    bool AppleVideoDecoder::BuildSampleLocked(uint8_t codecId, const std::vector<Nal>& units,
-                                              std::vector<uint8_t>& out) const
+    CMBlockBufferRef AppleVideoDecoder::BuildSampleLocked(uint8_t codecId, std::vector<Nal>& units) const
     {
-        out.clear();
         const auto codec = static_cast<proto::VideoCodecId>(codecId);
-        for (const auto& u : units)
+        const auto ignored = [codec](const Nal& u)
         {
-            if (u.size == 0) continue;
+            if (!u.size) return true;
             if (codec == proto::VideoCodecId::AV1)
             {
-                const uint8_t t = ObuType(u.data);
-                if (t == kObuTemporalDelimiter || t == kObuPadding) continue;
-                out.insert(out.end(), u.data, u.data + u.size);
-                continue;
+                const auto t = ObuType(u.data);
+                return t == kObuTemporalDelimiter || t == kObuPadding;
             }
             if (codec == proto::VideoCodecId::H264)
             {
-                const uint8_t t = H264Type(u.data);
-                if (t == kH264Sps || t == kH264Pps || t == kH264Aud) continue;
-                (void)kH264Sei;
+                const auto t = H264Type(u.data);
+                return t == kH264Sps || t == kH264Pps || t == kH264Aud;
             }
-            else
-            {
-                const uint8_t t = HevcType(u.data);
-                if (t == kHevcVps || t == kHevcSps || t == kHevcPps || t == kHevcAud) continue;
-            }
-            const uint32_t len = static_cast<uint32_t>(u.size);
-            const uint8_t be[4] = {static_cast<uint8_t>(len >> 24), static_cast<uint8_t>(len >> 16),
-                                   static_cast<uint8_t>(len >> 8), static_cast<uint8_t>(len)};
-            out.insert(out.end(), be, be + 4);
-            out.insert(out.end(), u.data, u.data + u.size);
+            const auto t = HevcType(u.data);
+            return t == kHevcVps || t == kHevcSps || t == kHevcPps || t == kHevcAud;
+        };
+        units.erase(std::remove_if(units.begin(), units.end(), ignored), units.end());
+        if (units.empty()) return nullptr;
+
+        const size_t prefix = codec == proto::VideoCodecId::AV1 ? 0 : 4;
+        size_t bytes = 0;
+        for (const auto& unit : units)
+        {
+            if (unit.size > UINT32_MAX || bytes > SIZE_MAX - prefix ||
+                unit.size > SIZE_MAX - bytes - prefix) return nullptr;
+            bytes += prefix + unit.size;
         }
-        return !out.empty();
+
+        CMBlockBufferRef block = nullptr;
+        const auto status = CMBlockBufferCreateWithMemoryBlock(kCFAllocatorDefault, nullptr, bytes,
+            kCFAllocatorDefault, nullptr, 0, bytes, kCMBlockBufferAssureMemoryNowFlag, &block);
+        char* memory = nullptr;
+        size_t contiguous = 0;
+        if (status != noErr || !block ||
+            CMBlockBufferGetDataPointer(block, 0, &contiguous, nullptr, &memory) != noErr ||
+            !memory || contiguous < bytes)
+        {
+            if (block) CFRelease(block);
+            return nullptr;
+        }
+
+        auto* cursor = reinterpret_cast<uint8_t*>(memory);
+        for (const auto& unit : units)
+        {
+            if (prefix)
+            {
+                const auto len = static_cast<uint32_t>(unit.size);
+                *cursor++ = static_cast<uint8_t>(len >> 24);
+                *cursor++ = static_cast<uint8_t>(len >> 16);
+                *cursor++ = static_cast<uint8_t>(len >> 8);
+                *cursor++ = static_cast<uint8_t>(len);
+            }
+            std::memcpy(cursor, unit.data, unit.size);
+            cursor += unit.size;
+        }
+        return block;
     }
 
     CVPixelBufferRef AppleVideoDecoder::ToneMapHdr(CVPixelBufferRef source)
@@ -780,28 +806,16 @@ namespace osmium::mobile
         m_Width.store(frame.width, std::memory_order_relaxed);
         m_Height.store(frame.height, std::memory_order_relaxed);
 
-        std::vector<uint8_t> sample;
-        if (!BuildSampleLocked(frame.codecId, units, sample)) return 0;
-
-        // The block buffer owns a copy, so the sample outlives `sample`.
-        CMBlockBufferRef block = nullptr;
-        OSStatus st = CMBlockBufferCreateWithMemoryBlock(
-            kCFAllocatorDefault, nullptr, sample.size(), kCFAllocatorDefault, nullptr, 0, sample.size(),
-            kCMBlockBufferAssureMemoryNowFlag, &block);
-        if (st == noErr) st = CMBlockBufferReplaceDataBytes(sample.data(), block, 0, sample.size());
-        if (st != noErr || !block)
-        {
-            if (block) CFRelease(block);
-            return 0;
-        }
+        CMBlockBufferRef block = BuildSampleLocked(frame.codecId, units);
+        if (!block) return 0;
 
         CMSampleTimingInfo timing{};
         timing.duration = kCMTimeInvalid;
         timing.decodeTimeStamp = kCMTimeInvalid;
         timing.presentationTimeStamp = CMTimeMake(static_cast<int64_t>(frame.captureTimeUs), 1000000);
-        const size_t sampleSize = sample.size();
+        const size_t sampleSize = CMBlockBufferGetDataLength(block);
         CMSampleBufferRef sb = nullptr;
-        st = CMSampleBufferCreateReady(kCFAllocatorDefault, block, m_Format, 1, 1, &timing, 1, &sampleSize, &sb);
+        OSStatus st = CMSampleBufferCreateReady(kCFAllocatorDefault, block, m_Format, 1, 1, &timing, 1, &sampleSize, &sb);
         CFRelease(block);
         if (st != noErr || !sb) return 0;
 
