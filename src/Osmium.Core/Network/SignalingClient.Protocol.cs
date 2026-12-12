@@ -77,6 +77,16 @@ public sealed partial class SignalingClient : IDisposable
         };
     }
 
+    private long? CurrentLoginGeneration(JsonElement root)
+        => root.TryGetProperty("userId", out var id) && id.ValueKind == JsonValueKind.String
+            ? GetLoginGeneration?.Invoke(id.GetString()!) : null;
+
+    // Pushes carry a user ID but cannot authenticate a new login of the same user.
+    private long? AccountPushGeneration(ClientWebSocket socket, JsonElement root)
+        => _isTransportRegistered && socket == _ws && _authenticatedLogin is { } login &&
+           login.Socket == socket && login.Generation == CurrentLoginGeneration(root)
+            ? login.Generation : null;
+
     private void ProcessMessage(ClientWebSocket socket, string json)
     {
         try
@@ -113,6 +123,7 @@ public sealed partial class SignalingClient : IDisposable
                     break;
                 case "registered":
                 {
+                    if (socket != _ws) break;
                     RequestRelayPathProbe(true);
                     EncryptionRequired = root.TryGetProperty("encryptionRequired", out var encryptionPolicy) &&
                                          encryptionPolicy.ValueKind == JsonValueKind.True;
@@ -176,7 +187,7 @@ public sealed partial class SignalingClient : IDisposable
                         _isTransportRegistered = true;
                         SetGuestControllerPolicy(root.TryGetProperty("guestControllerEnabled", out var guestSetting) &&
                                                  guestSetting.ValueKind == JsonValueKind.True);
-                        _accountAuthenticated = false;
+                        _authenticatedLogin = null;
                         _registerInFlight = false;
                         _log.Info(
                             $"Re-registering signaling socket with updated device ID {_deviceId} (previous ack was for {assignedId})");
@@ -200,8 +211,10 @@ public sealed partial class SignalingClient : IDisposable
                     _isTransportRegistered = true;
                     _supportsSessionEndAck = root.TryGetProperty("sessionEndAck", out var endAck) &&
                                              endAck.ValueKind == JsonValueKind.True;
-                    _accountAuthenticated = accountAuthed;
-                    if (accountAuthed)
+                    _authenticatedLogin = accountAuthed && sentRegisterLtoken.Length > 0 &&
+                                          sentRegisterLtoken == _ltoken && CurrentLoginGeneration(root) is long generation
+                        ? new AuthenticatedLogin(socket, generation) : null;
+                    if (_authenticatedLogin != null)
                     {
                         _rejectedAuthDeviceId = string.Empty;
                     }
@@ -218,11 +231,7 @@ public sealed partial class SignalingClient : IDisposable
                     bool tokenChangedInFlight = !string.Equals(_ltoken, _registeredLtoken, StringComparison.Ordinal);
                     if (tokenChangedInFlight)
                     {
-                        if (string.IsNullOrEmpty(_ltoken))
-                        {
-                            _accountAuthenticated = false;
-                        }
-
+                        _authenticatedLogin = null;
                         _registeredLtoken = _ltoken;
                         _ = SendJsonAsync(new
                         {
@@ -239,26 +248,32 @@ public sealed partial class SignalingClient : IDisposable
                     Registered?.Invoke();
                     if (!tokenChangedInFlight)
                     {
-                        AccountAuthStatusChanged?.Invoke(_accountAuthenticated);
+                        AccountAuthStatusChanged?.Invoke(IsAccountAuthenticated);
                     }
 
                     ConnectCooldownUpdated?.Invoke(registeredCooldownMs, "REGISTERED");
                     _log.Info(
-                        $"Registered on signaling server as {_deviceId} (accountAuthenticated={_accountAuthenticated}, STUN {AdvertisedStunHost}:{AdvertisedStunPort})");
+                        $"Registered on signaling server as {_deviceId} (accountAuthenticated={IsAccountAuthenticated}, STUN {AdvertisedStunHost}:{AdvertisedStunPort})");
                     break;
                 }
                 case "auth_updated":
                 {
                     bool accountAuthed = root.TryGetProperty("accountAuthenticated", out var aa) &&
                                          aa.ValueKind == JsonValueKind.True;
-                    _accountAuthenticated = accountAuthed;
+                    if (socket != _ws || !_isTransportRegistered || _registerInFlight) break;
                     if (accountAuthed)
                     {
+                        if (_ltoken.Length == 0 || CurrentLoginGeneration(root) is not long generation) break;
+                        _authenticatedLogin = new AuthenticatedLogin(socket, generation);
                         _rejectedAuthDeviceId = string.Empty;
                     }
+                    else
+                    {
+                        _authenticatedLogin = null;
+                    }
 
-                    _log.Info($"Signaling auth updated (accountAuthenticated={_accountAuthenticated})");
-                    AccountAuthStatusChanged?.Invoke(_accountAuthenticated);
+                    _log.Info($"Signaling auth updated (accountAuthenticated={IsAccountAuthenticated})");
+                    AccountAuthStatusChanged?.Invoke(IsAccountAuthenticated);
                     break;
                 }
                 case "connect_cooldown":
@@ -290,27 +305,19 @@ public sealed partial class SignalingClient : IDisposable
                 }
                 case "account_devices_sync":
                 {
-                    if (!string.IsNullOrEmpty(_ltoken) && !_accountAuthenticated)
-                    {
-                        _accountAuthenticated = true;
-                        _rejectedAuthDeviceId = string.Empty;
-                        AccountAuthStatusChanged?.Invoke(true);
-                    }
+                    if (AccountPushGeneration(socket, root) is not long generation ||
+                        !root.TryGetProperty("devices", out var devices) || devices.ValueKind != JsonValueKind.Array)
+                        break;
 
-                    if (root.TryGetProperty("devices", out var devsEl) && devsEl.ValueKind == JsonValueKind.Array)
-                    {
-                        var list = devsEl.Deserialize<List<AccountDeviceDto>>(JsonOpts) ?? [];
-                        AccountDevicesSyncReceived?.Invoke(list);
-                    }
-
+                    var list = devices.Deserialize<List<AccountDeviceDto>>(JsonOpts) ?? [];
+                    if (generation == AccountPushGeneration(socket, root))
+                        AccountDevicesSyncReceived?.Invoke(generation, list);
                     break;
                 }
                 case "account_revoked":
                 {
-                    string reason = root.TryGetProperty("reason", out var r) && r.ValueKind == JsonValueKind.String
-                        ? r.GetString() ?? "Revoked"
-                        : "Revoked";
-                    AccountRevokedReceived?.Invoke(reason);
+                    if (AccountPushGeneration(socket, root) is long generation)
+                        AccountRevokedReceived?.Invoke(generation);
                     break;
                 }
                 case "power_command":
@@ -1507,7 +1514,7 @@ public sealed partial class SignalingClient : IDisposable
 
                 _ws = ws;
                 _isTransportRegistered = false;
-                _accountAuthenticated = false;
+                _authenticatedLogin = null;
                 _registerInFlight = true;
                 var registerTcs = BeginPendingRegister();
                 var profile = _powerProfile;
@@ -1602,7 +1609,7 @@ public sealed partial class SignalingClient : IDisposable
                 if (activeWs != null && ReferenceEquals(_ws, activeWs))
                 {
                     _isTransportRegistered = false;
-                    _accountAuthenticated = false;
+                    _authenticatedLogin = null;
                     _registerInFlight = false;
                     Interlocked.CompareExchange(ref _ws, null, activeWs);
                 }

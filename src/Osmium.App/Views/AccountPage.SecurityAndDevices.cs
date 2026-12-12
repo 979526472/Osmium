@@ -1657,7 +1657,9 @@ public sealed partial class AccountPage : Page
         try
         {
             var account = App.Engine.AccountService;
+            long generation = account.LoginGeneration;
             var res = offset == 0 ? await account.RefreshDevicesAsync() : await account.GetDevicesPageAsync(offset);
+            if (generation != account.LoginGeneration) return;
             if (res.Ok && res.Data != null)
             {
                 _devicePageOffset = offset;

@@ -31,7 +31,8 @@ public sealed partial class AccountService : IDisposable
     private readonly object _rotateInFlightLock = new();
     private Task<AccountApiResult<AccountLtokenIssueData>>? _rotateInFlight;
     private readonly string _sessionFilePath;
-    private readonly object _devicesLock = new();
+    private readonly Lock _sessionLock = new();
+    private long _loginGeneration;
 
     private string _userId = string.Empty;
     private string _email = string.Empty;
@@ -87,6 +88,21 @@ public sealed partial class AccountService : IDisposable
         LoadPersistedSession();
     }
 
+    // Token renewal keeps this login. A fresh sign-in, even as the same user, does not.
+    public long LoginGeneration
+    {
+        get { lock (_sessionLock) return _loginGeneration; }
+    }
+
+    internal long? GetLoginGeneration(string userId)
+    {
+        lock (_sessionLock)
+        {
+            return IsLoggedIn && !string.IsNullOrWhiteSpace(userId) && userId == _userId
+                ? _loginGeneration : null;
+        }
+    }
+
     public bool IsLoggedIn => !string.IsNullOrWhiteSpace(_stoken) && !IsStokenExpiredLocally();
     public bool HasLtoken => !string.IsNullOrWhiteSpace(_ltoken) && !IsLtokenExpiredLocally();
 
@@ -115,7 +131,7 @@ public sealed partial class AccountService : IDisposable
     {
         get
         {
-            lock (_devicesLock)
+            lock (_sessionLock)
             {
                 return _sameAccountDevices.ToList();
             }
@@ -205,7 +221,7 @@ public sealed partial class AccountService : IDisposable
         return rotate.Ok && HasLtoken;
     }
 
-    public void UpdateSameAccountDevicesFromPush(IReadOnlyList<AccountDeviceDto> devices)
+    internal void UpdateSameAccountDevices(long generation, IReadOnlyList<AccountDeviceDto> devices)
     {
         string myId = _settings.Identity.DeviceId;
         var filtered = devices
@@ -215,8 +231,9 @@ public sealed partial class AccountService : IDisposable
             .ThenByDescending(d => d.LastActiveAt)
             .ToList();
 
-        lock (_devicesLock)
+        lock (_sessionLock)
         {
+            if (generation != _loginGeneration || !IsLoggedIn) return;
             _sameAccountDevices = filtered;
         }
 
@@ -226,7 +243,7 @@ public sealed partial class AccountService : IDisposable
     public AccountDeviceDto? FindPeerDevice(string deviceId)
     {
         string norm = DeviceIdentity.NormalizeDeviceId(deviceId);
-        lock (_devicesLock)
+        lock (_sessionLock)
         {
             return _sameAccountDevices.FirstOrDefault(d => d.DeviceId == norm);
         }
@@ -526,6 +543,27 @@ public sealed partial class AccountService : IDisposable
             ? DeviceIdentity.NormalizeDeviceId(loginData.DeviceId)
             : string.Empty;
 
+        lock (_sessionLock)
+        {
+            _loginGeneration++;
+            if (_userId != loginData.UserId) _sameAccountDevices = [];
+            ApplyLoginState(loginData, normAssigned);
+        }
+
+        LoginSessionApplied?.Invoke();
+
+        if (normAssigned.Length is >= 6 and <= 12 &&
+            !string.Equals(normAssigned, _settings.Identity.DeviceId, StringComparison.Ordinal))
+        {
+            _settings.AdoptAssignedDeviceId(normAssigned);
+        }
+
+        SessionChanged?.Invoke();
+        _ = RefreshDevicesAsync();
+    }
+
+    private void ApplyLoginState(AccountLoginSessionData loginData, string normAssigned)
+    {
         long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         _userId = loginData.UserId;
         _hasEmail = loginData.HasEmail;
@@ -548,16 +586,6 @@ public sealed partial class AccountService : IDisposable
         _lockedAt = loginData.LockedAt;
 
         SavePersistedSession();
-        LoginSessionApplied?.Invoke();
-
-        if (normAssigned.Length is >= 6 and <= 12 &&
-            !string.Equals(normAssigned, _settings.Identity.DeviceId, StringComparison.Ordinal))
-        {
-            _settings.AdoptAssignedDeviceId(normAssigned);
-        }
-
-        SessionChanged?.Invoke();
-        _ = RefreshDevicesAsync();
     }
 
     public Task<AccountApiResult<AccountLtokenIssueData>> RotateLtokenAsync()
@@ -579,11 +607,13 @@ public sealed partial class AccountService : IDisposable
     {
         bool sessionUpdated = false;
         bool clearSessionOnForbidden = false;
+        long generation = LoginGeneration;
         AccountApiResult<AccountLtokenIssueData> result;
 
         await _authLock.WaitAsync();
         try
         {
+            if (generation != LoginGeneration) return UnauthorizedResult<AccountLtokenIssueData>();
             if (!string.IsNullOrEmpty(staleLtoken) &&
                 !string.IsNullOrEmpty(_ltoken) &&
                 !string.Equals(_ltoken, staleLtoken, StringComparison.Ordinal) &&
@@ -617,7 +647,7 @@ public sealed partial class AccountService : IDisposable
             string usedStoken = _stoken;
             if (string.IsNullOrWhiteSpace(usedStoken) || IsStokenExpiredLocally())
             {
-                ClearSessionState(clearEmail: false);
+                ClearSessionState(clearEmail: false, generation);
                 return UnauthorizedResult<AccountLtokenIssueData>();
             }
 
@@ -647,10 +677,12 @@ public sealed partial class AccountService : IDisposable
                     !string.Equals(boundId, _settings.Identity.DeviceId, StringComparison.Ordinal))
                 {
                     _log.Warn("Account session no longer matches this device. Sign in again to restore the session.");
-                    ClearSessionState(clearEmail: false);
+                    ClearSessionState(clearEmail: false, generation);
                     return UnauthorizedResult<AccountLtokenIssueData>();
                 }
 
+                using var guard = _sessionLock.EnterScope();
+                if (generation != _loginGeneration) return UnauthorizedResult<AccountLtokenIssueData>();
                 long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
                 if (!string.IsNullOrWhiteSpace(parsed.Data.UserId)) _userId = parsed.Data.UserId;
                 _hasEmail = parsed.Data.HasEmail;
@@ -694,7 +726,7 @@ public sealed partial class AccountService : IDisposable
 
         if (clearSessionOnForbidden)
         {
-            ClearSessionState(clearEmail: false);
+            ClearSessionState(clearEmail: false, generation);
         }
         else if (sessionUpdated)
         {
@@ -706,6 +738,7 @@ public sealed partial class AccountService : IDisposable
 
     public async Task<AccountApiResult<object>> LogoutAsync(bool revokeAll = false)
     {
+        long generation = LoginGeneration;
         AccountApiResult<object> result;
         if (HasLtoken)
         {
@@ -720,14 +753,12 @@ public sealed partial class AccountService : IDisposable
             result = new AccountApiResult<object> { Ok = true, HttpStatusCode = 200, Code = OsmiumErrorCode.Ok };
         }
 
-        ClearSessionState(clearEmail: false);
+        ClearSessionState(clearEmail: false, generation);
         return result;
     }
 
-    public void HandleRemoteRevoked()
-    {
-        ClearSessionState(clearEmail: false);
-    }
+    internal void HandleRemoteRevoked(long generation)
+        => ClearSessionState(clearEmail: false, generation);
 
     public async Task<AccountApiResult<AccountStatusData>> GetAccountStatusAsync()
     {
@@ -980,6 +1011,7 @@ public sealed partial class AccountService : IDisposable
 
     public async Task<AccountApiResult<object>> DeleteAccountAsync(string password)
     {
+        long generation = LoginGeneration;
         var result = await SendAuthenticatedJsonAsync<object>(HttpMethod.Post, "/api/account/delete", new
         {
             password,
@@ -987,7 +1019,7 @@ public sealed partial class AccountService : IDisposable
         });
         if (result.Ok)
         {
-            ClearSessionState(clearEmail: true);
+            ClearSessionState(clearEmail: true, generation);
         }
 
         return result;
@@ -995,10 +1027,11 @@ public sealed partial class AccountService : IDisposable
 
     public async Task<AccountApiResult<AccountDevicesListData>> RefreshDevicesAsync()
     {
+        long generation = LoginGeneration;
         var result = await GetDevicesPageAsync();
         if (result.Ok && result.Data != null)
         {
-            UpdateSameAccountDevicesFromPush(result.Data.Devices);
+            UpdateSameAccountDevices(generation, result.Data.Devices);
         }
 
         return result;
@@ -1009,6 +1042,7 @@ public sealed partial class AccountService : IDisposable
 
     public async Task<AccountApiResult<AccountDevicesListData>> RemoveDeviceAsync(string deviceId)
     {
+        long generation = LoginGeneration;
         var result = await SendAuthenticatedJsonAsync<AccountDevicesListData>(HttpMethod.Post,
             "/api/account/devices/remove", new
             {
@@ -1017,10 +1051,11 @@ public sealed partial class AccountService : IDisposable
         if (result.Ok && result.Data != null)
         {
             string normalizedId = DeviceIdentity.NormalizeDeviceId(deviceId);
-            UpdateSameAccountDevicesFromPush(result.Data.Devices);
+            UpdateSameAccountDevices(generation, result.Data.Devices);
+            if (generation != LoginGeneration) return UnauthorizedResult<AccountDevicesListData>();
             if (normalizedId == _settings.Identity.DeviceId)
             {
-                ClearSessionState(clearEmail: false);
+                ClearSessionState(clearEmail: false, generation);
             }
 
             if (!string.IsNullOrEmpty(normalizedId))
@@ -1040,6 +1075,7 @@ public sealed partial class AccountService : IDisposable
 
     public async Task<AccountApiResult<AccountDevicesListData>> RenameDeviceAsync(string deviceId, string? customName)
     {
+        long generation = LoginGeneration;
         var result = await SendAuthenticatedJsonAsync<AccountDevicesListData>(HttpMethod.Post,
             "/api/account/devices/rename", new
             {
@@ -1048,7 +1084,7 @@ public sealed partial class AccountService : IDisposable
             });
         if (result.Ok && result.Data != null)
         {
-            UpdateSameAccountDevicesFromPush(result.Data.Devices);
+            UpdateSameAccountDevices(generation, result.Data.Devices);
         }
 
         return result;

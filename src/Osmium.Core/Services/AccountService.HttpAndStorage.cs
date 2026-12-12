@@ -272,18 +272,22 @@ public sealed partial class AccountService : IDisposable
         string? jsonPayload = payload == null ? null : JsonSerializer.Serialize(payload);
         bool shouldRetry = retryOnTransient ?? (method == HttpMethod.Get);
 
+        long generation = LoginGeneration;
         if (!await EnsureAuthenticatedAsync())
         {
             return UnauthorizedResult<T>();
         }
 
-        string accountId = CurrentUserId;
         bool rotatedToken = false;
         bool solvedCaptcha = false;
         for (int attempt = 0; attempt < 3; attempt++)
         {
-            if (CurrentUserId != accountId) return UnauthorizedResult<T>();
-            string usedLtoken = _ltoken;
+            string usedLtoken;
+            lock (_sessionLock)
+            {
+                if (generation != _loginGeneration) return UnauthorizedResult<T>();
+                usedLtoken = _ltoken;
+            }
             var raw = await SendWithTransientRetryAsync(() =>
             {
                 var req = CreateJsonRequest(method, path, jsonPayload);
@@ -296,6 +300,7 @@ public sealed partial class AccountService : IDisposable
                 return NetworkErrorResult<T>();
             }
 
+            if (generation != LoginGeneration) return UnauthorizedResult<T>();
             if (raw.StatusCode == 403 && !rotatedToken && IsLoggedIn)
             {
                 rotatedToken = true;
@@ -310,7 +315,7 @@ public sealed partial class AccountService : IDisposable
                 solvedCaptcha = true;
                 continue;
             }
-            return CurrentUserId == accountId ? result : UnauthorizedResult<T>();
+            return generation == LoginGeneration ? result : UnauthorizedResult<T>();
         }
 
         return UnauthorizedResult<T>();
@@ -502,7 +507,20 @@ public sealed partial class AccountService : IDisposable
     private bool IsLtokenExpiredLocally()
         => _ltokenExpiresAtUnix > 0 && DateTimeOffset.UtcNow.ToUnixTimeSeconds() >= _ltokenExpiresAtUnix - 30;
 
-    private void ClearSessionState(bool clearEmail)
+    private void ClearSessionState(bool clearEmail, long generation)
+    {
+        lock (_sessionLock)
+        {
+            if (generation != _loginGeneration) return;
+            _loginGeneration++;
+            ResetLoginState(clearEmail);
+        }
+
+        SessionChanged?.Invoke();
+        SameAccountDevicesChanged?.Invoke([]);
+    }
+
+    private void ResetLoginState(bool clearEmail)
     {
         _userId = string.Empty;
         if (clearEmail)
@@ -526,14 +544,8 @@ public sealed partial class AccountService : IDisposable
         _hasPassword = true;
         _twoFaEnabled = false;
 
-        lock (_devicesLock)
-        {
-            _sameAccountDevices = [];
-        }
-
+        _sameAccountDevices = [];
         SavePersistedSession();
-        SessionChanged?.Invoke();
-        SameAccountDevicesChanged?.Invoke([]);
     }
 
     private void LoadPersistedSession()
