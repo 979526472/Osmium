@@ -15,7 +15,7 @@
 #include <mbedtls/platform_util.h>
 #include "AndroidAudioEngine.h"
 #include "MobileTransport.h"
-#include "OsmiumFec.h"
+#include "VideoFecPolicy.h"
 #include "WanVideoPolicy.h"
 #include "VideoControlOrder.h"
 #include "VideoStreamLimits.h"
@@ -413,74 +413,6 @@ void ReplyAuth(MobileTransport& t, bool accept) {
 }
 
 // Reed-Solomon FEC layout for one encoded frame, mirroring the Windows engine.
-struct FecFramePlan {
-    struct Block {
-        uint16_t start = 0;
-        uint8_t dataCount = 0;
-        uint8_t parityCount = 0;
-    };
-    std::vector<Block> blocks;
-    std::vector<uint8_t> parity;
-    size_t shardBytes = 0;
-    size_t parityTotal = 0;
-};
-
-int ComputeFecPercent(bool isLanRoute, uint32_t lossPermille, bool isKeyFrame = true, int32_t congLevel = 0) {
-    const int loss = static_cast<int>(std::min<uint32_t>(lossPermille, 1000U));
-    if (isLanRoute) return std::clamp(10 + (loss * 2) / 10, 10, 40);
-    if (isKeyFrame) return std::clamp(20 + (loss * 25) / 100, 20, 45);
-    if (congLevel >= 2) return std::clamp(12 + (loss * 8) / 100, 12, 20);
-    if (congLevel == 1) return std::clamp(15 + (loss * 10) / 100, 15, 25);
-    return std::clamp(15 + (loss * 2) / 10, 15, 35);
-}
-
-void BuildFecParity(const std::vector<uint8_t>& frame, size_t totalChunks, size_t shardBytes, int percent,
-    int minParity, FecFramePlan& plan, std::vector<uint8_t>& padScratch) {
-    constexpr size_t kFecMaxBlockData = 120;
-    plan.blocks.clear();
-    plan.shardBytes = shardBytes;
-    plan.parityTotal = 0;
-    if (totalChunks == 0 || shardBytes == 0) return;
-
-    const size_t blockCount = (totalChunks + kFecMaxBlockData - 1) / kFecMaxBlockData;
-    const size_t base = totalChunks / blockCount;
-    const size_t rem = totalChunks % blockCount;
-    size_t start = 0;
-    for (size_t b = 0; b < blockCount; ++b) {
-        const int k = static_cast<int>(base + (b < rem ? 1 : 0));
-        const int m = std::min(std::max(minParity, (k * percent + 99) / 100),
-            osmium::fec::kMaxBlockShards - k);
-        plan.blocks.push_back({static_cast<uint16_t>(start), static_cast<uint8_t>(k),
-            static_cast<uint8_t>(m)});
-        plan.parityTotal += static_cast<size_t>(m);
-        start += static_cast<size_t>(k);
-    }
-    plan.parity.resize(plan.parityTotal * shardBytes);
-
-    const size_t lastIdx = totalChunks - 1;
-    const size_t lastLen = frame.size() - lastIdx * shardBytes;
-    const bool padLast = lastLen < shardBytes;
-    if (padLast) {
-        padScratch.assign(shardBytes, 0);
-        std::memcpy(padScratch.data(), frame.data() + lastIdx * shardBytes, lastLen);
-    }
-
-    const uint8_t* dataPtrs[osmium::fec::kMaxBlockShards];
-    uint8_t* parityPtrs[osmium::fec::kMaxBlockShards];
-    size_t parityOffset = 0;
-    for (const auto& blk : plan.blocks) {
-        for (int i = 0; i < blk.dataCount; ++i) {
-            const size_t ci = static_cast<size_t>(blk.start) + static_cast<size_t>(i);
-            dataPtrs[i] = (padLast && ci == lastIdx) ? padScratch.data() : frame.data() + ci * shardBytes;
-        }
-        for (int j = 0; j < blk.parityCount; ++j) {
-            parityPtrs[j] = plan.parity.data() + (parityOffset + static_cast<size_t>(j)) * shardBytes;
-        }
-        osmium::fec::Encode(dataPtrs, blk.dataCount, parityPtrs, blk.parityCount, shardBytes);
-        parityOffset += blk.parityCount;
-    }
-}
-
 // Translate Windows virtual keys on the shared wire protocol to Mac hardware codes.
 int MacKey(uint16_t vk, bool extended) {
     constexpr int letters[] = {0, 11, 8, 2, 14, 3, 5, 4, 34, 38, 40, 37, 46, 45, 31, 35, 12, 15, 1, 17, 32, 9, 13, 7, 16, 6};
@@ -755,8 +687,8 @@ struct Host {
     std::vector<uint8_t> annexBScratch;
     std::vector<uint8_t> videoChunkScratch;
     std::vector<uint8_t> videoParityScratch;
-    FecFramePlan fecPlan;
-    std::vector<uint8_t> fecPadScratch;
+    video::VideoFecPolicy videoFec;
+    video::VideoFecPlan fecPlan;
     std::mutex auxMutex;
     std::deque<std::vector<uint8_t>> auxPackets;
     // Last sent keyframe kept for NACK-driven chunk repair.
@@ -1487,6 +1419,7 @@ int Host::VideoBitrateLimit(int requested, bool relay) const {
 }
 
 void Host::ResetBitratePath(int route, uint64_t now) {
+    videoFec.Reset();
     routeAtEncode = route;
     lastBitrateChange = now;
     lastAppliedFeedbackMs = lastPeerFeedbackMs.load();
@@ -2016,6 +1949,7 @@ void Host::SendFrame(CMSampleBufferRef sample) {
     const size_t chunks = (annexB.size() + chunkSize - 1) / chunkSize;
     // One relay frame must fit in the send queue without evicting itself.
     if (chunks > (relay ? 96 : 8192)) {
+        videoFec.Reset();
         lastVideoSendFailureMs.store(MobileTransport::NowMillis());
         forceKey.store(true);
         return;
@@ -2040,11 +1974,10 @@ void Host::SendFrame(CMSampleBufferRef sample) {
     if (fecWanted) {
         lossPermille = lastPeerLossSteps.load(std::memory_order_relaxed) * 2U;
         congLevel = lossPermille >= 40 ? 2 : (lossPermille >= 15 ? 1 : 0);
-        const int fecPercent = ComputeFecPercent(lan, lossPermille, keyframe, congLevel);
-        const int minParity = (!lan && keyframe) ? 2
-            : ((!lan && congLevel == 0 && lossPermille >= 15U) ? 2 : 1);
-        const size_t shardBytes = chunks == 1 ? annexB.size() : chunkSize;
-        BuildFecParity(annexB, chunks, shardBytes, fecPercent, minParity, fecPlan, fecPadScratch);
+        const auto protection = videoFec.Select(hdr->captureTimeUs / 1000, lan, lossPermille,
+                                               keyframe, congLevel, chunks);
+        fecPlan.Build(annexB.data(), annexB.size(), chunks, protection);
+        if (fecPlan.parityTotal) chunkSize = fecPlan.shardBytes;
     }
     if (keyframe) {
         std::lock_guard keyLock(keyCacheMutex);
@@ -2075,6 +2008,7 @@ void Host::SendFrame(CMSampleBufferRef sample) {
             ++sentChunks;
             sentVideoBytes.fetch_add(len, std::memory_order_relaxed);
         } else {
+            videoFec.Reset();
             lastVideoSendFailureMs.store(MobileTransport::NowMillis());
             if (keyframe) forceKey.store(true);
         }
@@ -2125,6 +2059,8 @@ void Host::SendFrame(CMSampleBufferRef sample) {
                 std::memcpy(fecPacket.data() + sizeof(*fh), fecPlan.parity.data() + pi * shardBytes, shardBytes);
                 if (transport.SendEncrypted(Type::VideoFecChunk, fecPacket.data(), sizeof(*fh) + shardBytes))
                     sentVideoBytes.fetch_add(shardBytes, std::memory_order_relaxed);
+                else
+                    videoFec.Reset();
             }
         }
     }
@@ -2299,9 +2235,13 @@ void Host::Process(const std::vector<uint8_t>& packet, uint64_t wireSequence) {
     } else if (type == Type::Ping && len == sizeof(proto::PingPongPayload)) {
         auto pong = *reinterpret_cast<const proto::PingPongPayload*>(data);
         if ((pong.hdr.flags & proto::kPingFlagHasTelemetry) != 0) {
-            lastPeerLossSteps.store((pong.hdr.flags >> 1) & 0x3FU);
+            const auto now = MobileTransport::NowMillis();
+            const uint8_t steps = (pong.hdr.flags >> 1) & proto::kPingMaxLossSteps;
+            videoFec.Observe(now, transport.GetRoute() == static_cast<int>(TransportRoute::LanIPv4),
+                             pong.hdr.reserved, steps * proto::kPingLossStepPermille);
+            lastPeerLossSteps.store(steps);
             lastPeerRttMs.store(pong.hdr.reserved);
-            lastPeerFeedbackMs.store(MobileTransport::NowMillis());
+            lastPeerFeedbackMs.store(now);
         }
         pong.hdr.flags = 0;
         pong.hdr.reserved = 0;
@@ -2358,11 +2298,13 @@ void Host::Process(const std::vector<uint8_t>& packet, uint64_t wireSequence) {
             auxPackets.emplace_back(packet.begin() + sizeof(*hdr), packet.end());
         }
     } else if (type == Type::VideoIdrRequest) {
+        videoFec.Reset();
         const uint64_t now = MobileTransport::NowMillis();
         if (now - lastKeyRequest < 300) return;
         lastKeyRequest = now;
         dispatch_async(samples, ^{ EncodeLatestAsKeyFrame(); });
     } else if (type == Type::VideoKeyChunkNack && len >= proto::kVideoKeyChunkNackHeaderSize) {
+        videoFec.Reset();
         const uint64_t now = MobileTransport::NowMillis();
         const auto* nack = reinterpret_cast<const proto::VideoKeyChunkNackPayload*>(data);
         const uint16_t count = std::min<uint16_t>(nack->missingCount, proto::kMaxNackChunksPerPacket);

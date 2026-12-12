@@ -7,6 +7,7 @@
 #include "WanVideoPolicy.h"
 #include "VideoStreamLimits.h"
 #include "OsmiumFec.h"
+#include "VideoFecPolicy.h"
 #include "OsmiumTransport.h"
 #include "DriverSetupHelper.h"
 #include "GpuAdapterHelper.h"
@@ -451,6 +452,7 @@ namespace
         std::atomic<uint64_t> lastKeyFrameEmitMs{0};
         std::atomic<bool> emergencyIdrShrinkPending{false};
         std::atomic<bool> clientSupportsFec{false};
+        video::VideoFecPolicy videoFec;
         std::atomic<uint32_t> clientFeedbackRttMs{0};
         std::atomic<uint32_t> clientFeedbackLossPermille{0};
         std::atomic<uint64_t> clientFeedbackSeq{0};
@@ -1706,95 +1708,6 @@ namespace
         ctx->privacyScreen.Hide();
     }
 
-    struct FecFramePlan
-    {
-        struct Block
-        {
-            uint16_t start = 0;
-            uint8_t dataCount = 0;
-            uint8_t parityCount = 0;
-        };
-
-        std::vector<Block> blocks;
-        std::vector<uint8_t> parity;
-        size_t shardBytes = 0;
-        size_t parityTotal = 0;
-    };
-
-
-    int ComputeFecPercent(bool isLanRoute, uint32_t lossPermille, bool isKeyFrame = true, int32_t congLevel = 0)
-    {
-        const int loss = static_cast<int>(std::min<uint32_t>(lossPermille, 1000U));
-        if (isLanRoute)
-        {
-            return std::clamp(10 + (loss * 2) / 10, 10, 40);
-        }
-        if (isKeyFrame)
-        {
-            return std::clamp(20 + (loss * 25) / 100, 20, 45);
-        }
-        if (congLevel >= 2)
-        {
-            return std::clamp(12 + (loss * 8) / 100, 12, 20);
-        }
-        if (congLevel == 1)
-        {
-            return std::clamp(15 + (loss * 10) / 100, 15, 25);
-        }
-        return std::clamp(15 + (loss * 2) / 10, 15, 35);
-    }
-
-    void BuildFecParity(std::span<const uint8_t> frame, size_t totalChunks, size_t shardBytes, int percent,
-                        int minParity, FecFramePlan& plan, std::vector<uint8_t>& padScratch)
-    {
-        constexpr size_t kFecMaxBlockData = 120;
-        plan.blocks.clear();
-        plan.shardBytes = shardBytes;
-        plan.parityTotal = 0;
-        if (totalChunks == 0 || shardBytes == 0) return;
-
-        const size_t blockCount = (totalChunks + kFecMaxBlockData - 1) / kFecMaxBlockData;
-        const size_t base = totalChunks / blockCount;
-        const size_t rem = totalChunks % blockCount;
-        size_t start = 0;
-        for (size_t b = 0; b < blockCount; ++b)
-        {
-            const int k = static_cast<int>(base + (b < rem ? 1 : 0));
-            const int m = std::min(std::max(minParity, (k * percent + 99) / 100), fec::kMaxBlockShards - k);
-            plan.blocks.push_back({static_cast<uint16_t>(start), static_cast<uint8_t>(k), static_cast<uint8_t>(m)});
-            plan.parityTotal += static_cast<size_t>(m);
-            start += static_cast<size_t>(k);
-        }
-        plan.parity.resize(plan.parityTotal * shardBytes);
-
-        const size_t lastIdx = totalChunks - 1;
-        const size_t lastLen = frame.size() - lastIdx * shardBytes;
-        const bool padLast = lastLen < shardBytes;
-        if (padLast)
-        {
-            padScratch.assign(shardBytes, 0);
-            memcpy(padScratch.data(), frame.data() + lastIdx * shardBytes, lastLen);
-        }
-
-        const uint8_t* dataPtrs[fec::kMaxBlockShards];
-        uint8_t* parityPtrs[fec::kMaxBlockShards];
-        size_t parityOffset = 0;
-        for (const auto& blk : plan.blocks)
-        {
-            for (int i = 0; i < blk.dataCount; ++i)
-            {
-                const size_t ci = static_cast<size_t>(blk.start) + static_cast<size_t>(i);
-                dataPtrs[i] = (padLast && ci == lastIdx) ? padScratch.data() : frame.data() + ci * shardBytes;
-            }
-            for (int j = 0; j < blk.parityCount; ++j)
-            {
-                parityPtrs[j] = plan.parity.data() + (parityOffset + static_cast<size_t>(j)) * shardBytes;
-            }
-            fec::Encode(dataPtrs, blk.dataCount, parityPtrs, blk.parityCount, shardBytes);
-            parityOffset += blk.parityCount;
-        }
-    }
-
     struct HostVideoDelivery
     {
         int32_t route = 0;
@@ -1827,6 +1740,8 @@ namespace
             uint32_t keyNackRetx = 0;
             uint32_t sendFailures = 0;
             uint32_t fecParity = 0;
+            uint64_t videoBytes = 0;
+            uint64_t parityBytes = 0;
             size_t maxFrameBytes = 0;
             size_t maxKeyBytes = 0;
         };
@@ -1845,6 +1760,7 @@ namespace
                 ctx->lastKeyCache = {};
             }
             waitingForPipelineKeyframe = true;
+            ctx->videoFec.Reset();
             wanPacer.nextSendUs = 0;
             cancel.store(false, std::memory_order_release);
         }
@@ -1875,11 +1791,8 @@ namespace
                 (congLevelNow >= 2 && job.lossPermille >= 80U)
                     ? proto::kMaxWanCongestedVideoChunkPayload
                     : proto::kMaxWanVideoChunkPayload;
-            const size_t maxChunkPayload = isRelayRoute
-                                               ? proto::kMaxRelayVideoChunkPayload
-                                               : (isLanRoute
-                                                      ? proto::kMaxLanVideoChunkPayload
-                                                      : wanChunkPayload);
+            const size_t chunkLimit = isRelayRoute ? proto::kMaxRelayVideoChunkPayload :
+                (isLanRoute ? proto::kMaxLanVideoChunkPayload : wanChunkPayload);
 
             const uint32_t firstFrameId = ctx->frameIdCounter.load();
             bool sentAnyPacket = false;
@@ -1894,7 +1807,7 @@ namespace
                     continue;
                 }
                 uint32_t frameId = ctx->frameIdCounter.fetch_add(1);
-                size_t totalChunks = (payload.size() + maxChunkPayload - 1) / maxChunkPayload;
+                const size_t totalChunks = (payload.size() + chunkLimit - 1) / chunkLimit;
                 if (totalChunks > 65535) continue;
 
                 const int32_t congLevel = ctx->congestionLevel.load(std::memory_order_relaxed);
@@ -1907,22 +1820,16 @@ namespace
                     congLevel >= 2 && totalChunks == 1;
                 if (useFec && !skipIdleCongestedFec)
                 {
-                    const int fecPercent = ComputeFecPercent(
-                        isLanRoute, job.lossPermille, ep.isKeyFrame, congLevel);
-                    const int minParity =
-                        (!isLanRoute && ep.isKeyFrame)
-                            ? 2
-                            : ((!isLanRoute && congLevel == 0 && job.lossPermille >= 15U) ? 2 : 1);
-                    const size_t shardBytes = (totalChunks == 1) ? payload.size() : maxChunkPayload;
-                    BuildFecParity(payload, totalChunks, shardBytes, fecPercent, minParity, fecPlan,
-                                   fecPadScratch);
+                    const auto protection = ctx->videoFec.Select(sendStartUs / 1000, isLanRoute,
+                        job.lossPermille, ep.isKeyFrame, congLevel, totalChunks);
+                    fecPlan.Build(payload.data(), payload.size(), totalChunks, protection);
                 }
                 else
                 {
-                    fecPlan.blocks.clear();
-                    fecPlan.parityTotal = 0;
+                    fecPlan.Clear();
                 }
-                const size_t parityTotal = (useFec && !skipIdleCongestedFec) ? fecPlan.parityTotal : 0;
+                const size_t parityTotal = fecPlan.parityTotal;
+                const size_t maxChunkPayload = parityTotal ? fecPlan.shardBytes : chunkLimit;
 
                 const bool paceWan = (!isRelayRoute && !isLanRoute);
                 const uint64_t wanRateKbps = paceWan
@@ -2042,6 +1949,8 @@ namespace
                 {
                     std::lock_guard lock(statsMutex);
                     stats.fecParity += static_cast<uint32_t>(parityTotal);
+                    stats.videoBytes += payload.size();
+                    stats.parityBytes += parityTotal * fecPlan.shardBytes;
                     stats.maxFrameBytes = std::max(stats.maxFrameBytes, payload.size());
                     if (ep.isKeyFrame)
                     {
@@ -2110,6 +2019,7 @@ namespace
                 return true;
             }
             ++failures;
+            ctx->videoFec.Reset();
             lastFailureMs.store(NowMillis(), std::memory_order_relaxed);
             return false;
         }
@@ -2210,8 +2120,7 @@ namespace
         uint32_t failures = 0;
         ScopedHighResTimer timer;
         video::WanPacketPacer wanPacer;
-        FecFramePlan fecPlan;
-        std::vector<uint8_t> fecPadScratch;
+        video::VideoFecPlan fecPlan;
         std::vector<uint8_t> chunkBuf;
         std::mutex statsMutex;
         Stats stats;
@@ -3748,7 +3657,7 @@ namespace
                     "Host video timing (%s, route=%d, eff=%dkbps, cong=%d): target=%d fps, fresh=%.1f fps, encoded=%.1f fps, "
                     "idr=%u, nackRetx=%u, sendErrors=%u, fec=%d/%u (on/parity), loss=%.1f%%, maxFrame=%zuB, maxKey=%zuB, "
                     "capture=%.2f/%.2f ms, convert+encode=%.2f/%.2f ms, send=%.2f/%.2f ms (avg/max), "
-                    "udpTx=%llu/%lluB",
+                    "udpTx=%llu/%lluB, videoPayload=%lluB, fecPayload=%lluB",
                     ctx->encoder.GetEncoderName().c_str(), ctx->transport->GetTransportRoute(),
                     effectiveBitrateKbps, ctx->congestionLevel.load(std::memory_order_relaxed),
                     activeFps, freshCaptureCount / seconds,
@@ -3757,7 +3666,8 @@ namespace
                     currentLossPermille / 10.0,
                     tx.maxFrameBytes, tx.maxKeyBytes, captureTiming.MeanMs(),
                     captureTiming.MaxMs(), encodeTiming.MeanMs(), encodeTiming.MaxMs(),
-                    tx.send.MeanMs(), tx.send.MaxMs(), transportDiag.udpTxDatagrams, transportDiag.udpTxBytes);
+                    tx.send.MeanMs(), tx.send.MaxMs(), transportDiag.udpTxDatagrams, transportDiag.udpTxBytes,
+                    tx.videoBytes, tx.parityBytes);
                 OSM_LOG_INFO("Host frame pipeline parallel=%d/%d freshEncoded=%.1f/s late=%u "
                              "prepare=%.2f codec=%.2f handoff=%.2f sendQueue=%.2f ms (avg) "
                              "capture=%.2f/%.2f encode=%.2f/%.2f send=%.2f/%.2f ms (p95/p99)",
@@ -4030,6 +3940,7 @@ namespace
 
                 if (type == proto::AppPacketType::VideoIdrRequest)
                 {
+                    ctx->videoFec.Reset();
                     const auto route = static_cast<TransportRoute>(ctx->transport->GetTransportRoute());
                     const auto path = std::pair{route, ctx->transport->GetPathMigrationCount()};
                     if (path != idrRequestPath)
@@ -4106,6 +4017,7 @@ namespace
                 else if (type == proto::AppPacketType::VideoKeyChunkNack &&
                     plain.size() >= proto::kVideoKeyChunkNackHeaderSize)
                 {
+                    ctx->videoFec.Reset();
                     const auto* nack = reinterpret_cast<const proto::VideoKeyChunkNackPayload*>(plain.data());
                     const uint16_t count = std::min<uint16_t>(nack->missingCount, proto::kMaxNackChunksPerPacket);
                     const size_t expectedBytes =
@@ -4136,6 +4048,8 @@ namespace
                         const uint32_t lossPermille = ((pong.hdr.flags >> 1) & proto::kPingMaxLossSteps) *
                                                      proto::kPingLossStepPermille;
                         if (rttMs > 0) ctx->transport->RecordRttMs(rttMs);
+                        const bool lan = ctx->transport->GetTransportRoute() == static_cast<int32_t>(TransportRoute::LanIPv4);
+                        ctx->videoFec.Observe(nowMs, lan, rttMs, lossPermille);
                         ctx->clientFeedbackRttMs.store(rttMs, std::memory_order_relaxed);
                         ctx->clientFeedbackLossPermille.store(lossPermille, std::memory_order_relaxed);
                         ctx->clientFeedbackSeq.fetch_add(1, std::memory_order_release);
