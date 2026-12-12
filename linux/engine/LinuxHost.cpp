@@ -3,6 +3,7 @@
 #include "MobileTransport.h"
 #include "PulseStream.h"
 #include "LinuxDesktop.h"
+#include "VideoControlOrder.h"
 #include "VideoStreamLimits.h"
 #include "VideoStage.h"
 
@@ -306,6 +307,7 @@ private:
     std::atomic<bool> stop_{false};
     const bool wayland_ = IsWaylandSession();
     std::unique_ptr<HostDesktop> desktop_;
+    video::VideoControlOrder videoControls_;
     // Protects display selection and layout, requested video parameters, and cursor visibility.
     std::mutex videoSettingsMutex_;
     std::vector<DisplayInfo> displays_;
@@ -602,6 +604,7 @@ const T* Packet(const std::vector<uint8_t>& packet) {
 void Host::Process(const std::vector<uint8_t>& packet, uint64_t wireSequence) {
     if (packet.size() < sizeof(proto::AppPacketHeader)) return;
     const auto type = static_cast<Type>(packet[0]);
+    const auto position = videoControls_.Observe(*reinterpret_cast<const proto::AppPacketHeader*>(packet.data()));
     switch (type) {
     case Type::AuthRequest:
         if (const auto* retry = Packet<proto::AuthRequestPayload>(packet);
@@ -618,10 +621,11 @@ void Host::Process(const std::vector<uint8_t>& packet, uint64_t wireSequence) {
         return;
     case Type::ControlSwitchDisplay:
         if (const auto* change = Packet<proto::ControlSwitchDisplayPayload>(packet);
-            change && change->displayIndex >= 0) {
+            change && change->displayIndex >= 0 && videoControls_.AcceptDisplay(position)) {
             {
                 std::lock_guard lock(videoSettingsMutex_);
-                if (static_cast<size_t>(change->displayIndex) >= displays_.size() ||
+                if (change->displayIndex == displayIndex_ ||
+                    static_cast<size_t>(change->displayIndex) >= displays_.size() ||
                     !displays_[change->displayIndex].Ready()) return;
                 displayIndex_ = change->displayIndex;
             }
@@ -645,10 +649,7 @@ void Host::Process(const std::vector<uint8_t>& packet, uint64_t wireSequence) {
     case Type::ControlVideoParams:
         if (const auto* change = Packet<proto::ControlVideoParamsPayload>(packet)) {
             std::lock_guard lock(videoSettingsMutex_);
-            if (change->targetWidth >= 0) request_.desiredWidth = change->targetWidth;
-            if (change->targetHeight >= 0) request_.desiredHeight = change->targetHeight;
-            if (change->fps > 0) request_.desiredFps = change->fps;
-            if (change->bitrateKbps > 0) request_.desiredBitrateKbps = change->bitrateKbps;
+            videoControls_.Apply(position, *change, request_);
         }
         return;
     case Type::VideoIdrRequest:
