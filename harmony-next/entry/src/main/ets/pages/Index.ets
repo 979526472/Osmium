@@ -129,8 +129,7 @@ struct Index {
       // challenge. Drop it so the user is asked to sign in again.
       Store.saveSession(null);
       Store.clearDevices();
-      this.session = null;
-      this.showLogin = true;
+      this.showSignedOut();
       return;
     }
     this.session = saved;
@@ -241,8 +240,8 @@ struct Index {
     const entry = new HistoryEntry();
     entry.deviceId = deviceId;
     entry.deviceName = deviceName;
-    entry.accessCode = accessCode;
-    entry.sameAccount = sameAccount;
+    entry.sameAccount = sameAccount && (accessCode.trim().length === 0 ||
+      DeviceIdentity.findDevice(this.devices, deviceId) !== undefined);
     entry.lastConnectedAt = Math.floor(Date.now() / 1000);
     Store.addHistory(entry);
     this.history = Store.loadHistory();
@@ -309,6 +308,7 @@ struct Index {
     this.loadingApps = false;
     this.devices = [];
     this.apps = [];
+    this.history = [];
     this.showActions = false;
     this.showLogin = true;
   }
@@ -504,6 +504,7 @@ struct Index {
 
   private onLoginSuccess(session: AccountSession): void {
     this.session = session;
+    this.history = Store.loadHistory();
     this.showLogin = false;
     this.syncSystemBars();
     this.toast(this.trf('欢迎回来，{0}', session.displayName()));
@@ -798,7 +799,11 @@ struct Index {
                   this.openSession(deviceId, this.tr('远程设备'), accessCode, sameAccount);
                 },
                 onScan: () => router.pushUrl({ url: 'pages/QrScanPage' }),
-                onRemoveHistory: (entry: HistoryEntry) => this.removeHistory(entry)
+                onRemoveHistory: (entry: HistoryEntry) => this.removeHistory(entry),
+                onClearHistory: () => {
+                  Store.clearHistory();
+                  this.history = [];
+                }
               })
 
               MeView({
