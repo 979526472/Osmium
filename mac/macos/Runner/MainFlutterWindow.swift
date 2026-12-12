@@ -2,6 +2,12 @@ import Cocoa
 import FlutterMacOS
 
 class MainFlutterWindow: NSWindow {
+  // Keep the main Flutter engine and its host sessions alive when the window is dismissed.
+  override func close() {
+    guard styleMask.contains(.closable) else { return }
+    orderOut(nil)
+  }
+
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
     let windowFrame = self.frame

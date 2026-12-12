@@ -233,9 +233,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               ),
               if (snapshot.data?['menuBar'] case final bool enabled)
                 _Row(
-                  title: '关闭时隐藏到菜单栏',
+                  title: '在菜单栏显示图标',
                   trailing: _Switch(
-                    label: '关闭时隐藏到菜单栏',
+                    label: '在菜单栏显示图标',
                     value: enabled,
                     onChanged: busy
                         ? null
