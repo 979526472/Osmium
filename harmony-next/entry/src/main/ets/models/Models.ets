@@ -423,27 +423,16 @@ export class Device {
 export class HistoryEntry {
   deviceId: string = '';
   deviceName: string = '';
-  accessCode: string = '';
   sameAccount: boolean = true;
   lastConnectedAt: number = 0;
 
-  toJson(): string {
-    return JSON.stringify(this);
-  }
-
-  static fromJson(text: string): HistoryEntry | null {
-    try {
-      const raw = JSON.parse(text) as HistoryEntry;
-      const entry = new HistoryEntry();
-      entry.deviceId = raw.deviceId === undefined ? '' : raw.deviceId;
-      entry.deviceName = raw.deviceName === undefined ? '' : raw.deviceName;
-      entry.accessCode = raw.accessCode === undefined ? '' : raw.accessCode;
-      entry.sameAccount = raw.sameAccount !== false;
-      entry.lastConnectedAt = raw.lastConnectedAt === undefined ? 0 : raw.lastConnectedAt;
-      return entry;
-    } catch (e) {
-      return null;
-    }
+  static copy(raw: HistoryEntry): HistoryEntry {
+    const entry = new HistoryEntry();
+    entry.deviceId = raw.deviceId;
+    entry.deviceName = raw.deviceName;
+    entry.sameAccount = raw.sameAccount === true;
+    entry.lastConnectedAt = raw.lastConnectedAt;
+    return entry;
   }
 }
 

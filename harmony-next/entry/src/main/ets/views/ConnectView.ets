@@ -20,6 +20,10 @@ export struct ConnectView {
   onRemoveHistory: (entry: HistoryEntry) => void = () => {
   };
 
+  onClearHistory: () => void = () => {
+  };
+  private scroller: Scroller = new Scroller();
+
   @State idInput: string = '';
   @State accessCode: string = '';
   @State sameAccount: boolean = true;
@@ -47,18 +51,38 @@ export struct ConnectView {
   }
 
   private connectionLabel(): string {
-    if (!this.ready()) return this.tr('输入 9 位设备码');
+    if (this.idInput.length !== 9) return this.tr('输入 9 位设备码');
+    if (!this.ready()) return this.tr('请输入访问码');
     const hint = DeviceIdentity.findOnlineDevice(this.devices, this.idInput)?.connectionHint();
     return hint ? this.tr(hint) : this.trf('连接到 {0}', this.pretty(this.idInput));
   }
 
   private ready(): boolean {
-    return this.idInput.length === 9;
+    return this.idInput.length === 9 && (this.sameAccount || this.accessCode.trim().length > 0);
+  }
+
+  private connect(): void {
+    if (!this.ready()) return;
+    this.onConnect(this.idInput, this.accessCode, this.sameAccount);
+    this.accessCode = '';
+    this.showAccess = false;
+  }
+
+  private reconnect(entry: HistoryEntry): void {
+    this.accessCode = '';
+    this.showAccess = false;
+    if (entry.sameAccount) {
+      this.onConnect(entry.deviceId, '', true);
+      return;
+    }
+    this.idInput = DeviceIdentity.normalize(entry.deviceId);
+    this.sameAccount = false;
+    this.scroller.scrollEdge(Edge.Top);
   }
 
   build() {
     Column() {
-      Scroll() {
+      Scroll(this.scroller) {
         Row() {
           Column() {
           Row() {
@@ -113,13 +137,13 @@ export struct ConnectView {
                 this.idInput = digits.length > 9 ? digits.substring(0, 9) : digits;
               })
 
-            Text(this.tr('访问码（可选）'))
+            Text(this.tr(this.sameAccount ? '访问码（可选）' : '请输入访问码'))
               .fontSize(TextStyles.caption)
               .fontColor(C.text2(this.isDark))
               .margin({ top: 8 })
 
             Row() {
-              TextInput({ placeholder: this.tr('同账号连接可留空'), text: this.accessCode })
+              TextInput({ placeholder: this.tr(this.sameAccount ? '同账号连接可留空' : '请输入访问码'), text: this.accessCode })
                 .placeholderColor(C.text3(this.isDark))
                 .fontColor(C.text(this.isDark))
                 .fontSize(TextStyles.body2)
@@ -179,7 +203,7 @@ export struct ConnectView {
               label: this.connectionLabel(),
               isEnabled: this.ready() && DeviceIdentity.findOnlineDevice(this.devices, this.idInput)?.allowRemote !== false,
               isDark: this.isDark,
-              onTap: () => this.onConnect(this.idInput, this.accessCode, this.sameAccount)
+              onTap: () => this.connect()
             })
 
             Row({ space: 6 }) {
@@ -204,11 +228,7 @@ export struct ConnectView {
               title: '最近连接',
               action: this.history.length > 0 ? '清除' : '',
               isDark: this.isDark,
-              onAction: () => {
-                for (let i = 0; i < this.history.length; i++) {
-                  this.onRemoveHistory(this.history[i]);
-                }
-              }
+              onAction: () => this.onClearHistory()
             })
           }
           .width('100%')
@@ -218,7 +238,7 @@ export struct ConnectView {
             EmptyState({
               icon: 'history',
               title: '暂无连接记录',
-              subtitle: '成功连接过的设备会保存在这里，方便下次一键重连。',
+              subtitle: '这里只保存设备信息，不保存访问码。',
               isDark: this.isDark
             })
           } else {
@@ -231,7 +251,7 @@ export struct ConnectView {
                   connectionHint: DeviceIdentity.findOnlineDevice(this.devices, entry.deviceId)?.connectionHint() ?? '',
                   isDark: this.isDark,
                   grouped: true,
-                  onTap: () => this.onConnect(entry.deviceId, entry.accessCode, entry.sameAccount),
+                  onTap: () => this.reconnect(entry),
                   onRemove: () => this.onRemoveHistory(entry)
                 })
                 if (index < this.history.length - 1) {
@@ -240,7 +260,7 @@ export struct ConnectView {
                     .color(C.line(this.isDark))
                     .margin({ left: 68, right: 16 })
                 }
-              }, (entry: HistoryEntry) => entry.deviceId + '|' + entry.accessCode + '|' + entry.sameAccount +
+              }, (entry: HistoryEntry) => entry.deviceId + '|' + entry.sameAccount +
                 '|' + (DeviceIdentity.findOnlineDevice(this.devices, entry.deviceId)?.connectionHint() ?? ''))
             }
             .width('100%')
