@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Net.Mime;
 using System.Runtime.InteropServices;
 using System.Text;
+using Windows.Graphics.Imaging;
 using Windows.Win32;
 
 namespace Osmium.Core.Services;
@@ -12,6 +13,15 @@ public static partial class WindowsClipboardHelper
     private const uint CfBitmap = 2;
     private const uint CfTiff = 6;
     private const string RegisteredFormat = "win32:registered:";
+    private const string Png = "image/png";
+    private const string Tiff = "image/tiff";
+    private const string Gif = "image/gif";
+    private static readonly Dictionary<string, int> BitmapPriority = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [Png] = 1, ["image/jpeg"] = 2, [Gif] = 3, [Tiff] = 4,
+        [ClipboardRaw.WinDibV5] = 5, [ClipboardRaw.WinDib] = 6,
+        ["image/bmp"] = 7, ["image/x-bmp"] = 7, ["image/x-ms-bmp"] = 7
+    };
     private static readonly HashSet<string> ClipboardControlFormats = new(StringComparer.OrdinalIgnoreCase)
     {
         "FileGroupDescriptor", "FileGroupDescriptorW", "FileContents", "FileName", "FileNameW",
@@ -24,7 +34,7 @@ public static partial class WindowsClipboardHelper
     private static readonly UTF8Encoding RawUtf8 = new(false, true);
     private static readonly (string Mime, string Id, string? Name)[] RawAliases =
     [
-        ("image/png", ClipboardRaw.WinPng, "PNG"),
+        (Png, ClipboardRaw.WinPng, "PNG"),
         ("image/jpeg", ClipboardRaw.WinJpeg, "JFIF"),
         ("image/gif", ClipboardRaw.WinGif, "GIF"),
         ("image/tiff", ClipboardRaw.WinTiff, null),
@@ -43,6 +53,14 @@ public static partial class WindowsClipboardHelper
         bool requireImage = false)
     {
         oversized = false;
+        var formats = new List<ClipboardRawFormat>();
+        var representations = new List<byte[]>();
+        int bodySize = 0;
+        bool overLimit = false;
+        bool oversizedImage = false;
+        bool tooManyFormats = false;
+        var images = new List<(string Id, byte[] Data)>();
+        int fallbackIndex = -1;
         if (!TryOpenClipboardWithRetry()) return null;
         try
         {
@@ -53,12 +71,14 @@ public static partial class WindowsClipboardHelper
                 // CF_BITMAP exposes a GDI handle. Both bitmap byte formats can be read from the clipboard.
                 if (native == CfBitmap) continue;
                 string? name = GetRawFormatName(native);
-                var mapped = Array.Find(RawAliases, entry => entry.Name == null ? native == CfTiff : entry.Name == name);
+                var mapped = Array.Find(RawAliases, entry => entry.Name == null ? native == CfTiff :
+                    entry.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
                 string? id = native switch
                 {
                     CfUnicodeText => ClipboardRaw.WinText,
                     CfDib => ClipboardRaw.WinDib,
                     CfDibV5 => ClipboardRaw.WinDibV5,
+                    _ when string.Equals(name, "BMP", StringComparison.OrdinalIgnoreCase) => "image/bmp",
                     _ when native == CfHtml => ClipboardRaw.WinHtml,
                     _ => mapped.Mime ?? RegisteredClipboardId(name),
                 };
@@ -66,23 +86,30 @@ public static partial class WindowsClipboardHelper
                     available.Add((native, id, mapped.Id));
             }
 
-            var formats = new List<ClipboardRawFormat>();
-            var representations = new List<byte[]>();
-            int bodySize = 0;
-            bool overLimit = false;
-            bool tooManyFormats = false;
             var originals = available.ToLookup(item => item.Id, StringComparer.OrdinalIgnoreCase);
             var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var (native, id, alias) in available)
+            // Reserve text and rich formats first, then send one original image
+            // rather than its aliases and synthesized clipboard bitmaps.
+            foreach (var (native, id, alias) in available.OrderBy(item => BitmapPriority.GetValueOrDefault(item.Id)))
             {
+                bool isBitmap = BitmapPriority.ContainsKey(id);
+                bool checkFrames = CanHaveMultipleFrames(id);
+                if (isBitmap && fallbackIndex >= 0 && !checkFrames) continue;
+                if (checkFrames && images.Any(image => image.Id.Equals(id, StringComparison.OrdinalIgnoreCase))) continue;
                 string nativeId = alias != null && originals[id].Skip(1).Any() ? alias : id;
-                if (!seen.Add(nativeId)) continue;
+                if (!isBitmap && !seen.Add(nativeId)) continue;
                 IntPtr data = GetClipboardData(native);
                 if (data == IntPtr.Zero) continue;
                 nuint length = GlobalSize(data);
                 if (length == 0) continue;
-                if (length > (nuint)(limit - bodySize))
+                bool compress = isBitmap && IsUncompressed(id);
+                if (length > (nuint)(compress || checkFrames ? WindowsClipboardSync.MaxContentBytes : limit - bodySize))
                 {
+                    if (isBitmap && !checkFrames)
+                    {
+                        oversizedImage = true;
+                        continue;
+                    }
                     overLimit = true;
                     break;
                 }
@@ -91,6 +118,13 @@ public static partial class WindowsClipboardHelper
                 try
                 {
                     var bytes = new ReadOnlySpan<byte>(pointer.ToPointer(), (int)length);
+                    if (isBitmap)
+                    {
+                        if (fallbackIndex < 0 && (compress || bytes.Length <= limit - bodySize))
+                            fallbackIndex = images.Count;
+                        images.Add((id, bytes.ToArray()));
+                        continue;
+                    }
                     if (!AddRepresentation(nativeId, bytes)) break;
                     if (id == ClipboardRaw.WinText && !originals.Contains(ClipboardRaw.PlainText) && !originals.Contains("text/plain"))
                     {
@@ -127,63 +161,141 @@ public static partial class WindowsClipboardHelper
                     GlobalUnlock(data);
                 }
             }
-
-            if (GetSequenceNumber() != expectedSequence) return null;
-            oversized = overLimit;
-            if (overLimit || tooManyFormats || formats.Count == 0 ||
-                requireImage && !formats.Any(format => ClipboardRaw.IsImage(format.Id))) return null;
-
-            // Keep native bytes for Windows peers. Other platforms can consume a BMP
-            // when the source has not supplied a portable image of its own.
-            if ((seen.Contains(ClipboardRaw.WinDib) || seen.Contains(ClipboardRaw.WinDibV5)) &&
-                formats.Count < ClipboardRaw.MaxFormats &&
-                !formats.Any(format => format.Id.StartsWith("image/", StringComparison.OrdinalIgnoreCase)))
-            {
-                foreach (var id in new[] { ClipboardRaw.WinDibV5, ClipboardRaw.WinDib })
-                {
-                    int index = formats.FindIndex(format => format.Id == id);
-                    if (index < 0 || BuildClipboardBmp(representations[index], limit - bodySize) is not { } bmp) continue;
-                    AddBytes("image/bmp", bmp);
-                    break;
-                }
-            }
-
-            byte[] metadata = ClipboardRaw.EncodeManifest(formats);
-            if (metadata.Length > ClipboardRaw.MaxMetadataBytes) return null;
-            byte[] packet = ClipboardRaw.AllocatePacket(ClipboardSessionIdentity.Stamp(expectedSequence), metadata, bodySize);
-            int offset = ClipboardRaw.MinPacketHeaderBytes + metadata.Length;
-            foreach (byte[] representation in representations)
-            {
-                representation.CopyTo(packet, offset);
-                offset += representation.Length;
-            }
-            return packet;
-
-            bool CanAdd(int size)
-            {
-                if (size > limit - bodySize) overLimit = true;
-                tooManyFormats = formats.Count >= ClipboardRaw.MaxFormats;
-                return !overLimit && !tooManyFormats;
-            }
-
-            bool AddRepresentation(string id, ReadOnlySpan<byte> bytes)
-            {
-                if (!CanAdd(bytes.Length)) return false;
-                AddBytes(id, bytes.ToArray());
-                return true;
-            }
-
-            void AddBytes(string id, byte[] bytes)
-            {
-                formats.Add(new ClipboardRawFormat(id, bytes.Length));
-                representations.Add(bytes);
-                bodySize += bytes.Length;
-            }
         }
         finally
         {
             CloseClipboard();
         }
+
+        if (GetSequenceNumber() != expectedSequence) return null;
+        if (!overLimit && !tooManyFormats && images.Count != 0)
+        {
+            // A small PNG or DIB can be a single-page preview. Check the original
+            // outside the clipboard lock, even if it exceeds the negotiated budget.
+            var fallback = images[Math.Max(0, fallbackIndex)];
+            var image = images.Count == 1 ? fallback : images.FirstOrDefault(HasMultipleFrames, fallback);
+            var (id, data) = PortableBitmap(image.Id, image.Data, limit - bodySize);
+            if (GetSequenceNumber() != expectedSequence) return null;
+            if (CanAdd(data.Length)) AddBytes(id, data);
+        }
+        oversized = overLimit || images.Count == 0 && oversizedImage;
+        if (oversized || tooManyFormats || formats.Count == 0 ||
+            requireImage && !formats.Any(format => ClipboardRaw.IsImage(format.Id))) return null;
+
+        byte[] metadata = ClipboardRaw.EncodeManifest(formats);
+        if (metadata.Length > ClipboardRaw.MaxMetadataBytes) return null;
+        byte[] packet = ClipboardRaw.AllocatePacket(ClipboardSessionIdentity.Stamp(expectedSequence), metadata, bodySize);
+        int offset = ClipboardRaw.MinPacketHeaderBytes + metadata.Length;
+        foreach (byte[] representation in representations)
+        {
+            representation.CopyTo(packet, offset);
+            offset += representation.Length;
+        }
+        return packet;
+
+        bool CanAdd(int size)
+        {
+            if (size > limit - bodySize) overLimit = true;
+            tooManyFormats = formats.Count >= ClipboardRaw.MaxFormats;
+            return !overLimit && !tooManyFormats;
+        }
+
+        bool AddRepresentation(string id, ReadOnlySpan<byte> bytes)
+        {
+            if (!CanAdd(bytes.Length)) return false;
+            AddBytes(id, bytes.ToArray());
+            return true;
+        }
+
+        void AddBytes(string id, byte[] bytes)
+        {
+            formats.Add(new ClipboardRawFormat(id, bytes.Length));
+            representations.Add(bytes);
+            bodySize += bytes.Length;
+        }
+    }
+
+    private static bool IsUncompressed(string id) => BitmapPriority[id] >= BitmapPriority[ClipboardRaw.WinDibV5];
+
+    private static bool CanHaveMultipleFrames(string id) =>
+        id.Equals(Gif, StringComparison.OrdinalIgnoreCase) || id.Equals(Tiff, StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasMultipleFrames((string Id, byte[] Data) image)
+    {
+        if (!CanHaveMultipleFrames(image.Id)) return false;
+        try
+        {
+            using var input = new MemoryStream(image.Data).AsRandomAccessStream();
+            var codec = image.Id.Equals(Gif, StringComparison.OrdinalIgnoreCase)
+                ? BitmapDecoder.GifDecoderId : BitmapDecoder.TiffDecoderId;
+            return BitmapDecoder.CreateAsync(codec, input).AsTask().GetAwaiter().GetResult().FrameCount > 1;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private static (string, byte[]) PortableBitmap(string id, byte[] data, long remaining)
+    {
+        if (!IsUncompressed(id)) return (id, data);
+        var bmp = id is ClipboardRaw.WinDib or ClipboardRaw.WinDibV5
+            ? BuildClipboardBmp(data, WindowsClipboardSync.MaxContentBytes) : data;
+        if (bmp != null)
+        {
+            if (ConvertBitmap(bmp, "image/bmp", toPng: true) is { } png &&
+                png.Length < bmp.Length && png.Length <= remaining) return (Png, png);
+            if (bmp.Length <= remaining) return ("image/bmp", bmp);
+        }
+        return (id, data);
+    }
+
+    private static byte[]? ConvertBitmap(byte[] bytes, string mime, bool toPng)
+    {
+        // Run the system codecs outside the clipboard lock. Bound decoded pixels
+        // separately from the negotiated limit on transmitted representations.
+        try
+        {
+            using var input = new MemoryStream(bytes).AsRandomAccessStream();
+            var codec = mime.ToLowerInvariant() switch
+            {
+                Png => BitmapDecoder.PngDecoderId,
+                "image/jpeg" => BitmapDecoder.JpegDecoderId,
+                Tiff => BitmapDecoder.TiffDecoderId,
+                Gif => BitmapDecoder.GifDecoderId,
+                _ => BitmapDecoder.BmpDecoderId
+            };
+            var decoder = BitmapDecoder.CreateAsync(codec, input).AsTask().GetAwaiter().GetResult();
+            if ((ulong)decoder.PixelWidth * decoder.PixelHeight > WindowsClipboardSync.MaxContentBytes / 4) return null;
+            using var pixels = decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Straight)
+                .AsTask().GetAwaiter().GetResult();
+            using var output = new MemoryStream();
+            using var stream = output.AsRandomAccessStream();
+            var encoder = BitmapEncoder.CreateAsync(toPng ? BitmapEncoder.PngEncoderId : BitmapEncoder.BmpEncoderId,
+                stream).AsTask().GetAwaiter().GetResult();
+            encoder.SetSoftwareBitmap(pixels);
+            encoder.FlushAsync().AsTask().GetAwaiter().GetResult();
+            return output.ToArray();
+        }
+        catch (Exception)
+        {
+            // Preserve the original representation if the codec cannot convert it.
+            return null;
+        }
+    }
+
+    private static byte[]? CompatibleBitmap(ClipboardRawBundle bundle)
+    {
+        if (bundle.Formats.Any(f => f.Id is ClipboardRaw.WinDib or ClipboardRaw.WinDibV5)) return null;
+        int offset = 0;
+        foreach (var entry in bundle.Formats)
+        {
+            var mime = Array.Find(RawAliases, alias => alias.Id == entry.Id).Mime ?? entry.Id;
+            if (BitmapPriority.ContainsKey(mime))
+                return ConvertBitmap(bundle.Body.Slice(offset, entry.Size).ToArray(), mime, toPng: false);
+            offset += entry.Size;
+        }
+        return null;
     }
 
     private static bool IsSafeRawMime(string id)
@@ -256,6 +368,7 @@ public static partial class WindowsClipboardHelper
     internal static ClipboardWriteResult WriteRawClipboard(ClipboardRawBundle bundle, uint expectedSequence, bool includeImages,
         Action<uint> onWritten)
     {
+        var bmp = includeImages ? CompatibleBitmap(bundle) : null;
         if (CfRemoteClipboard == 0 || !TryOpenClipboardForWrite(out IntPtr owner)) return ClipboardWriteResult.Unavailable;
         var writes = new List<(uint Format, IntPtr Handle)>();
         var usedFormats = new HashSet<uint>();
@@ -292,6 +405,8 @@ public static partial class WindowsClipboardHelper
                 uint native = alias.Name == null ? CfTiff : RegisterClipboardFormatW(alias.Name);
                 if (native != 0 && !usedFormats.Contains(native) && !Prepare(native, bytes.Span)) return ClipboardWriteResult.Unavailable;
             }
+            // Some paste targets only request CF_DIB (BMP without its 14-byte file header).
+            if (bmp is { Length: > 14 } && !Prepare(CfDib, bmp.AsSpan(14))) return ClipboardWriteResult.Unavailable;
             if (!portableText.IsEmpty && !usedFormats.Contains(CfUnicodeText))
             {
                 try

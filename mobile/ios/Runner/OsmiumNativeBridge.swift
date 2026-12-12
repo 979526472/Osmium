@@ -250,53 +250,46 @@ final class OsmiumNativeBridge: NSObject, FlutterStreamHandler, FlutterSceneLife
     }
     let limit = clipboardLimit(args)
     let declared = Set(types)
-    let formats = provider.registeredTypeIdentifiers.compactMap { id -> (String, String)? in
-      guard declared.contains(id), let name = NativeClipboardFormat.name(for: id) else { return nil }
-      return (name, id)
-    }
-    guard !formats.isEmpty else { result(nil); return }
-    guard formats.count <= NativeClipboardFormat.maxCount else {
+    let copy = NativeClipboardFormat.Snapshot(provider.registeredTypeIdentifiers.filter(declared.contains), limit: limit)
+    guard copy.types.count <= NativeClipboardFormat.maxCount else {
       result(["revision": revision, "tooLarge": true]); return
     }
-    readRepresentations(formats[...], from: provider, revision: revision, remaining: limit,
-                        values: [:], order: [], result: result)
+    readRepresentations(copy, at: 0, from: provider, revision: revision, result: result)
   }
 
-  private func readRepresentations(_ formats: ArraySlice<(String, String)>, from provider: NSItemProvider,
-      revision: Int, remaining: Int, values: [String: FlutterStandardTypedData], order: [String],
-      result: @escaping FlutterResult) {
+  private func readRepresentations(_ copy: NativeClipboardFormat.Snapshot, at index: Int,
+      from provider: NSItemProvider, revision: Int, result: @escaping FlutterResult) {
     guard canAccessClipboard, UIPasteboard.general.changeCount == revision else { result(nil); return }
-    guard let (name, id) = formats.first else {
-      result(values.isEmpty ? nil : ["revision": revision, "formats": values, "formatOrder": order])
+    guard index < copy.types.count else { result(copy.result(revision: revision)); return }
+    let format = copy.types[index]
+    guard copy.shouldRead(format) else {
+      readRepresentations(copy, at: index + 1, from: provider, revision: revision, result: result)
       return
     }
+    let limit = format.isTIFF ? NativeClipboardFormat.maxBytes : copy.remaining
     // The provider's temporary URL is valid only during its completion handler.
-    provider.loadFileRepresentation(forTypeIdentifier: id) { [weak self] url, _ in
+    provider.loadFileRepresentation(forTypeIdentifier: format.identifier) { [weak self] url, _ in
       var bytes: Data?
-      var overLimit = false
+      var accepted: Bool?
       if let url, let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
          info.isRegularFile == true, let size = info.fileSize, size >= 0 {
-        if size > remaining { overLimit = true }
-        else if size == 0 { bytes = Data() }
-        else if let file = try? FileHandle(forReadingFrom: url) {
+        if format.isTIFF && copy.canSkipTIFF(at: url) {
+          accepted = true
+        } else if size > limit {
+          accepted = copy.append(format, nil)
+        } else if size == 0 {
+          bytes = Data()
+        } else if let file = try? FileHandle(forReadingFrom: url) {
           defer { try? file.close() }
           if let data = try? file.read(upToCount: size + 1), data.count == size { bytes = data }
         }
       }
-      let loaded = bytes, tooLarge = overLimit
-      DispatchQueue.main.async {
+      if let bytes { accepted = copy.append(format, bytes) }
+      DispatchQueue.main.async { [accepted] in
         guard let self, self.canAccessClipboard, UIPasteboard.general.changeCount == revision else { result(nil); return }
-        if tooLarge { result(["revision": revision, "tooLarge": true]); return }
-        guard let data = loaded else { result(nil); return }
-        var next = values, nextOrder = order
-        var left = remaining
-        if !data.isEmpty && next[name] == nil && NativeClipboardFormat.canPublish(data, as: id) {
-          next[name] = FlutterStandardTypedData(bytes: data)
-          nextOrder.append(name)
-          left -= data.count
-        }
-        self.readRepresentations(formats.dropFirst(), from: provider, revision: revision, remaining: left,
-                                 values: next, order: nextOrder, result: result)
+        guard let accepted else { result(nil); return }
+        guard accepted else { result(["revision": revision, "tooLarge": true]); return }
+        self.readRepresentations(copy, at: index + 1, from: provider, revision: revision, result: result)
       }
     }
   }
