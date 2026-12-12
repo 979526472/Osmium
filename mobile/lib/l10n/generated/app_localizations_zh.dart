@@ -756,6 +756,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get microphone => '麦克风';
 
   @override
+  String get micPlaybackHint => '开启后，你的声音可能在被控端播放。';
+
+  @override
   String get virtualAudioDevice => '虚拟声卡';
 
   @override

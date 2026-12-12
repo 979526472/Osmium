@@ -253,6 +253,8 @@ class AuxTransferChannel {
   Uint8List? _featureConfigPacket;
   bool _featureConfigAcked = false;
   bool? _hostAllowsFiles;
+  bool _fileTransferEnabled = false;
+  bool get canSendFile => !_disposed && _fileTransferEnabled && _hostAllowsFiles != false;
   int _lastConfigSendMs = 0;
   int _maxFileMb = 512;
   int _maxClipboardMb = 16;
@@ -330,6 +332,7 @@ class AuxTransferChannel {
   }) {
     if (_disposed) return;
     _configSeq++;
+    _fileTransferEnabled = fileTransfer;
     _maxFileMb = maxFileMb.clamp(1, 8192);
     _maxClipboardMb = maxClipMb.clamp(1, 64);
     _clipboardInlineMb = clipboardInlineMb.clamp(1, 64);
@@ -436,7 +439,7 @@ class AuxTransferChannel {
   });
 
   Future<bool> sendFile(File file, {String? fileName}) async {
-    if (_disposed) return false;
+    if (_disposed || !_fileTransferEnabled) return false;
     final safeName = _safeFileName(
       (fileName != null && fileName.trim().isNotEmpty) ? fileName : file.path,
     );
@@ -476,7 +479,8 @@ class AuxTransferChannel {
       if (fileSize > 0) {
         raf = await file.open(mode: FileMode.read);
       }
-      if (_disposed) {
+      // Opening a file can finish after the user switches to view only.
+      if (!canSendFile) {
         try {
           raf?.closeSync();
         } catch (_) {}
@@ -506,7 +510,7 @@ class AuxTransferChannel {
   }
 
   bool sendFileBytes(Uint8List raw, String fileName) {
-    if (_disposed) return false;
+    if (_disposed || !_fileTransferEnabled) return false;
     final safeName = _safeFileName(fileName);
     if (_hostAllowsFiles == false) {
       _emitFileFailure(

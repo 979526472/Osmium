@@ -414,7 +414,15 @@ class RemoteSessionController extends ChangeNotifier {
   bool get virtualSpeaker => _virtualSpeaker;
 
   bool _micEnabled = false;
+  int _micGeneration = 0;
+  int _micGenerationAtConnect = 0;
   bool get micEnabled => _micEnabled;
+  bool get canUseMic =>
+      !_viewOnly &&
+      !isExtendedDisplay &&
+      !_cancelling &&
+      _sessionHandle != null &&
+      _hostStatus.micMode != HostMicMode.unavailable;
 
   bool _pointerCaptureActive = false;
   double _capturedMouseRemainderX = 0;
@@ -632,6 +640,7 @@ class RemoteSessionController extends ChangeNotifier {
     _hasReceivedFirstFrame = false;
     _stats = const SessionStatsSnapshot();
     _profileRestored = false;
+    _micGenerationAtConnect = _micGeneration;
     _hostStatus = const HostSessionStatusDto();
     _shownWindowsFpsLimit = null;
     _hostDisplayScale = null;
@@ -2118,12 +2127,10 @@ class RemoteSessionController extends ChangeNotifier {
     clipboardPeer.clipboardRevision = platformBridge.clipboardRevision;
     clipboardPeer.onClipboardStateChanged = (outgoing, phase) {
       if (identical(_auxChannel, clipboardPeer)) {
-        if (phase == ClipboardTransferPhase.disabled) {
-          if (outgoing) {
-            _clipboardGeneration++;
-          } else {
-            unawaited(platformBridge.cancelPendingClipboardWrite());
-          }
+        if (outgoing && phase == ClipboardTransferPhase.disabled) {
+          _clipboardGeneration++;
+          _observedClipboardRevision = null;
+          unawaited(platformBridge.cancelPendingClipboardWrite());
         }
         _setClipboardStatus(phase);
       }
@@ -2248,6 +2255,13 @@ class RemoteSessionController extends ChangeNotifier {
                 });
               }
               _virtualSpeaker = next.virtualSpeakerActive;
+              // An explicit start before the first status already allows playback.
+              if (next.extendedDisplay != prev.extendedDisplay ||
+                  (next.micMode != prev.micMode &&
+                      (prev.micMode != HostMicMode.unknown ||
+                          next.micMode == HostMicMode.unavailable))) {
+                _stopMic();
+              }
               if (next.requiresSecureDesktopInput && _pointerCaptureActive) {
                 unawaited(togglePointerCapture());
               }
@@ -2284,7 +2298,9 @@ class RemoteSessionController extends ChangeNotifier {
             } catch (_) {}
             break;
           case 3: // AuxData
+            final couldSendFiles = canSendFiles;
             _auxChannel?.handleIncomingPacket(ev.payload);
+            if (couldSendFiles != canSendFiles) notifyListeners();
             break;
           case 6: // HostTextFocus
             final next = HostTextFocus.fromBytes(ev.payload);
@@ -3021,9 +3037,6 @@ class RemoteSessionController extends ChangeNotifier {
             next.connectionMode == RemoteConnectionMode.auto,
       );
     }
-    if (previous.sharedClipboardEnabled && !next.sharedClipboardEnabled) {
-      unawaited(platformBridge.cancelPendingClipboardWrite());
-    }
     if (previous.sharedClipboardEnabled != next.sharedClipboardEnabled ||
         previous.clipboardInlineMb != next.clipboardInlineMb ||
         previous.fileTransferEnabled != next.fileTransferEnabled) {
@@ -3175,52 +3188,69 @@ class RemoteSessionController extends ChangeNotifier {
     _virtualSpeaker = !_virtualSpeaker;
     profile.virtualSpeaker = _virtualSpeaker;
     _saveProfile();
+    _syncVirtualAudio();
+    notifyListeners();
+  }
+
+  void _syncVirtualAudio() {
     engine.setVirtualAudio(
       _sessionHandle,
       virtualSpeaker: _virtualSpeaker,
       virtualMic: _micEnabled,
     );
-    notifyListeners();
   }
 
   Future<void> toggleMicPassthrough() async {
     final session = _sessionHandle;
-    if (viewOnlyLocked || session == null) return;
-    final epoch = _connectEpoch;
-    final enabled = !_micEnabled;
-    if (enabled) {
+    final mode = _hostStatus.micMode;
+    if (!canUseMic) return;
+    if (_micEnabled) {
+      _stopMic();
+    } else {
+      final epoch = _connectEpoch;
+      final generation = ++_micGeneration;
+      bool stale() =>
+          _isStale(epoch) ||
+          _sessionHandle != session ||
+          !canUseMic ||
+          generation != _micGeneration;
       final status = await Permission.microphone.request();
+      if (stale()) return;
       if (!status.isGranted) {
         _emitToast(OsmiumI18n.current.grantMicrophoneAccess);
         return;
       }
-      if (_isStale(epoch) || _sessionHandle != session) return;
-      if (!await platformBridge.setMicrophoneAudioSession(true)) {
+      final ready = await platformBridge.setMicrophoneAudioSession(true);
+      if (stale()) {
+        if (ready && !_micEnabled) {
+          unawaited(platformBridge.setMicrophoneAudioSession(false));
+        }
+        return;
+      }
+      if (!ready || !engine.setMicCaptureEnabled(session, true)) {
+        if (ready) unawaited(platformBridge.setMicrophoneAudioSession(false));
         _emitToast(OsmiumI18n.current.canTStartTheMicrophone);
         return;
       }
+      _micEnabled = true;
+      _syncVirtualAudio();
     }
-    if (_isStale(epoch) || _sessionHandle != session) {
-      if (enabled && !_micEnabled) {
-        unawaited(platformBridge.setMicrophoneAudioSession(false));
-      }
-      return;
+    if (mode == HostMicMode.virtualInput ||
+        (!_micEnabled && profile.micEnabled == true)) {
+      profile.micEnabled = _micEnabled;
+      _saveProfile();
     }
-    if (!engine.setMicCaptureEnabled(session, enabled)) {
-      unawaited(platformBridge.setMicrophoneAudioSession(false));
-      _emitToast(OsmiumI18n.current.canTStartTheMicrophone);
-      return;
-    }
-    _micEnabled = enabled;
-    profile.micEnabled = _micEnabled;
-    _saveProfile();
-    engine.setVirtualAudio(
-      _sessionHandle,
-      virtualSpeaker: _virtualSpeaker,
-      virtualMic: _micEnabled,
-    );
-    if (!enabled) unawaited(platformBridge.setMicrophoneAudioSession(false));
     notifyListeners();
+  }
+
+  void _stopMic() {
+    // Cancel pending starts even if control resumes before permission returns.
+    _micGeneration++;
+    if (!_micEnabled) return;
+    _micEnabled = false;
+    engine.setMicCaptureEnabled(_sessionHandle, false);
+    _syncVirtualAudio();
+    unawaited(platformBridge.setMicrophoneAudioSession(false));
   }
 
   Future<void> togglePointerCapture() async {
@@ -3266,6 +3296,7 @@ class RemoteSessionController extends ChangeNotifier {
   void toggleViewOnly() {
     if (viewOnlyLocked) return;
     if (!_viewOnly) {
+      _stopMic();
       setPhysicalKeyboardActive(false);
       _releaseMouseButtons();
       for (final index in _connectedGamepads) {
@@ -3285,6 +3316,7 @@ class RemoteSessionController extends ChangeNotifier {
       _connectedGamepads.clear();
     }
     _viewOnly = !_viewOnly;
+    _sendAuxFeatureConfig();
     _externalScrollRemainder = Offset.zero;
     if (_settings.controlMode == ControlMode.precisionMouse) {
       _syncMouseMode();
@@ -3351,7 +3383,10 @@ class RemoteSessionController extends ChangeNotifier {
     }
     final speaker = profile.virtualSpeaker;
     if (speaker != null && speaker != _virtualSpeaker) toggleVirtualSpeaker();
-    if (profile.micEnabled == true && !_micEnabled) {
+    if (_micGeneration == _micGenerationAtConnect &&
+        _hostStatus.micMode == HostMicMode.virtualInput &&
+        profile.micEnabled == true &&
+        !_micEnabled) {
       unawaited(toggleMicPassthrough());
     }
   }
@@ -3384,7 +3419,7 @@ class RemoteSessionController extends ChangeNotifier {
 
   void _sendAuxFeatureConfig() {
     _auxChannel?.sendFeatureConfig(
-      sharedClipboard: !viewOnlyLocked && _settings.sharedClipboardEnabled,
+      sharedClipboard: !_viewOnly && _settings.sharedClipboardEnabled,
       fileTransfer: !_viewOnly && _settings.fileTransferEnabled,
       clipboardInlineMb: _settings.clipboardInlineMb,
     );
@@ -3405,8 +3440,14 @@ class RemoteSessionController extends ChangeNotifier {
 
     _checkingClipboard = true;
     try {
+      final generation = _clipboardGeneration;
       final revision = await platformBridge.clipboardRevision();
-      if (revision == null || !identical(_auxChannel, channel) || !_settings.sharedClipboardEnabled) return;
+      if (revision == null ||
+          generation != _clipboardGeneration ||
+          !identical(_auxChannel, channel) ||
+          !_settings.sharedClipboardEnabled) {
+        return;
+      }
       final previous = _observedClipboardRevision;
       if (previous == null || ready()) _observedClipboardRevision = revision;
       if (previous != null && previous != revision && ready()) {
@@ -3423,7 +3464,7 @@ class RemoteSessionController extends ChangeNotifier {
 
   Future<void> _pushLocalClipboard({bool automatic = false}) async {
     final channel = _auxChannel;
-    if (viewOnlyLocked || channel == null || !_settings.sharedClipboardEnabled) return;
+    if (_viewOnly || channel == null || !_settings.sharedClipboardEnabled) return;
     if (!channel.clipboardSharingActive) {
       if (!automatic) _setClipboardStatus(ClipboardTransferPhase.disabled);
       return;
@@ -3485,13 +3526,16 @@ class RemoteSessionController extends ChangeNotifier {
     }
   }
 
+  bool get canSendFiles =>
+      !_viewOnly && !_cancelling && _auxChannel?.canSendFile == true;
+
   Future<bool> sendFile(File file, {String? fileName}) async {
-    if (viewOnlyLocked || _auxChannel == null) return false;
+    if (!canSendFiles) return false;
     return _auxChannel!.sendFile(file, fileName: fileName);
   }
 
   bool sendFileBytes(Uint8List bytes, String fileName) {
-    if (viewOnlyLocked || _auxChannel == null) return false;
+    if (!canSendFiles) return false;
     return _auxChannel!.sendFileBytes(bytes, fileName);
   }
 
@@ -3556,10 +3600,7 @@ class RemoteSessionController extends ChangeNotifier {
   }
 
   Future<void> _releaseNative() async {
-    if (_micEnabled) {
-      _micEnabled = false;
-      unawaited(platformBridge.setMicrophoneAudioSession(false));
-    }
+    _stopMic();
     _clipboardWatch?.cancel();
     _clipboardWatch = null;
     _clipboardGeneration++;

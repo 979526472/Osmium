@@ -71,6 +71,8 @@ class HostDisplayScaleDto {
   }
 }
 
+enum HostMicMode { unknown, unavailable, virtualInput, playback }
+
 class HostSessionStatusDto {
   const HostSessionStatusDto({
     this.activeDisplayIndex = 0,
@@ -89,6 +91,7 @@ class HostSessionStatusDto {
     this.mouseMode = 0,
     this.virtualSpeakerActive = false,
     this.virtualMicActive = false,
+    this.micMode = HostMicMode.unknown,
     this.screenLocked = false,
     this.secureDesktopActive = false,
     this.allowPrivacyScreen = false,
@@ -118,6 +121,7 @@ class HostSessionStatusDto {
   final int mouseMode;
   final bool virtualSpeakerActive;
   final bool virtualMicActive;
+  final HostMicMode micMode;
   final bool screenLocked;
   final bool secureDesktopActive;
   bool get requiresSecureDesktopInput => screenLocked || secureDesktopActive;
@@ -165,6 +169,16 @@ class HostSessionStatusDto {
       mouseMode: (json['mouseMode'] as num?)?.toInt() ?? 0,
       virtualSpeakerActive: json['virtualSpeakerActive'] == true,
       virtualMicActive: json['virtualMicActive'] == true,
+      // Windows reports virtualMicActive even when off, but omits platform.
+      micMode: switch (json) {
+        {'inputAllowed': false} => HostMicMode.unavailable,
+        {'micPlayback': true} => HostMicMode.playback,
+        {'platform': 'windows'} => HostMicMode.virtualInput,
+        {'virtualMicActive': bool _} when json['platform'] == null =>
+          HostMicMode.virtualInput,
+        {'micPlayback': false} => HostMicMode.unavailable,
+        _ => HostMicMode.unknown,
+      },
       screenLocked: json['screenLocked'] == true,
       secureDesktopActive: json['secureDesktopActive'] == true,
       allowPrivacyScreen: json['allowPrivacyScreen'] == true,

@@ -245,6 +245,7 @@
   "standard": "标",
   "detailed": "详",
   "microphone": "麦克风",
+  "micPlaybackHint": "开启后，你的声音可能在被控端播放。",
   "virtualAudioDevice": "虚拟声卡",
   "sendClipboard": "发送剪贴板",
   "sendFile": "发送文件",

@@ -245,6 +245,7 @@
   "standard": "Standard",
   "detailed": "Detailed",
   "microphone": "Microphone",
+  "micPlaybackHint": "Your voice may play on the remote device.",
   "virtualAudioDevice": "Virtual audio device",
   "sendClipboard": "Send clipboard",
   "sendFile": "Send file",
