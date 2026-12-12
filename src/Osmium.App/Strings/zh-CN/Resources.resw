@@ -507,6 +507,7 @@
   <data name="Session_FullscreenExit" xml:space="preserve"><value>退出全屏</value></data>
   <data name="Session_ImmersiveFullscreen" xml:space="preserve"><value>沉浸式全屏</value></data>
   <data name="Session_ImmersiveFullscreenShortcut" xml:space="preserve"><value>Ctrl+Alt+Shift+I</value></data>
+  <data name="Session_DesktopPairUnavailable" xml:space="preserve"><value>无法获取有效的双屏布局，将使用单屏沉浸式全屏。</value></data>
   <data name="Set_BossKey" xml:space="preserve"><value>老板键</value></data>
   <data name="Set_BossKeyPrompt" xml:space="preserve"><value>按住修饰键，再按字母、数字或功能键</value></data>
   <data name="Set_BossKeyInvalid" xml:space="preserve"><value>请使用可用的组合键，避开远控快捷键。</value></data>

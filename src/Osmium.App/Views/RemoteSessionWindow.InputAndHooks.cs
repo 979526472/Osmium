@@ -700,7 +700,7 @@ public sealed partial class RemoteSessionWindow : Window
                 if (hwnd == win._hwnd)
                 {
                     if (msg == WmDisplayChange && win._desktopPairRequested)
-                        win.DispatcherQueue.TryEnqueue(() => win.UpdateDesktopPair(displaysChanged: true));
+                        win.DispatcherQueue.TryEnqueue(win.OnLocalDisplaysChanged);
                     if (msg == WmSizing) win._hasRememberedWindowSize = true;
                     bool minimizingOrDeactivating =
                         (msg == WmSysCommand && (((uint)wParam.ToInt64()) & 0xFFF0U) == ScMinimize) ||

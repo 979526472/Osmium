@@ -507,6 +507,7 @@
   <data name="Session_FullscreenExit" xml:space="preserve"><value>Exit Fullscreen</value></data>
   <data name="Session_ImmersiveFullscreen" xml:space="preserve"><value>Immersive fullscreen</value></data>
   <data name="Session_ImmersiveFullscreenShortcut" xml:space="preserve"><value>Ctrl+Alt+Shift+I</value></data>
+  <data name="Session_DesktopPairUnavailable" xml:space="preserve"><value>Could not determine the dual-monitor layout. Continuing in immersive fullscreen on one display.</value></data>
   <data name="Set_BossKey" xml:space="preserve"><value>Quick hide shortcut</value></data>
   <data name="Set_BossKeyPrompt" xml:space="preserve"><value>Hold a modifier and press a letter, number, or function key</value></data>
   <data name="Set_BossKeyInvalid" xml:space="preserve"><value>Choose a key combination that is available for this shortcut.</value></data>
