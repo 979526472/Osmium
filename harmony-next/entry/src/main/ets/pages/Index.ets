@@ -234,7 +234,7 @@ struct Index {
   }
 
   private openSession(deviceId: string, deviceName: string, accessCode: string, sameAccount: boolean,
-    viewOnly: boolean = false): void {
+    viewOnly: boolean = false, quickApp: QuickApp | null = null): void {
     const known = DeviceIdentity.findOnlineDevice(this.devices, deviceId);
     if (known?.allowRemote === false) return;
     const entry = new HistoryEntry();
@@ -252,7 +252,20 @@ struct Index {
     params.accessCode = accessCode;
     params.sameAccount = sameAccount;
     params.viewOnly = viewOnly || known?.allowInput === false;
+    params.quickApp = quickApp;
     router.pushUrl({ url: 'pages/SessionPage', params: params });
+  }
+
+  private launchApp(selected: QuickApp): void {
+    // A tile can survive a refresh that changes its executable or permissions.
+    const app = this.apps.find((item: QuickApp) =>
+      item.id === selected.id && item.deviceId === selected.deviceId);
+    const host = DeviceIdentity.findDevice(this.devices, selected.deviceId);
+    if (!app || !host || !QuickApp.canLaunch(app, host, this.session?.userId ?? '')) {
+      this.toast(this.tr('无法启动所选应用'));
+      return;
+    }
+    this.openSession(app.deviceId, host.displayName(), '', true, !host.allowInput, app);
   }
 
   private connectDevice(device: Device): void {
@@ -776,15 +789,14 @@ struct Index {
               })
 
               QuickLaunchView({
+                userId: this.session?.userId ?? '',
                 isDark: this.isDark,
                 vpWidth: this.vpWidth,
                 apps: this.apps,
                 devices: this.devices,
                 loading: this.loadingApps,
                 error: this.appError,
-                onLaunch: (app: QuickApp) => {
-                  this.openSession(app.deviceId, app.deviceName, '', true);
-                },
+                onLaunch: (app: QuickApp) => this.launchApp(app),
                 onRefresh: () => {
                   this.reload(true);
                 }

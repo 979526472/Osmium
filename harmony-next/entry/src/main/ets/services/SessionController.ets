@@ -1,6 +1,6 @@
 import { connection } from '@kit.NetworkKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { AccountSession } from '../models/Models';
+import { AccountSession, QuickApp, SessionParams } from '../models/Models';
 import { Store } from './Store';
 import { AudioPlayout } from './AudioPlayout';
 import { DeviceIdentity } from './DeviceIdentity';
@@ -269,8 +269,7 @@ export class SessionController {
     return kbps;
   }
 
-  async start(deviceId: string, deviceName: string, accessCode: string, sameAccount: boolean,
-    width: number, height: number, fps: number, codecPreference: number,
+  async start(params: SessionParams, width: number, height: number, fps: number, codecPreference: number,
     bitrateKbps: number = 0, viewOnly: boolean = false): Promise<void> {
     /* A host accepts only one session; drop any previous controller first so a
        stale instance cannot keep the host busy. */
@@ -279,10 +278,10 @@ export class SessionController {
       previous.stop();
     }
     SessionController.activeSession = this;
-    this.config.deviceId = DeviceIdentity.normalize(deviceId);
-    this.config.deviceName = deviceName;
-    this.config.accessCode = accessCode;
-    this.config.sameAccount = sameAccount;
+    this.config.deviceId = DeviceIdentity.normalize(params.deviceId);
+    this.config.deviceName = params.deviceName;
+    this.config.accessCode = params.accessCode;
+    this.config.sameAccount = params.sameAccount;
     this.config.width = width > 0 ? width : 1920;
     this.config.height = height > 0 ? height : 1080;
     this.config.fps = fps > 0 ? fps : 60;
@@ -320,11 +319,13 @@ export class SessionController {
       this.phase('requesting', '正在刷新登录状态');
       await OsmiumApi.refreshLtoken(session, true);
       if (this.closing) return;
-      session = Store.loadSession();
-      if (session === null || session.ltoken.length === 0) {
+      const current = Store.loadSession();
+      if (current === null || current.ltoken.length === 0 ||
+        (params.quickApp !== null && !this.sameLaunchLogin(session, current))) {
         this.fail('登录状态已失效，请重新登录');
         return;
       }
+      session = current;
     }
     this.session = session;
 
@@ -400,6 +401,25 @@ export class SessionController {
       return;
     }
 
+    const app = params.quickApp;
+    if (app !== null) {
+      if (!params.sameAccount || !known || !QuickApp.canLaunch(app, known, session.userId) ||
+        DeviceIdentity.normalize(app.deviceId) !== this.config.deviceId || !this.syncLaunchLogin(signal)) {
+        this.fail('无法启动所选应用');
+        return;
+      }
+      this.phase('requesting', '正在等待应用就绪');
+      const ready = await signal.launchApp(Bytes.hex(Crypto.randomBytes(16), true), this.config.deviceId, app);
+      if (this.closing) return;
+      if (!ready || !this.syncLaunchLogin(signal)) {
+        this.fail('无法启动所选应用');
+        return;
+      }
+      // Retrying the desktop handshake must not start a second instance.
+      params.quickApp = null;
+      this.phase('requesting', '正在联络目标主机');
+    }
+
     const publicKey = Bytes.base64(keyPair.pubSpki);
     this.requestSubmitted = signal.sendConnectRequest(this.sessionId, this.config.deviceId, publicKey,
       true, this.config.sameAccount, this.viewOnly);
@@ -418,6 +438,23 @@ export class SessionController {
       return;
     }
     await this.continueWithChallenge(challenge);
+  }
+
+  private sameLaunchLogin(started: AccountSession, current: AccountSession): boolean {
+    return !current.isDemo && current.userId === started.userId &&
+      (current.ltoken === started.ltoken || (started.stoken.length > 0 && current.stoken === started.stoken));
+  }
+
+  private syncLaunchLogin(signal: SignalClient): boolean {
+    const current = Store.loadSession();
+    const started = this.session;
+    if (!current || !started || !current.ltoken || !this.sameLaunchLogin(started, current)) return false;
+    // A refresh rotates the short-lived token. A new sign-in replaces the long-lived one too.
+    if (current.ltoken !== started.ltoken) {
+      this.session = current;
+      signal.setLtoken(current.ltoken);
+    }
+    return true;
   }
 
   private handleRegistered(info: RegisteredInfo): void {

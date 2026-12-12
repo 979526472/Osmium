@@ -224,8 +224,7 @@ struct SessionPage {
         customBitrate = Number.isNaN(parsed) ? 0 : Math.round(parsed * 1000);
       }
     }
-    ctrl.start(params.deviceId, params.deviceName, params.accessCode, params.sameAccount,
-      targetW, targetH, targetFps, pref, customBitrate, this.viewOnly).catch((err: Error) => {
+    ctrl.start(params, targetW, targetH, targetFps, pref, customBitrate, this.viewOnly).catch((err: Error) => {
       if (this.controller !== ctrl) return;
       this.errorText = this.tr('连接异常') + '：' + err.message;
       this.connecting = false;
