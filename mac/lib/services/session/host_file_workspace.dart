@@ -100,7 +100,11 @@ class HostFileWorkspace {
       final root = _rootForPath(path);
       switch (op) {
         case 'list':
-          final directory = _resolve(root, path);
+          var end = path.length;
+          while (end > root.length && path[end - 1] == '/') {
+            end--;
+          }
+          final directory = _resolve(root, path.substring(0, end));
           final offset = request['offset'] ?? 0;
           if (offset is! int || offset < 0) {
             throw const _WorkspaceError('target');
