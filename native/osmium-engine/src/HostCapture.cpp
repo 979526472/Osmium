@@ -652,6 +652,13 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
         return !(privacyScreenActive && privacyScreenActive->load(std::memory_order_relaxed));
     }
 
+    void HostCapture::ReleaseDuplicationFrame()
+    {
+        if (!m_DuplicationFrameHeld) return;
+        m_Duplication->ReleaseFrame();
+        m_DuplicationFrameHeld = false;
+    }
+
     void HostCapture::ReleaseD3DResources()
     {
         m_SrcCopySrv.Reset();
@@ -673,11 +680,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
         m_LastWhiteQueryMs = 0;
         m_LastLoggedAcqFmt = DXGI_FORMAT_UNKNOWN;
 
-        if (m_DuplicationFrameHeld)
-        {
-            m_Duplication->ReleaseFrame();
-            m_DuplicationFrameHeld = false;
-        }
+        ReleaseDuplicationFrame();
         m_Duplication.Reset();
         m_CaptureOutput.Reset();
         m_DuplicationOpenedForHdr = false;
@@ -2462,6 +2465,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
             if (m_LastFrameInGpu)
             {
                 outFrame.yuv420Texture = m_Yuv420.output;
+                if (m_ReleaseAfterGpuCopy && outFrame.yuv420Texture) ReleaseDuplicationFrame();
             }
             else if (revision == 0 || revision != outFrame.pixelRevision)
             {
@@ -2532,11 +2536,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
             }
 
             // Let DXGI coalesce desktop updates while encoding and pacing the last frame.
-            if (m_DuplicationFrameHeld)
-            {
-                m_Duplication->ReleaseFrame();
-                m_DuplicationFrameHeld = false;
-            }
+            ReleaseDuplicationFrame();
             desktopRes.Reset();
             frameInfo = {};
             const auto acquireStartUs = NowMicros();
@@ -2593,8 +2593,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
                 if (FlushPendingYuv420Readback())
                 {
                     desktopRes.Reset();
-                    m_Duplication->ReleaseFrame();
-                    m_DuplicationFrameHeld = false;
+                    ReleaseDuplicationFrame();
                     m_TimeoutsSinceFrame = 0;
                     ++m_LastFrameRevision;
                     return copyCachedFrame(true);
@@ -2603,8 +2602,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
                 // Host cursor is hidden (client draws local cursor); release this pointer-only update
                 // and keep waiting within the current timeout budget for a real desktop pixel Present.
                 desktopRes.Reset();
-                m_Duplication->ReleaseFrame();
-                m_DuplicationFrameHeld = false;
+                ReleaseDuplicationFrame();
                 ++pointerOnlyDrains;
                 continue;
             }

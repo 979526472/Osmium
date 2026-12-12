@@ -210,7 +210,7 @@ struct SessionPage {
       targetW = 3840;
       targetH = 2160;
     }
-    const targetFps = Math.max(24, Math.min(165, Math.round(Store.getNumber('fps', 60))));
+    const targetFps = Math.max(24, Math.min(SessionParams.maxStreamFps, Math.round(Store.getNumber('fps', 60))));
     const presetIndex = this.presetWidths.indexOf(targetW);
     this.preset = presetIndex >= 0 && this.presetRates[presetIndex] === targetFps ? presetIndex : -1;
     let customBitrate = 0;

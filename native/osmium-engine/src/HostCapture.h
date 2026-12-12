@@ -54,12 +54,14 @@ namespace osmium
 
         void SetCaptureCursor(bool captureCursor) { m_CaptureCursor.store(captureCursor, std::memory_order_relaxed); }
 
-        void SetYuv420OutputSize(int width, int height, DXGI_FORMAT format, ID3D11Device* encoderDevice)
+        void SetYuv420OutputSize(int width, int height, DXGI_FORMAT format, ID3D11Device* encoderDevice,
+                                 bool releaseAfterGpuCopy)
         {
             m_Yuv420Width = width;
             m_Yuv420Height = height;
             m_Yuv420Format = format;
             m_EncoderDevice = encoderDevice;
+            m_ReleaseAfterGpuCopy = releaseAfterGpuCopy;
         }
 
         ID3D11Device* GetDevice() const { return m_Device.Get(); }
@@ -100,6 +102,7 @@ namespace osmium
         static constexpr int kMaxCursorBoxSize = 512;
 
         bool InitDuplication();
+        void ReleaseDuplicationFrame();
         void ReleaseD3DResources();
         bool EnsureCursorScratch(int minSize);
         void ReleaseCursorScratch();
@@ -219,6 +222,7 @@ namespace osmium
         int m_Yuv420Height = 0;
         DXGI_FORMAT m_Yuv420Format = DXGI_FORMAT_UNKNOWN;
         ID3D11Device* m_EncoderDevice = nullptr;
+        bool m_ReleaseAfterGpuCopy = false;
 
         struct Yuv420Conversion
         {

@@ -1,7 +1,6 @@
 #pragma once
 
 #include <array>
-#include <chrono>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -49,12 +48,6 @@ namespace osmium::video
         {
             std::unique_lock lock(m_Mutex);
             m_Idle.wait(lock, [this] { return !m_Busy; });
-        }
-
-        void WaitFor(std::chrono::milliseconds budget)
-        {
-            std::unique_lock lock(m_Mutex);
-            m_Idle.wait_for(lock, budget, [this] { return !m_Busy; });
         }
 
         void Submit(Job&& job)

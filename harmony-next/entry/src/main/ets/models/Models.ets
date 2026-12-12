@@ -492,6 +492,8 @@ export class QuickApp {
 }
 
 export class SessionParams {
+  static readonly maxStreamFps: number = 180;
+
   deviceId: string = '';
   deviceName: string = '';
   accessCode: string = '';

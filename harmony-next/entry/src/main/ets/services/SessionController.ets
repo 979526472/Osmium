@@ -239,8 +239,11 @@ export class SessionController {
   private static recommendedBitrateKbps(width: number, height: number, fps: number): number {
     const effW = width > 0 ? width : 1920;
     const effH = height > 0 ? height : 1080;
-    const fpsFactor = fps <= 60 ? fps / 30 : 2 * Math.pow(fps / 60, 0.75);
     const pixels = effW * effH;
+    const highResWeight = Math.min(1, Math.max(0, (pixels - 1920 * 1080) / (2560 * 1440 - 1920 * 1080)));
+    const linearFpsLimit = 60 + 120 * highResWeight;
+    const fpsFactor = fps <= linearFpsLimit ? fps / 30 :
+      linearFpsLimit / 30 * Math.pow(fps / linearFpsLimit, 0.75);
     const limits: number[] = [640 * 360, 854 * 480, 1280 * 720, 1920 * 1080,
       2560 * 1440, 3840 * 2160, 5120 * 2880, 7680 * 4320];
     const factors: number[] = [1, 2, 5, 10, 20, 40, 65, 120];

@@ -286,7 +286,7 @@ public sealed class OsmiumSettings
     public const int MaxStreamFps = 460;
     public const int LocalDisplayFps = -2;
     public static IReadOnlyList<int> StreamFpsPresets { get; } =
-        Array.AsReadOnly<int>([30, 60, 90, 120, 144, 165, 240, 360, MaxStreamFps]);
+        Array.AsReadOnly<int>([30, 60, 90, 120, 144, 165, 180, 240, 360, MaxStreamFps]);
 
     public static int ResolveStreamFps(int preference, int localHz = 0, int hostHz = 0)
     {
@@ -1099,8 +1099,12 @@ public sealed class OsmiumSettings
     {
         int effW = width > 0 ? width : 1920;
         int effH = height > 0 ? height : 1080;
-        double fpsFactor = fps <= 60 ? fps / 30.0 : 2.0 * Math.Pow(fps / 60.0, 0.75);
         long pixels = (long)Math.Max(1, effW) * Math.Max(1, effH);
+        double highResWeight = Math.Clamp((pixels - 1920L * 1080) / (2560.0 * 1440 - 1920.0 * 1080), 0.0, 1.0);
+        double linearFpsLimit = 60.0 + 120.0 * highResWeight;
+        double fpsFactor = fps <= linearFpsLimit
+            ? fps / 30.0
+            : linearFpsLimit / 30.0 * Math.Pow(fps / linearFpsLimit, 0.75);
         (long px, double factor)[] table =
         [
             (640L * 360L, 1.0),

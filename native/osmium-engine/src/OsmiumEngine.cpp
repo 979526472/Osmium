@@ -2260,11 +2260,6 @@ namespace
         bool AsyncDelivery() const { return delivery.Threaded(); }
         bool WaitingToSend() const { return handingOff.load(std::memory_order_acquire); }
 
-        void YieldToEncoder()
-        {
-            if (pending) encoding.WaitFor(std::chrono::milliseconds(1));
-        }
-
         void Submit(HostVideoDelivery&& job, const CapturedFrame& frame, AVPixelFormat inputFormat)
         {
             pending = true;
@@ -2333,7 +2328,6 @@ namespace
         ctx->audio.SetVirtualDevices(&ctx->virtualUsb);
 
         int32_t activeFps = 60;
-        bool shareCaptureDevice = false;
         int32_t requestedFps = 60;
         int32_t lastRequestedEncoderFps = activeFps;
         int32_t configuredBitrateKbps = 20000;
@@ -2667,8 +2661,10 @@ namespace
             const auto inputFormat = ctx->encoder.GetYuv420InputFormat();
             const DXGI_FORMAT captureFormat = inputFormat == AV_PIX_FMT_P010LE ? DXGI_FORMAT_P010 :
                 (inputFormat == AV_PIX_FMT_NV12 ? DXGI_FORMAT_NV12 : DXGI_FORMAT_UNKNOWN);
+            const bool releaseAfterGpuCopy = mode.fps >= 120 && pipeline.Parallel() &&
+                ctx->encoder.GetEncoderName().ends_with("_nvenc");
             ctx->capture.SetYuv420OutputSize(ctx->encoder.GetOutWidth(), ctx->encoder.GetOutHeight(),
-                                             captureFormat, ctx->encoder.GetD3dInputDevice());
+                                             captureFormat, ctx->encoder.GetD3dInputDevice(), releaseAfterGpuCopy);
             if (isWanP2p && (!pipelineInitialized || nextWanProfile != activeWanProfile))
             {
                 OSM_LOG_INFO("WAN stream profile: %dx%d @ %d fps, target %d kbps",
@@ -2678,8 +2674,6 @@ namespace
             requestedFps = std::min(settings.fps, refreshLimit.value_or(settings.fps));
             lastRequestedEncoderFps = outFps;
             activeFps = mode.fps;
-            shareCaptureDevice = activeFps >= 120 && pipeline.Parallel() &&
-                ctx->encoder.GetEncoderName().ends_with("_nvenc") && ctx->capture.HasDesktopDuplication();
             configuredBitrateKbps = settings.bitrateKbps;
             effectiveBitrateKbps = openBitrateKbps;
             ctx->encoderBitrateKbps.store(ctx->encoder.GetActiveBitrateKbps(), std::memory_order_relaxed);
@@ -3793,11 +3787,6 @@ namespace
                 nextFrameDeadlineUs > loopStartUs + frameIntervalUs * 2ULL)
             {
                 nextFrameDeadlineUs = afterFrameUs;
-            }
-            if (shareCaptureDevice && captured && capFrame.updated && capFrame.yuv420Texture &&
-                nextFrameDeadlineUs < afterFrameUs + 1000)
-            {
-                pipeline.YieldToEncoder();
             }
             hiResTimer.WaitUntilUs(nextFrameDeadlineUs);
         }

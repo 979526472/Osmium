@@ -35,7 +35,7 @@ class OsmiumConstants {
   static const int maxStreamWidth = 8192;
   static const int maxStreamHeight = 4320;
   static const int maxStreamFps = 460;
-  static const List<int> fpsPresets = [30, 60, 90, 120, 144, 165, 240, 360, maxStreamFps];
+  static const List<int> fpsPresets = [30, 60, 90, 120, 144, 165, 180, 240, 360, maxStreamFps];
 
   static final resolutionPresets = [
     (1280, 720),
