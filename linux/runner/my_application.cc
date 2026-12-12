@@ -7,6 +7,7 @@
 #endif
 #ifdef GDK_WINDOWING_X11
 #include <gdk/gdkx.h>
+#include <gtk/gtkx.h>
 #endif
 
 #include "flutter/generated_plugin_registrant.h"
@@ -19,8 +20,6 @@ struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
   GtkWindow* window;
-  // Set when the user really wants to quit; a plain window close hides the
-  // window into the tray instead.
   gboolean quitting;
 #ifdef HAVE_APPINDICATOR
   AppIndicator* indicator;
@@ -38,13 +37,10 @@ static void first_frame_cb(MyApplication* self, FlView* view) {
 // Brings the main window back from the tray.
 static void tray_show_window(GtkMenuItem* item, MyApplication* self) {
   (void)item;
-  if (!self->window) return;
-  gtk_widget_show(GTK_WIDGET(self->window));
-  gtk_window_deiconify(self->window);
-  gtk_window_present(self->window);
+  g_application_activate(G_APPLICATION(self));
 }
 
-// Really quits: the close handler only hides the window.
+// Explicit quit always exits, even with other windows open.
 static void tray_quit(GtkMenuItem* item, MyApplication* self) {
   (void)item;
   self->quitting = TRUE;
@@ -81,18 +77,41 @@ static void my_application_setup_tray(MyApplication* self) {
   app_indicator_set_menu(indicator, GTK_MENU(menu));
   self->indicator = indicator;
 }
+
+static gboolean tray_available(MyApplication* self) {
+  if (!self->indicator) return FALSE;
+  gboolean connected = FALSE;
+  g_object_get(self->indicator, "connected", &connected, nullptr);
+  if (connected) return TRUE;
+#ifdef GDK_WINDOWING_X11
+  // AppIndicator's XEmbed fallback has no StatusNotifier watcher.
+  g_autoptr(GList) windows = gtk_window_list_toplevels();
+  for (GList* it = windows; it; it = it->next) {
+    if (GTK_IS_PLUG(it->data) && gtk_plug_get_embedded(GTK_PLUG(it->data)))
+      return TRUE;
+  }
+#endif
+  return FALSE;
+}
 #endif
 
-// Closing the window keeps Osmium running in the tray so a remote session can
-// still be accepted; the tray menu is the way out.
 static gboolean my_application_close_request(GtkWidget* widget,
                                              GdkEvent* event,
                                              MyApplication* self) {
-  (void)widget;
   (void)event;
   if (self->quitting) return FALSE;
-  gtk_widget_hide(GTK_WIDGET(self->window));
-  return TRUE;
+#ifdef HAVE_APPINDICATOR
+  if (tray_available(self)) {
+    gtk_widget_hide(widget);
+    return TRUE;
+  }
+#endif
+  // File windows still depend on the main isolate for signaling.
+  if (g_list_length(gtk_application_get_windows(GTK_APPLICATION(self))) > 1) {
+    gtk_window_iconify(self->window);
+    return TRUE;
+  }
+  return FALSE;
 }
 
 // Implements GApplication::activate.
@@ -103,6 +122,7 @@ static void my_application_activate(GApplication* application) {
   // one.
   if (self->window) {
     gtk_widget_show(GTK_WIDGET(self->window));
+    gtk_window_deiconify(self->window);
     gtk_window_present(self->window);
     return;
   }
@@ -190,6 +210,10 @@ static gboolean my_application_local_command_line(GApplication* application,
   MyApplication* self = MY_APPLICATION(application);
   // Strip out the first argument as it is the binary name.
   self->dart_entrypoint_arguments = g_strdupv(*arguments + 1);
+  // Only the file window entrypoint starts a separate Flutter engine.
+  if (g_strv_length(self->dart_entrypoint_arguments) == 2 &&
+      g_str_equal(self->dart_entrypoint_arguments[0], "--osmium-file-window"))
+    g_application_set_flags(application, G_APPLICATION_NON_UNIQUE);
 
   g_autoptr(GError) error = nullptr;
   if (!g_application_register(application, nullptr, &error)) {
@@ -248,6 +272,5 @@ MyApplication* my_application_new() {
   g_set_prgname(APPLICATION_ID);
 
   return MY_APPLICATION(g_object_new(my_application_get_type(),
-                                     "application-id", APPLICATION_ID, "flags",
-                                     G_APPLICATION_NON_UNIQUE, nullptr));
+                                     "application-id", APPLICATION_ID, nullptr));
 }

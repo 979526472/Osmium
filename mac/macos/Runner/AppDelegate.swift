@@ -15,6 +15,7 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate {
   override func applicationWillFinishLaunching(_ notification: Notification) {
     super.applicationWillFinishLaunching(notification)
     UNUserNotificationCenter.current().delegate = self
+    retainedWindow = mainFlutterWindow
     updateMenuBar(keepsMenuBarItem)
   }
 
@@ -24,11 +25,11 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate {
   }
 
   override func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-    return !keepsMenuBarItem
+    return false
   }
 
   override func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-    if mainFlutterWindow?.isVisible == false && (keepsMenuBarItem || !sessionWindows.isEmpty || !fileTransferWindows.isEmpty) {
+    if mainFlutterWindow?.isVisible == false {
       showWindow()
     }
     return true
@@ -63,11 +64,9 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate {
     guard enabled else {
       if let statusItem { NSStatusBar.system.removeStatusItem(statusItem) }
       statusItem = nil
-      retainedWindow = nil
       return
     }
     guard statusItem == nil else { return }
-    retainedWindow = mainFlutterWindow
     let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     item.button?.image = NSImage(systemSymbolName: "desktopcomputer", accessibilityDescription: "Osmium")
     item.button?.toolTip = "Osmium"
