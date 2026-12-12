@@ -15,6 +15,24 @@ public sealed partial class P2PCoordinator
     internal bool CanHostStandaloneFiles() => IsStandaloneFileUserSession && !_settings.IsServiceHostMode &&
         _settings.Settings.AllowStandaloneFiles && _account.IsLoggedIn;
 
+    private bool _updateHandoff;
+
+    // Reserve at the final updater check. Both directions register under this lock.
+    public bool TryPrepareForRemoteUpdate(bool reserveHandoff)
+    {
+        lock (_clientLock)
+        {
+            if (_clientSessions.Count != 0 || _pendingIncomingPeers.Values.Any(peer => peer.FileTransferOnly)) return false;
+            if (reserveHandoff) _updateHandoff = true;
+            return true;
+        }
+    }
+
+    public void CancelUpdateHandoff()
+    {
+        lock (_clientLock) _updateHandoff = false;
+    }
+
     internal void StopStandaloneFileHosts()
     {
         CancellationTokenSource[] sessions;

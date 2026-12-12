@@ -57,7 +57,12 @@ public sealed partial class P2PCoordinator : IDisposable
         lock (_clientLock)
         {
             if (_pendingIncomingPeers.ContainsKey(args.SessionId)) return;
-            if (!args.FileTransferOnly && IsControllingDeviceLocked(peerId))
+            if (args.FileTransferOnly && _updateHandoff)
+            {
+                rejectionCode = "HOST_BUSY";
+                rejectionReason = "An update is starting";
+            }
+            else if (!args.FileTransferOnly && IsControllingDeviceLocked(peerId))
             {
                 rejectionCode = OsmiumErrorCode.ReverseSession.ToString();
             }

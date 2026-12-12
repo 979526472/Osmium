@@ -331,6 +331,7 @@
   <data name="Conn_InvalidId" xml:space="preserve"><value>Please enter a valid target Device ID</value></data>
   <data name="Conn_EmptyCode" xml:space="preserve"><value>Please enter an access code</value></data>
   <data name="Conn_Offline" xml:space="preserve"><value>Device is offline; please check network or server URL</value></data>
+  <data name="Conn_UpdateInProgress" xml:space="preserve"><value>Osmium is updating. Try again after the update.</value></data>
   <data name="Conn_CooldownWait" xml:space="preserve"><value>Please wait {0}s before connecting again</value></data>
   <data name="Conn_Probing" xml:space="preserve"><value>Detecting network path...</value></data>
   <data name="Conn_EstablishingBridge" xml:space="preserve"><value>Coordinating connection with the remote device…</value></data>
