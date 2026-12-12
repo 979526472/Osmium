@@ -88,6 +88,7 @@ class VirtualDisplayCreateResult {
 
 class OsmiumEngine {
   static const int _hostFixedFrameRateFlag = 1 << 4;
+  static const int _hostDisplayIdFlag = 1 << 5;
 
   OsmiumEngine() : _bindings = NativeBindings.tryLoad();
 
@@ -588,10 +589,15 @@ class OsmiumEngine {
     final expected = calloc<Uint8>(32);
     final handle = calloc<Pointer<Void>>();
     final options = calloc<Int32>(8);
-    final wallpaper = capture.privacyWallpaperPath?.toNativeUtf8() ?? nullptr;
+    // The last argument is platform-specific: XRandR name on Linux, wallpaper on macOS.
+    final namedDisplay = Platform.isLinux && capture.x11Monitor.isNotEmpty;
+    final displayId = Platform.isMacOS ? capture.macDisplayId : null;
+    final extra = Platform.isLinux
+        ? (namedDisplay ? capture.x11Monitor.toNativeUtf8() : nullptr)
+        : capture.privacyWallpaperPath?.toNativeUtf8() ?? nullptr;
     try {
       options.asTypedList(8).setAll(0, [
-        capture.displayIndex,
+        namedDisplay ? -1 : displayId?.toSigned(32) ?? capture.displayIndex,
         capture.maxWidth,
         capture.maxHeight,
         capture.maxFps,
@@ -608,13 +614,14 @@ class OsmiumEngine {
             (showCursor ? 0 : 2) |
             (captureAudio ? 0 : 4) |
             (capture.allowPrivacyScreen ? 8 : 0) |
+            (displayId == null ? 0 : _hostDisplayIdFlag) |
             (Platform.isMacOS && capture.fixedFrameRate
                 ? _hostFixedFrameRateFlag
                 : 0),
         timeoutMs,
         handle,
         options,
-        wallpaper,
+        extra,
       );
       return (result, handle.value.address);
     } finally {
@@ -622,7 +629,7 @@ class OsmiumEngine {
       calloc.free(expected);
       calloc.free(handle);
       calloc.free(options);
-      if (wallpaper != nullptr) malloc.free(wallpaper);
+      if (extra != nullptr) malloc.free(extra);
     }
   }
 

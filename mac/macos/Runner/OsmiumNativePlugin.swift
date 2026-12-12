@@ -669,7 +669,13 @@ final class OsmiumNativePlugin: NSObject, FlutterPlugin {
         if a.y != b.y { return a.y < b.y }
         return lhs.0 < rhs.0
       }
-      result(displays.map { $0.1 })
+      let keys = OsmiumDisplayKeys(displays.map { NSNumber(value: $0.0) })
+      result(displays.indices.map { i -> [String: Any] in
+        let (id, label) = displays[i]
+        let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue()
+        let legacy = uuid.map { CFUUIDCreateString(nil, $0) as String } ?? ""
+        return ["label": label, "displayKey": keys[i], "displayUUID": legacy, "displayID": Int(id)]
+      })
     case "hostPermissionStatus":
       result([
         "screen": hasHostScreenAccess(request: false),

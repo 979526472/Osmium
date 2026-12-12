@@ -179,13 +179,13 @@ std::vector<DisplayInfo> X11Desktop::Displays() {
             const int height = std::min(root.height, monitor.y + monitor.height) - y;
             if (width < 2 || height < 2) continue;
             auto* name = XGetAtomName(display, monitor.name);
-            result.push_back({x, y, width, height, monitor.primary != 0, name ? name : "X11"});
+            result.push_back({x, y, width, height, monitor.primary != 0, name ? name : ""});
             XFree(name);
         }
         if (list) XRRFreeMonitors(list);
     }
     if (result.empty() && root.width >= 2 && root.height >= 2)
-        result.push_back({0, 0, root.width, root.height, true, "X11"});
+        result.push_back({0, 0, root.width, root.height, true, {}});
     std::stable_sort(result.begin(), result.end(), [](const auto& a, const auto& b) {
         if (a.primary != b.primary) return a.primary;
         return a.x != b.x ? a.x < b.x : a.y < b.y;

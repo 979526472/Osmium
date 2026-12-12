@@ -6,6 +6,13 @@ import 'package:flutter/services.dart';
 
 import '../../core/constants/osmium_constants.dart';
 
+typedef HostDisplayOption = ({
+  String label,
+  String? key,
+  int? macDisplayId,
+  String? legacyUuid,
+});
+
 class NativeSurfaceInfo {
   const NativeSurfaceInfo({
     required this.textureId,
@@ -237,11 +244,36 @@ class PlatformBridge {
   Future<Uint8List?> desktopWallpaperPreview() =>
       _invoke<Uint8List>('desktopWallpaperPreview');
 
-  Future<List<String>> hostDisplays() async =>
-      (await _invoke<List<Object?>>('hostDisplays'))
-          ?.whereType<String>()
-          .toList() ??
-      const [];
+  Future<List<HostDisplayOption>> hostDisplays() async {
+    final items = await _invoke<List<Object?>>('hostDisplays') ?? const [];
+    return [
+      for (final item in items)
+        if (item is String)
+          (label: item, key: null, macDisplayId: null, legacyUuid: null)
+        else if (item case {'label': String label, 'x11Monitor': String name})
+          (label: label, key: name, macDisplayId: null, legacyUuid: null)
+        else if (item case {
+          'label': String label,
+          'displayUUID': String uuid,
+          'displayID': int id,
+        })
+          (
+            label: label,
+            key: item['displayKey'] as String? ?? uuid,
+            macDisplayId: id,
+            legacyUuid: uuid,
+          ),
+    ];
+  }
+
+  Future<int?> macDisplayId(String key) async {
+    if (key.isEmpty) return null;
+    final displays = await hostDisplays();
+    return displays
+        .where((d) => d.key == key || d.legacyUuid == key)
+        .singleOrNull
+        ?.macDisplayId;
+  }
 
   static const _hostPermissionChannel = EventChannel(
     'com.osmium.mac/host_permission_changes',

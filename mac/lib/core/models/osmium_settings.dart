@@ -123,6 +123,8 @@ class OsmiumSettings {
     this.hiddenSidebarDeviceIds = const [],
     this.unlockBitrate = false,
     this.hostDisplayIndex = 0,
+    this.hostX11Monitor = '',
+    this.hostMacDisplayUuid = '',
     this.hostMaxWidth = 0,
     this.hostMaxHeight = 0,
     this.hostLimitVideoRates = false,
@@ -287,8 +289,12 @@ class OsmiumSettings {
   /// Raises the manual bitrate slider ceiling from 150 to 500 Mbps.
   final bool unlockBitrate;
 
-  /// Shared display, in the host's order (primary first, then left to right).
+  /// Preferred starting display. A temporary fallback never changes this index.
   final int hostDisplayIndex;
+
+  /// XRandR monitor name for an explicit selection, independent of layout and mode.
+  final String hostX11Monitor;
+  final String hostMacDisplayUuid;
 
   /// 0×0 keeps the display's native resolution.
   final int hostMaxWidth;
@@ -377,6 +383,8 @@ class OsmiumSettings {
     List<String>? hiddenSidebarDeviceIds,
     bool? unlockBitrate,
     int? hostDisplayIndex,
+    String? hostX11Monitor,
+    String? hostMacDisplayUuid,
     int? hostMaxWidth,
     int? hostMaxHeight,
     bool? hostLimitVideoRates,
@@ -468,6 +476,8 @@ class OsmiumSettings {
           hiddenSidebarDeviceIds ?? this.hiddenSidebarDeviceIds,
       unlockBitrate: unlockBitrate ?? this.unlockBitrate,
       hostDisplayIndex: hostDisplayIndex ?? this.hostDisplayIndex,
+      hostX11Monitor: hostX11Monitor ?? this.hostX11Monitor,
+      hostMacDisplayUuid: hostMacDisplayUuid ?? this.hostMacDisplayUuid,
       hostMaxWidth: hostMaxWidth ?? this.hostMaxWidth,
       hostMaxHeight: hostMaxHeight ?? this.hostMaxHeight,
       hostLimitVideoRates: hostLimitVideoRates ?? this.hostLimitVideoRates,
@@ -552,6 +562,8 @@ class OsmiumSettings {
     'hiddenSidebarDeviceIds': hiddenSidebarDeviceIds,
     'unlockBitrate': unlockBitrate,
     'hostDisplayIndex': hostDisplayIndex,
+    if (hostX11Monitor.isNotEmpty) 'hostX11Monitor': hostX11Monitor,
+    if (hostMacDisplayUuid.isNotEmpty) 'hostMacDisplayUuid': hostMacDisplayUuid,
     'hostMaxWidth': hostMaxWidth,
     'hostMaxHeight': hostMaxHeight,
     'hostLimitVideoRates': hostLimitVideoRates,
@@ -689,6 +701,8 @@ class OsmiumSettings {
         0,
         (json['hostDisplayIndex'] as num?)?.toInt() ?? 0,
       ),
+      hostX11Monitor: json['hostX11Monitor'] as String? ?? '',
+      hostMacDisplayUuid: json['hostMacDisplayUuid'] as String? ?? '',
       hostMaxWidth: math.max(0, (json['hostMaxWidth'] as num?)?.toInt() ?? 0),
       hostMaxHeight: math.max(0, (json['hostMaxHeight'] as num?)?.toInt() ?? 0),
       hostLimitVideoRates: json['hostLimitVideoRates'] == true,

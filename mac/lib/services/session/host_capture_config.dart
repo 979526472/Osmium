@@ -6,6 +6,8 @@ import '../../core/models/osmium_settings.dart';
 class HostCaptureConfig {
   const HostCaptureConfig({
     this.displayIndex = 0,
+    this.x11Monitor = '',
+    this.macDisplayId,
     this.maxWidth = 0,
     this.maxHeight = 0,
     this.maxFps = 0,
@@ -20,6 +22,8 @@ class HostCaptureConfig {
 
   /// Index into the host's display order: primary first, then left to right.
   final int displayIndex;
+  final String x11Monitor;
+  final int? macDisplayId;
 
   /// 0 keeps the native size.
   final int maxWidth;
@@ -67,6 +71,7 @@ class HostCaptureConfig {
   factory HostCaptureConfig.fromSettings(
     OsmiumSettings s, {
     required bool viewOnly,
+    int? macDisplayId,
     String? privacyWallpaperPath,
   }) {
     final limit = s.hostLimitVideoRates;
@@ -74,6 +79,8 @@ class HostCaptureConfig {
         s.hostAllowPrivacyScreen && s.hostAllowInputControl && !viewOnly;
     return HostCaptureConfig(
       displayIndex: s.hostDisplayIndex < 0 ? 0 : s.hostDisplayIndex,
+      x11Monitor: s.hostX11Monitor,
+      macDisplayId: macDisplayId,
       maxWidth: s.hostMaxHeight > 0 ? s.hostMaxWidth : 0,
       maxHeight: s.hostMaxWidth > 0 ? s.hostMaxHeight : 0,
       maxFps: limit ? s.hostMaxFps.clamp(10, fpsOptions.last) : 0,

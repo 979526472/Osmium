@@ -446,26 +446,51 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           FutureBuilder(
             future: _hostDisplays,
             builder: (_, snapshot) {
-              final displays = snapshot.data ?? const <String>[];
-              final options = {
-                0: '主显示器',
-                for (var i = 1; i < displays.length; i++)
-                  i: '${i + 1}. ${displays[i]}',
-              };
-              final available = options.containsKey(s.hostDisplayIndex);
-              final reselect = !available && app.host.requiresExactDisplayIndex;
+              final displays = snapshot.data ?? const <HostDisplayOption>[];
+              final key = Platform.isMacOS
+                  ? s.hostMacDisplayUuid
+                  : s.hostX11Monitor;
+              final options = <Object, String>{0: '主显示器'};
+              final legacy = key.isEmpty
+                  ? null
+                  : displays.where((d) => d.legacyUuid == key).singleOrNull;
+              Object selected = 0;
+              for (final (i, display) in displays.indexed) {
+                final id = display.key;
+                // A duplicated ID can't identify one panel. Keep both selectable by index.
+                final value = id != null && id.isNotEmpty &&
+                        displays.where((d) => d.key == id).length == 1
+                    ? id
+                    : i;
+                final matches = key.isEmpty
+                    ? i == s.hostDisplayIndex
+                    : value == key || display == legacy;
+                // A preferred display can become primary after another is unplugged.
+                if (i == 0 && (key.isEmpty || !matches)) continue;
+                options[value] = '${i + 1}. ${display.label}';
+                if (matches) selected = value;
+              }
               return _Row(
                 icon: CupertinoIcons.desktopcomputer,
-                title: '采集显示器',
-                caption: reselect && displays.isNotEmpty
-                    ? '原显示器不在当前共享列表中，请重新选择。'
-                    : null,
-                trailing: _Popup<int>(
-                  value: available || reselect ? s.hostDisplayIndex : 0,
+                title: '首选显示器',
+                trailing: _Popup<Object>(
+                  value: selected,
                   options: options,
                   onChanged: locked || displays.isEmpty
                       ? null
-                      : (v) => save(app.settings.copyWith(hostDisplayIndex: v)),
+                      : (v) => save(
+                          app.settings.copyWith(
+                            hostDisplayIndex: v is int
+                                ? v
+                                : displays.indexWhere((d) => d.key == v),
+                            hostX11Monitor: Platform.isLinux && v is String
+                                ? v
+                                : '',
+                            hostMacDisplayUuid: Platform.isMacOS && v is String
+                                ? v
+                                : '',
+                          ),
+                        ),
                 ),
               );
             },

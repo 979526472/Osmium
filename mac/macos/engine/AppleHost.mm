@@ -1,4 +1,5 @@
 #include "AdaptiveAudioEncoding.h"
+#import "DisplayIdentity.h"
 #import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
@@ -621,8 +622,10 @@ private:
 };
 
 constexpr int32_t kHostFixedFrameRateFlag = 1 << 4;
+constexpr int32_t kHostDisplayIdFlag = 1 << 5;
 
 struct CaptureConfig {
+    CGDirectDisplayID displayId;
     int displayIndex, maxWidth, maxHeight, maxFps, maxBitrate, codec, encoder, udpVideoMtu;
     bool fixedFrameRate;
 };
@@ -651,6 +654,7 @@ struct Host {
     const bool viewOnly;
     bool OnRelay() const { return transport.GetRoute() == static_cast<int>(TransportRoute::CloudRelay); }
     std::vector<CGDirectDisplayID> displays;
+    NSArray<NSString *> *displayKeys = nil;
     int activeDisplay = 0;
     uint32_t desktopPairRequestId = 0;
     bool desktopPairRequested = false;
@@ -663,7 +667,8 @@ struct Host {
     CMTime desktopPairPts = kCMTimeInvalid;
     bool desktopPairPending = false; // sample queue only
     const CaptureConfig config;
-    CGDirectDisplayID display = kCGNullDirectDisplay;
+    bool followPrimary = config.displayId == kCGNullDirectDisplay && config.displayIndex == 0;
+    CGDirectDisplayID display;
     CGRect bounds = CGDisplayBounds(display);
     bool reconfigure = false;
     bool trackTextFocus = false;
@@ -769,6 +774,7 @@ struct Host {
     CachedKeyFrame lastKeyCache;
     dispatch_queue_t nackQueue = dispatch_queue_create("osmium.host.nack", DISPATCH_QUEUE_SERIAL);
     uint32_t frame = 0;
+    uint32_t displayFirstFrameId = 0;
     int width = 0, height = 0, fps = 0;
     std::atomic<int> bitrate{0};
     bool encoderUsesRelay = false;
@@ -794,7 +800,7 @@ struct Host {
     Host(MobileTransport& t, bool view, bool cursor, bool audio, const proto::AuthRequestPayload& p,
          CaptureConfig limits, bool allowPrivacy, NSString* wallpaper,
          bool extendedDisplay = false, CGDirectDisplayID targetDisplay = kCGNullDirectDisplay)
-        : transport(t), viewOnly(view), config(limits), display(extendedDisplay ? targetDisplay : kCGNullDirectDisplay),
+        : transport(t), viewOnly(view), config(limits), display(extendedDisplay ? targetDisplay : limits.displayId),
           allowCursor(cursor), captureAudio(audio && !extendedDisplay),
           allowPrivacyScreen(allowPrivacy && !view && !extendedDisplay),
           isExtendedDisplay(extendedDisplay), targetDisplayId(targetDisplay),
@@ -1007,6 +1013,7 @@ void Host::HidePrivacyScreen() {
 
 CaptureResult Host::RunCapture(uint64_t& recoveryDeadline) {
     if (@available(macOS 12.3, *)) {
+        bool running = false;
         const auto captureFailure = [&](std::initializer_list<NSError*> errors, bool paired = false, bool starting = false) {
             if (Stopping()) return CaptureResult::Ended;
             // Either display can be stopped while the other one reports an unrelated error.
@@ -1033,7 +1040,8 @@ CaptureResult Host::RunCapture(uint64_t& recoveryDeadline) {
                 return CaptureResult::Reconfigure;
             }
             const auto target = display == kCGNullDirectDisplay ? CGMainDisplayID() : display;
-            if (!isExtendedDisplay && (recoveryDeadline != 0 || ScreenIsLocked() ||
+            // A live stream can stop before CoreGraphics reports the unplug. Re-enumerate on retry.
+            if (!isExtendedDisplay && (running || recoveryDeadline != 0 || ScreenIsLocked() ||
                 DisplayUnavailable(target) || stoppedBySystem)) return CaptureResult::Interrupted;
             return CaptureResult::Failed;
         };
@@ -1094,7 +1102,7 @@ CaptureResult Host::RunCapture(uint64_t& recoveryDeadline) {
                     dispatch_semaphore_signal(ready);
                 }];
             if (!wait(ready)) return captureFailure({});
-            if (!content.displays.count) return captureFailure({contentError});
+            if (contentError) return captureFailure({contentError});
             displays.clear();
             const auto primary = CGMainDisplayID();
             for (SCDisplay* screen in content.displays) displays.push_back(screen.displayID);
@@ -1106,14 +1114,24 @@ CaptureResult Host::RunCapture(uint64_t& recoveryDeadline) {
                 if (lhs.y != rhs.y) return lhs.y < rhs.y;
                 return a < b;
             });
-            if (display == kCGNullDirectDisplay && config.displayIndex >= 0 &&
-                static_cast<size_t>(config.displayIndex) < displays.size()) {
+            // Resolve a legacy index once, before filtering stale entries from this snapshot.
+            if (followPrimary) display = primary;
+            else if (display == kCGNullDirectDisplay && static_cast<size_t>(config.displayIndex) < displays.size())
                 display = displays[config.displayIndex];
+            displays.erase(std::remove_if(displays.begin(), displays.end(), DisplayUnavailable), displays.end());
+            if (displays.empty()) return CaptureResult::Interrupted;
+            auto* ids = [NSMutableArray<NSNumber *> arrayWithCapacity:displays.size()];
+            for (auto id : displays) [ids addObject:@(id)];
+            displayKeys = OsmiumDisplayKeys(ids);
+            auto current = std::find(displays.begin(), displays.end(), display);
+            if (current == displays.end()) {
+                current = displays.begin(); // Primary first, otherwise the first available display.
+                display = *current;
+                followPrimary = display == primary;
             }
-            if (std::find(displays.begin(), displays.end(), display) == displays.end()) display = displays.front();
+            activeDisplay = static_cast<int>(current - displays.begin());
             for (SCDisplay* screen in content.displays)
                 if (screen.displayID == display) { selected = screen; break; }
-            activeDisplay = static_cast<int>(std::find(displays.begin(), displays.end(), display) - displays.begin());
         }
         bounds = CGDisplayBounds(display);
         desktopPairSize = ReadDesktopPairSize(displays);
@@ -1229,6 +1247,10 @@ CaptureResult Host::RunCapture(uint64_t& recoveryDeadline) {
         }
         auto started = dispatch_semaphore_create(0);
         hasCaptureFrame.store(false);
+        {
+            std::lock_guard lock(frameMutex);
+            displayFirstFrameId = frame + 1;
+        }
         __block BOOL captureOK = NO;
         __block NSError* startError = nil;
         NSError* outputError = nil;
@@ -1278,7 +1300,7 @@ CaptureResult Host::RunCapture(uint64_t& recoveryDeadline) {
         } else if (paired && startCompleted) {
             captureOK = NO;
         }
-        const bool running = startCompleted && captureOK && !Stopping();
+        running = startCompleted && captureOK && !Stopping();
         if (running) {
             if (privacyRequested && !privacyScreen && !ShowPrivacyScreen()) {
                 privacyRequested = false;
@@ -1354,6 +1376,11 @@ CaptureResult Host::RunCapture(uint64_t& recoveryDeadline) {
                     }
                     if (now - lastLockCheck >= 500) {
                         lastLockCheck = now;
+                        if (!isExtendedDisplay && (DisplayUnavailable(display) ||
+                            (followPrimary && display != CGMainDisplayID()))) {
+                            result = CaptureResult::Interrupted;
+                            break;
+                        }
                         const bool locked = ScreenIsLocked();
                         if (locked != screenLocked.exchange(locked)) {
                             SendStatus();
@@ -2116,6 +2143,8 @@ void Host::SendStatus() {
         auto* entry = [@{@"index": @(index), @"width": @(mode.width), @"height": @(mode.height),
             @"refreshRate": @(mode.refreshRate > 0 ? std::lround(mode.refreshRate) : 60),
             @"isPrimary": @(id == primary)} mutableCopy];
+        if (!isExtendedDisplay && index < displayKeys.count)
+            entry[@"displayKey"] = displayKeys[index];
         if (pairAvailable) {
             entry[@"width"] = @(desktopPairSize.width[index]);
             entry[@"height"] = @(desktopPairSize.height[index]);
@@ -2135,6 +2164,7 @@ void Host::SendStatus() {
     auto* json = [NSJSONSerialization dataWithJSONObject:@{
         @"platform": @"macos", @"inputAllowed": @(!viewOnly),
         @"activeDisplayIndex": @(isExtendedDisplay ? 0 : activeDisplay),
+        @"displayFirstFrameId": @(displayFirstFrameId),
         @"nativeWidth": @(activeMode.width), @"nativeHeight": @(activeMode.height),
         @"streamWidth": @(width), @"streamHeight": @(height), @"fps": @(fps),
         @"transportRoute": @(transport.GetRoute()),
@@ -2291,6 +2321,7 @@ void Host::Process(const std::vector<uint8_t>& packet, uint64_t wireSequence) {
         if (index >= 0 && static_cast<size_t>(index) < displays.size() && index != activeDisplay) {
             ReleaseMouse();
             display = displays[index];
+            followPrimary = index == 0 && display == CGMainDisplayID();
             hdrFallback = false;
             reconfigure = true;
         }
@@ -2591,7 +2622,9 @@ int32_t StartHostInternal(void* handle, const uint8_t* tag, int32_t flags,
     bool isExtendedDisplay, CGDirectDisplayID targetDisplayId) {
     if (!handle || !tag || !outHost || !settings) return -2;
     if (isExtendedDisplay && targetDisplayId == kCGNullDirectDisplay) return -2;
-    const CaptureConfig capture{settings[0], settings[1], settings[2], settings[3],
+    const bool pinned = (flags & kHostDisplayIdFlag) != 0;
+    const auto displayId = pinned ? static_cast<CGDirectDisplayID>(settings[0]) : kCGNullDirectDisplay;
+    const CaptureConfig capture{displayId, pinned ? 0 : settings[0], settings[1], settings[2], settings[3],
         settings[4], settings[5], settings[6], settings[7], (flags & kHostFixedFrameRateFlag) != 0};
     *outHost = nullptr;
     const bool viewOnly = (flags & 1) != 0;

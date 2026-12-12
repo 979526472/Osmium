@@ -3072,14 +3072,19 @@ class RemoteSessionController extends ChangeNotifier {
     }
   }
 
-  void switchDisplay(int displayIndex) {
+  void switchDisplay(int displayIndex, {bool remember = true}) {
     if (_sessionHandle == null || isExtendedDisplay) return;
     if (displayIndex != _hostStatus.activeDisplayIndex) {
       _hostDisplayScale = null;
       _clearPendingHostDisplayScale();
     }
     engine.switchDisplay(_sessionHandle, displayIndex);
+    if (!remember) return;
     profile.displayIndex = displayIndex;
+    profile.displayKey = _hostStatus.displays
+        .where((d) => d.index == displayIndex)
+        .firstOrNull
+        ?.displayKey;
     _saveProfile();
     _emitToast(OsmiumI18n.current.switchingDisplay(displayIndex + 1));
   }
@@ -3338,11 +3343,19 @@ class RemoteSessionController extends ChangeNotifier {
     }
     _profileRestored = true;
     if (isExtendedDisplay) return;
-    final display = profile.displayIndex;
-    if (display != null &&
-        display != _hostStatus.activeDisplayIndex &&
-        _hostStatus.displays.any((d) => d.index == display)) {
-      switchDisplay(display);
+    final preferred = profile.displayIndex;
+    final displays = _hostStatus.displays;
+    if (preferred != null && preferred >= 0 && displays.isNotEmpty) {
+      final key = profile.displayKey;
+      final match = key == null
+          ? displays.where((d) => d.index == preferred).firstOrNull
+          : displays.where((d) => d.displayKey == key).singleOrNull;
+      final target = match ??
+          displays.where((d) => d.isPrimary).firstOrNull ??
+          displays.first;
+      if (target.index != _hostStatus.activeDisplayIndex) {
+        switchDisplay(target.index, remember: false);
+      }
     }
     if (profile.privacyScreen == true &&
         canTogglePrivacyScreen &&

@@ -36,7 +36,7 @@ public sealed partial class RemoteSessionWindow : Window
             return TryMapDesktopPairPoint(localDip.X, localDip.Y, VideoInputSurface.ActualWidth,
                 VideoInputSurface.ActualHeight, out nx, out ny);
         (nx, ny) = MapToVideo(localDip.X, localDip.Y, CurrentVideoViewportDip());
-        return !DesktopPairTransitionBlocksPointer;
+        return !DisplayTransitionBlocksPointer;
     }
 
     private void VideoInputSurface_PointerEntered(object sender, PointerRoutedEventArgs e)
@@ -219,7 +219,7 @@ public sealed partial class RemoteSessionWindow : Window
     {
         if (IsViewOnly || _clientHandle == IntPtr.Zero || _isCursorCaptured) return;
         var pt = e.GetCurrentPoint(VideoInputSurface);
-        if (_desktopPairRequested || DesktopPairTransitionBlocksPointer)
+        if (_desktopPairRequested || DisplayTransitionBlocksPointer)
         {
             if (!TryComputeNormalizedVideoCoords(pt.Position, out float nx, out float ny)) return;
             SendAbsoluteMouseImmediate(nx, ny, force: true);
@@ -868,7 +868,7 @@ public sealed partial class RemoteSessionWindow : Window
         int srcH = _cachedStreamHeight;
         Rect vp = ComputeVideoViewportRect(sw, sh, srcW, srcH, 1.0);
         (nx, ny) = MapToVideo(localX, localY, vp);
-        return !DesktopPairTransitionBlocksPointer;
+        return !DisplayTransitionBlocksPointer;
     }
 
     private bool TrySampleCurrentCursorNorm(out float nx, out float ny)

@@ -283,5 +283,5 @@ public sealed partial class RemoteSessionWindow
         return true;
     }
 
-    private bool DesktopPairTransitionBlocksPointer => _desktopPairRestoring;
+    private bool DisplayTransitionBlocksPointer => _desktopPairRestoring || WaitingForDisplaySwitch;
 }
