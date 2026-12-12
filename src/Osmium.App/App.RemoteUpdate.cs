@@ -20,12 +20,13 @@ public partial class App
     private async Task RunRemoteUpdateAsync(MainWindow window, RemoteUpdateRequest request)
     {
         var account = Engine.AccountService;
-        RemoteUpdateStatus? GetBlockedStatus()
+        RemoteUpdateStatus? GetBlockedStatus(bool handoff = false)
         {
             if (!request.IsCurrent() || _updateLifetime.IsCancellationRequested || !account.IsLoggedIn ||
                 account.IsLocked || account.CurrentUserId != request.UserId) return RemoteUpdateStatus.Unavailable;
             if (IsRemoteControlInProgress || Engine.Coordinator.HasActiveHostPipeline ||
-                ServiceAutoStartHelper.IsServiceHostStreaming() || RestartRequested || Volatile.Read(ref _executingRestart) != 0)
+                ServiceAutoStartHelper.IsServiceHostStreaming() || RestartRequested || Volatile.Read(ref _executingRestart) != 0 ||
+                !Engine.Coordinator.TryPrepareForRemoteUpdate(handoff))
             {
                 return RemoteUpdateStatus.Busy;
             }
@@ -67,7 +68,11 @@ public partial class App
         finally
         {
             if (status == RemoteUpdateStatus.Started) window.ForceExit();
-            else _remoteUpdateInProgress = false;
+            else
+            {
+                Engine.Coordinator.CancelUpdateHandoff();
+                _remoteUpdateInProgress = false;
+            }
         }
     }
 }

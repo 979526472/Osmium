@@ -1262,6 +1262,9 @@ public sealed partial class P2PCoordinator : IDisposable
         bool firstClientSession;
         lock (_clientLock)
         {
+            if (fileTransferOnly && _updateHandoff)
+                return (false, Tr("Conn_UpdateInProgress", "Osmium is updating. Try again after the update."));
+
             if (!fileTransferOnly && HasIncomingSessionLocked(normalizedTarget))
             {
                 return (false, ReverseSessionMessage());

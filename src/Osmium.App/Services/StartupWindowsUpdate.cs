@@ -104,7 +104,7 @@ internal static partial class StartupWindowsUpdate
     }
 
     public static async Task<RemoteUpdateStatus> TryStartRemoteUpdateAsync(Uri origin,
-        Func<RemoteUpdateStatus?> getBlockedStatus, bool launchAtStartup, CancellationToken token)
+        Func<bool, RemoteUpdateStatus?> getBlockedStatus, bool launchAtStartup, CancellationToken token)
     {
         if (!HasSignedUpdater || origin.Scheme != Uri.UriSchemeHttps) return RemoteUpdateStatus.Unavailable;
         ReleaseIndex.RequirePlainPath(Updater);
@@ -112,7 +112,7 @@ internal static partial class StartupWindowsUpdate
 
         string arch = ArchitectureName;
         var envelope = await CheckSignedReleaseAsync(origin, arch, token);
-        if (getBlockedStatus() is { } blocked) return blocked;
+        if (getBlockedStatus(false) is { } blocked) return blocked;
         if (envelope == null || !IsNewerRelease(envelope, arch)) return RemoteUpdateStatus.Current;
 
         string state = ReleaseIndex.StateDirectory(Root);
@@ -126,15 +126,15 @@ internal static partial class StartupWindowsUpdate
         {
             string authority = origin.GetLeftPart(UriPartial.Authority);
             var previous = ReadPending(state, arch, origin);
-            if (getBlockedStatus() is { } beforeSave) return beforeSave;
+            if (getBlockedStatus(false) is { } beforeSave) return beforeSave;
             await UpdateHandoff.SaveAsync(state, new PendingUpdate(authority, envelope), token);
             bool started = false;
             try
             {
                 token.ThrowIfCancellationRequested();
-                if (getBlockedStatus() is { } beforeStart) return beforeStart;
+                if (getBlockedStatus(false) is { } beforeStart) return beforeStart;
                 if (WindowsUpdateLocation.IsInstalling(Root)) return RemoteUpdateStatus.Busy;
-                var result = await StartUpdaterAsync("--update", launchAtStartup, token, getBlockedStatus);
+                var result = await StartUpdaterAsync("--update", launchAtStartup, token, () => getBlockedStatus(true));
                 started = result == RemoteUpdateStatus.Started;
                 return result;
             }

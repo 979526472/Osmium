@@ -331,6 +331,7 @@
   <data name="Conn_InvalidId" xml:space="preserve"><value>请输入有效的对方设备ID</value></data>
   <data name="Conn_EmptyCode" xml:space="preserve"><value>请输入远控代码</value></data>
   <data name="Conn_Offline" xml:space="preserve"><value>本机尚未连接到服务，请检查网络或服务器地址</value></data>
+  <data name="Conn_UpdateInProgress" xml:space="preserve"><value>本机正在更新 Osmium，请在更新完成后重试。</value></data>
   <data name="Conn_CooldownWait" xml:space="preserve"><value>操作过于频繁，请等待{0}秒后再试</value></data>
   <data name="Conn_Probing" xml:space="preserve"><value>正在探测网络路径...</value></data>
   <data name="Conn_EstablishingBridge" xml:space="preserve"><value>正在与目标设备协调连接…</value></data>
