@@ -4,8 +4,18 @@ import { Bytes } from './proto/Bytes';
 import { Wire } from './proto/Wire';
 
 class AudioSlot {
-  constructor(public data: ArrayBuffer, public frames: number, public flags: number,
-    public redundant: boolean) {}
+  readonly data: ArrayBuffer;
+  readonly frames: number;
+  readonly flags: number;
+  readonly redundant: boolean;
+
+  constructor(data: Uint8Array, frames: number, flags: number, redundant: boolean) {
+    this.data = new ArrayBuffer(data.byteLength);
+    new Uint8Array(this.data).set(data);
+    this.frames = frames;
+    this.flags = flags;
+    this.redundant = redundant;
+  }
 }
 
 export class AudioPlayout {
@@ -62,7 +72,7 @@ export class AudioPlayout {
     if (((sequence - this.expected) | 0) < 0) return;
     const slot = this.slots.get(sequence);
     if (slot !== undefined && (!slot.redundant || redundant)) return;
-    this.slots.set(sequence, new AudioSlot(data.slice().buffer, frames, flags, redundant));
+    this.slots.set(sequence, new AudioSlot(data, frames, flags, redundant));
   }
 
   push(packet: Uint8Array): void {
