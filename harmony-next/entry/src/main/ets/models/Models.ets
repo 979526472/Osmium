@@ -40,6 +40,8 @@ export interface QuickAppJson {
   name?: string;
   exe_path?: string;
   exePath?: string;
+  allow_remote?: boolean;
+  allowRemote?: boolean;
   device_online?: boolean;
   deviceOnline?: boolean;
   allow_quick_launch?: boolean;
@@ -449,6 +451,9 @@ export class HistoryEntry {
 
 export class QuickApp {
   id: string = '';
+  userId: string = '';
+  exePath: string = '';
+  allowed: boolean = false;
   name: string = '';
   deviceId: string = '';
   deviceName: string = '';
@@ -458,6 +463,12 @@ export class QuickApp {
   colorA: string = '#0A59F7';
   colorB: string = '#4C8DFF';
   online: boolean = true;
+
+  static canLaunch(app: QuickApp, host: Device | undefined, userId: string): boolean {
+    return host !== undefined && userId.length > 0 && app.userId === userId && app.allowed && app.online &&
+      app.id.length > 0 && app.exePath.length > 0 && host.isOnline &&
+      host.allowQuickLaunch && host.allowRemote && !host.isBeingControlled;
+  }
 
   static demoList(): QuickApp[] {
     const list: QuickApp[] = [];
@@ -497,6 +508,7 @@ export class SessionParams {
   accessCode: string = '';
   sameAccount: boolean = true;
   viewOnly: boolean = false;
+  quickApp: QuickApp | null = null;
 
   static fromObject(raw: Object | undefined): SessionParams {
     const params = new SessionParams();
@@ -509,6 +521,7 @@ export class SessionParams {
     params.accessCode = obj.accessCode === undefined ? '' : obj.accessCode;
     params.sameAccount = obj.sameAccount !== false;
     params.viewOnly = obj.viewOnly === true;
+    params.quickApp = obj.quickApp ?? null;
     return params;
   }
 }

@@ -2,6 +2,7 @@ import { webSocket } from '@kit.NetworkKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { PROTOCOL_VERSION } from '../../common/ProtocolVersion';
+import { QuickApp } from '../../models/Models';
 import { Store } from '../Store';
 import { DeviceIdentity } from '../DeviceIdentity';
 
@@ -55,6 +56,9 @@ export class ConnectRejectInfo {
 }
 
 interface SignalMessage {
+  requestId?: string;
+  status?: string;
+  ok?: boolean;
   userId?: string;
   type?: string;
   sessionId?: string;
@@ -186,6 +190,7 @@ export class SignalClient {
   private reconnectDelay: number = 1000;
   private liveSessionId: string = '';
   private supportsSessionEndAck: boolean = false;
+  private pendingLaunch: ((reply: SignalMessage | null) => void) | null = null;
   private pendingEnd: SessionEndMessage | null = null;
   private endTimer: number = -1;
 
@@ -241,6 +246,7 @@ export class SignalClient {
   }
 
   stop(): void {
+    this.pendingLaunch?.(null);
     this.running = false;
     this.registered = false;
     this.clearTimers();
@@ -265,6 +271,31 @@ export class SignalClient {
     if (this.onStateChange !== null) {
       this.onStateChange(false, '已断开');
     }
+  }
+
+  launchApp(requestId: string, targetDeviceId: string, app: QuickApp): Promise<boolean> {
+    if (!this.registered || this.pendingLaunch !== null) return Promise.resolve(false);
+    const message: Record<string, string> = {
+      type: 'quick_launch_start_req', requestId: requestId, targetDeviceId: targetDeviceId,
+      appId: app.id, exePath: app.exePath, appName: app.name
+    };
+    return new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => this.pendingLaunch?.(null), 42000);
+      this.pendingLaunch = (reply: SignalMessage | null) => {
+        if (reply !== null && (reply.requestId !== requestId || reply.status === 'launching' ||
+          (reply.hostDeviceId !== undefined && reply.hostDeviceId !== targetDeviceId))) return;
+        this.pendingLaunch = null;
+        clearTimeout(timer);
+        if (reply === null) {
+          const cancel: Record<string, string> = {
+            type: 'quick_launch_cancel', requestId: requestId, targetDeviceId: targetDeviceId
+          };
+          this.sendJson(cancel);
+        }
+        resolve(reply !== null && reply.hostDeviceId === targetDeviceId && reply.ok === true && reply.status === 'ready');
+      };
+      if (!this.sendJson(message)) this.pendingLaunch?.(null);
+    });
   }
 
   sendConnectRequest(sessionId: string, targetDeviceId: string, clientPublicKey: string,
@@ -547,6 +578,10 @@ export class SignalClient {
         if (this.onRegistered !== null) {
           this.onRegistered(info);
         }
+        break;
+      }
+      case 'quick_launch_start_res': {
+        this.pendingLaunch?.(root);
         break;
       }
       case 'account_revoked': {

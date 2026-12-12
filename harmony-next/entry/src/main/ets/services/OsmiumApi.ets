@@ -578,14 +578,18 @@ export class OsmiumApi {
       for (let i = 0; i < items.length; i++) {
         const item = items[i] as QuickAppJson;
         const app = new QuickApp();
-        app.id = item.id === undefined || item.id === null ? i.toString() : item.id.toString();
+        app.id = item.id?.toString() ?? '';
+        app.userId = session.userId;
+        app.exePath = (item.exe_path ?? item.exePath ?? '').trim();
+        app.allowed = (item.allow_quick_launch ?? item.allowQuickLaunch) !== false &&
+          (item.allow_remote ?? item.allowRemote) !== false;
         app.name = item.name === undefined || item.name === null ? '未命名应用' : item.name.toString();
         const deviceId = item.device_id !== undefined ? item.device_id : item.deviceId;
         app.deviceId = deviceId === undefined || deviceId === null ? '' : deviceId.toString();
         const deviceName = item.device_name !== undefined ? item.device_name : item.deviceName;
         app.deviceName = deviceName === undefined || deviceName === null ? '' : deviceName.toString();
         const online = item.device_online !== undefined ? item.device_online : item.deviceOnline;
-        app.online = online !== false;
+        app.online = online === true;
         app.category = '快捷启动';
         app.icon = 'bolt';
         app.glyph = app.name.length > 0 ? app.name.substring(0, 1).toUpperCase() : 'A';

@@ -11,6 +11,7 @@ import { EmptyState, IconButton } from '../components/Basics';
 export struct QuickLaunchView {
   @Link isDark: boolean;
   @Link apps: QuickApp[];
+  @Prop userId: string = '';
   @Link devices: Device[];
   @Prop vpWidth: number = 360;
   @Prop loading: boolean = false;
@@ -33,6 +34,10 @@ export struct QuickLaunchView {
   }
 
   private categories: string[] = ['全部', '办公', '游戏', '设计', '娱乐', '工具'];
+
+  private canLaunch(app: QuickApp): boolean {
+    return QuickApp.canLaunch(app, DeviceIdentity.findDevice(this.devices, app.deviceId), this.userId);
+  }
 
   private launchLabel(app: QuickApp): string {
     if (!app.online) return app.deviceName;
@@ -208,14 +213,15 @@ export struct QuickLaunchView {
                     colorB: app.colorB,
                     deviceName: this.launchLabel(app),
                     online: app.online,
-                    allowRemote: DeviceIdentity.findOnlineDevice(this.devices, app.deviceId)?.allowRemote !== false,
+                    allowRemote: this.canLaunch(app),
                     isDark: this.isDark,
                     onLaunch: () => this.onLaunch(app)
                   })
                 }
                 .width(Layout.quickTileWidth(this.vpWidth))
                 .margin({ bottom: 8 })
-              }, (app: QuickApp) => app.id + '|' + app.name + '|' + app.online + '|' + this.launchLabel(app))
+              }, (app: QuickApp) => app.deviceId + '|' + app.id + '|' + app.name + '|' + app.online +
+                '|' + this.canLaunch(app) + '|' + this.launchLabel(app))
             }
             .width('100%')
             .margin({ top: 12 })
