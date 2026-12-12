@@ -2631,7 +2631,7 @@ class RemoteSessionController extends ChangeNotifier {
     final clipboard = _clipboard;
     final sent = await clipboard?.push();
     if (identical(_clipboard, clipboard) && !_viewOnly) {
-      _emitToast(sent == true ? '已发送到远端剪贴板' : '无可发送的剪贴板内容');
+      _emitToast(sent == true ? '已发送到远端剪贴板' : '未发送到远端剪贴板');
     }
   }
 
