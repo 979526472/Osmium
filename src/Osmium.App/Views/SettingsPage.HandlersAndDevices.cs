@@ -20,7 +20,7 @@ public sealed partial class SettingsPage : Page
     private void RefreshPrivacyWallpaperButtons()
     {
         bool custom = App.Engine.SettingsService.Settings.HostUsePrivacyWallpaper;
-        bool canEdit = !_selectingPrivacyWallpaper && !App.Engine.Coordinator.IsHostStreaming;
+        bool canEdit = !_selectingPrivacyWallpaper && !App.Engine.Coordinator.IsHostSettingsLocked;
         HostPrivacyWallpaperBtn.Content = LocalizationService.GetString(custom
             ? "Host_PrivacyWallpaperChange"
             : "Host_PrivacyWallpaperChoose");
@@ -31,7 +31,7 @@ public sealed partial class SettingsPage : Page
 
     private async void HostPrivacyWallpaperBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (_selectingPrivacyWallpaper || App.Engine.Coordinator.IsHostStreaming ||
+        if (_selectingPrivacyWallpaper || App.Engine.Coordinator.IsHostSettingsLocked ||
             App.MainWindowInstance is not { } window)
             return;
 
@@ -44,17 +44,17 @@ public sealed partial class SettingsPage : Page
             var picker = new Microsoft.Windows.Storage.Pickers.FileOpenPicker(window.AppWindow.Id);
             foreach (string ext in new[] { ".jpg", ".jpeg", ".png", ".bmp" }) picker.FileTypeFilter.Add(ext);
             var picked = await picker.PickSingleFileAsync();
-            if (picked == null || App.Engine.Coordinator.IsHostStreaming) return;
+            if (picked == null || App.Engine.Coordinator.IsHostSettingsLocked) return;
 
             var jpeg = await WindowsWallpaperHelper.ReadPrivacyWallpaperAsync(picked.Path);
             if (jpeg == null) throw new InvalidDataException("Invalid privacy wallpaper image");
-            if (App.Engine.Coordinator.IsHostStreaming) return;
+            if (App.Engine.Coordinator.IsHostSettingsLocked) return;
 
             string name = WindowsWallpaperHelper.PrivacyWallpaperFileName;
             string target = Path.Combine(settings.DataDirectory, name);
             stagingPath = Path.Combine(settings.DataDirectory, $"{Guid.NewGuid():N}.tmp");
             await File.WriteAllBytesAsync(stagingPath, jpeg);
-            if (App.Engine.Coordinator.IsHostStreaming) return;
+            if (App.Engine.Coordinator.IsHostSettingsLocked) return;
             File.Move(stagingPath, target, overwrite: true);
             stagingPath = null;
             ServiceAutoStartHelper.SyncProfileFileToService(target, name);
@@ -100,7 +100,7 @@ public sealed partial class SettingsPage : Page
 
     private void HostResetPrivacyWallpaperBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (_selectingPrivacyWallpaper || App.Engine.Coordinator.IsHostStreaming) return;
+        if (_selectingPrivacyWallpaper || App.Engine.Coordinator.IsHostSettingsLocked) return;
         var settings = App.Engine.SettingsService;
         settings.Settings.HostUsePrivacyWallpaper = false;
         settings.SaveSettings();
@@ -302,7 +302,7 @@ public sealed partial class SettingsPage : Page
 
         if (ReferenceEquals(sender, EncodeGpuCombo))
         {
-            if (App.Engine.Coordinator.IsHostStreaming)
+            if (App.Engine.Coordinator.IsHostSettingsLocked)
             {
                 bool prev = _loading;
                 _loading = true;
@@ -581,7 +581,7 @@ public sealed partial class SettingsPage : Page
                 _loading = true;
                 ServiceAutoStartSwitch.IsOn = StartupHelper.IsServiceAutoStartEnabled();
                 _loading = prev;
-                ServiceAutoStartSwitch.IsEnabled = !App.Engine.Coordinator.IsHostStreaming;
+                ServiceAutoStartSwitch.IsEnabled = !App.Engine.Coordinator.IsHostSettingsLocked;
             }
         }
 
@@ -590,7 +590,7 @@ public sealed partial class SettingsPage : Page
 
     private async void ServiceAutoStartSwitch_Toggled(object sender, RoutedEventArgs e)
     {
-        if (_loading || App.Engine.Coordinator.IsHostStreaming) return;
+        if (_loading || App.Engine.Coordinator.IsHostSettingsLocked) return;
         bool desired = ServiceAutoStartSwitch.IsOn;
 
         if (desired && XamlRoot != null)
@@ -644,7 +644,7 @@ public sealed partial class SettingsPage : Page
             ServiceAutoStartSwitch.IsOn = StartupHelper.IsServiceAutoStartEnabled();
             UpdateServiceAutoStartRowVisibility();
             _loading = prev;
-            ServiceAutoStartSwitch.IsEnabled = !App.Engine.Coordinator.IsHostStreaming;
+            ServiceAutoStartSwitch.IsEnabled = !App.Engine.Coordinator.IsHostSettingsLocked;
         }
 
         if (!ok && XamlRoot != null)
@@ -765,7 +765,7 @@ public sealed partial class SettingsPage : Page
             ? LocalizationService.GetString("Host_SystemServiceReinstallBtn")
             : LocalizationService.GetString("Host_SystemServiceInstallBtn");
         UninstallSystemServiceBtn.Content = LocalizationService.GetString("Host_SystemServiceUninstallBtn");
-        bool locked = App.Engine.Coordinator.IsHostStreaming;
+        bool locked = App.Engine.Coordinator.IsHostSettingsLocked;
         InstallSystemServiceBtn.IsEnabled = !locked;
         UninstallSystemServiceBtn.IsEnabled = ready && !locked;
     }
@@ -789,13 +789,13 @@ public sealed partial class SettingsPage : Page
 
     private async void InstallSystemServiceBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (App.Engine.Coordinator.IsHostStreaming) return;
+        if (App.Engine.Coordinator.IsHostSettingsLocked) return;
         await ExecuteHostSystemServiceOpAsync(install: true);
     }
 
     private async void UninstallSystemServiceBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (App.Engine.Coordinator.IsHostStreaming) return;
+        if (App.Engine.Coordinator.IsHostSettingsLocked) return;
         if (XamlRoot != null)
         {
             var dlg = new ContentDialog
@@ -808,7 +808,7 @@ public sealed partial class SettingsPage : Page
                 CloseButtonText = LocalizationService.GetString("Dialog_Cancel"),
                 DefaultButton = ContentDialogButton.Close
             };
-            if (await dlg.ShowAsync() != ContentDialogResult.Primary)
+            if (await dlg.ShowAsync() != ContentDialogResult.Primary || App.Engine.Coordinator.IsHostSettingsLocked)
             {
                 return;
             }
@@ -831,7 +831,7 @@ public sealed partial class SettingsPage : Page
                 ? LocalizationService.GetString("Host_DriversReinstallBtn")
                 : LocalizationService.GetString("Host_DriversInstallBtn");
             UninstallDriversBtn.Content = LocalizationService.GetString("Host_DriversUninstallBtn");
-            bool locked = App.Engine.Coordinator.IsHostStreaming;
+            bool locked = App.Engine.Coordinator.IsHostSettingsLocked;
             InstallDriversBtn.IsEnabled = !locked;
             UninstallDriversBtn.IsEnabled = ready && !locked;
 
@@ -858,7 +858,7 @@ public sealed partial class SettingsPage : Page
     {
         if (_loading) return;
         var s = App.Engine.SettingsService.Settings;
-        if (App.Engine.Coordinator.IsHostStreaming)
+        if (App.Engine.Coordinator.IsHostSettingsLocked)
         {
             bool prev = _loading;
             _loading = true;
@@ -898,7 +898,7 @@ public sealed partial class SettingsPage : Page
             confirmed = await dlg.ShowAsync() == ContentDialogResult.Primary;
         }
 
-        if (confirmed && !App.Engine.Coordinator.IsHostStreaming)
+        if (confirmed && !App.Engine.Coordinator.IsHostSettingsLocked)
         {
             s.EnableEncryption = false;
             App.Engine.SettingsService.SaveSettings();
@@ -949,19 +949,19 @@ public sealed partial class SettingsPage : Page
         finally
         {
             RefreshHostDriverRowStatus();
-            InstallDriversBtn.IsEnabled = !App.Engine.Coordinator.IsHostStreaming;
+            InstallDriversBtn.IsEnabled = !App.Engine.Coordinator.IsHostSettingsLocked;
         }
     }
 
     private async void InstallDriversBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (App.Engine.Coordinator.IsHostStreaming) return;
+        if (App.Engine.Coordinator.IsHostSettingsLocked) return;
         await ExecuteHostDriverOpAsync(install: true);
     }
 
     private async void UninstallDriversBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (App.Engine.Coordinator.IsHostStreaming) return;
+        if (App.Engine.Coordinator.IsHostSettingsLocked) return;
         if (XamlRoot != null)
         {
             var dlg = new ContentDialog
@@ -974,7 +974,7 @@ public sealed partial class SettingsPage : Page
                 CloseButtonText = LocalizationService.GetString("Dialog_Cancel"),
                 DefaultButton = ContentDialogButton.Close
             };
-            if (await dlg.ShowAsync() != ContentDialogResult.Primary)
+            if (await dlg.ShowAsync() != ContentDialogResult.Primary || App.Engine.Coordinator.IsHostSettingsLocked)
             {
                 return;
             }
@@ -985,7 +985,7 @@ public sealed partial class SettingsPage : Page
 
     private async void InstallVddDriverBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (App.Engine.Coordinator.IsHostStreaming) return;
+        if (App.Engine.Coordinator.IsHostSettingsLocked) return;
         InstallVddDriverBtn.IsEnabled = false;
         UninstallVddDriverBtn.IsEnabled = false;
         try
@@ -1000,7 +1000,7 @@ public sealed partial class SettingsPage : Page
 
     private async void UninstallVddDriverBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (App.Engine.Coordinator.IsHostStreaming) return;
+        if (App.Engine.Coordinator.IsHostSettingsLocked) return;
         if (XamlRoot != null)
         {
             var dlg = new ContentDialog
@@ -1013,7 +1013,7 @@ public sealed partial class SettingsPage : Page
                 CloseButtonText = LocalizationService.GetString("Dialog_Cancel"),
                 DefaultButton = ContentDialogButton.Close
             };
-            if (await dlg.ShowAsync() != ContentDialogResult.Primary)
+            if (await dlg.ShowAsync() != ContentDialogResult.Primary || App.Engine.Coordinator.IsHostSettingsLocked)
             {
                 return;
             }
@@ -1047,7 +1047,7 @@ public sealed partial class SettingsPage : Page
                 DispatcherQueue.TryEnqueue(() =>
                 {
                     if (RowHostAllowRemotePower == null) return;
-                    bool locked = App.Engine.Coordinator.IsHostStreaming;
+                    bool locked = App.Engine.Coordinator.IsHostSettingsLocked;
                     bool powerProfileBlocked = App.Engine.AccountService.IsLoggedIn &&
                                                !App.Engine.AccountService.IsProfileComplete;
                     HostAllowRemotePowerSwitch.IsEnabled = !locked && !powerProfileBlocked;
@@ -1137,7 +1137,7 @@ public sealed partial class SettingsPage : Page
 
     private async void HostAllowRemotePowerSwitch_Toggled(object sender, RoutedEventArgs e)
     {
-        if (_loading || App.Engine.Coordinator.IsHostStreaming) return;
+        if (_loading || App.Engine.Coordinator.IsHostSettingsLocked) return;
         if (App.Engine.AccountService.IsLoggedIn && !App.Engine.AccountService.IsProfileComplete)
         {
             bool prev = _loading;
@@ -1212,7 +1212,7 @@ public sealed partial class SettingsPage : Page
 
     private async void RestoreWolBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (App.Engine.Coordinator.IsHostStreaming) return;
+        if (App.Engine.Coordinator.IsHostSettingsLocked) return;
         if (XamlRoot != null)
         {
             var confirmDlg = new ContentDialog
@@ -1257,7 +1257,7 @@ public sealed partial class SettingsPage : Page
         }
         finally
         {
-            bool locked = App.Engine.Coordinator.IsHostStreaming;
+            bool locked = App.Engine.Coordinator.IsHostSettingsLocked;
             bool powerProfileBlocked = App.Engine.AccountService.IsLoggedIn &&
                                        !App.Engine.AccountService.IsProfileComplete;
             HostAllowRemotePowerSwitch.IsEnabled = !locked && !powerProfileBlocked;
@@ -1289,7 +1289,7 @@ public sealed partial class SettingsPage : Page
 
     private async void ConfigureWolBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (App.Engine.Coordinator.IsHostStreaming) return;
+        if (App.Engine.Coordinator.IsHostSettingsLocked) return;
         if (App.Engine.AccountService.IsLoggedIn && !App.Engine.AccountService.IsProfileComplete) return;
         if (XamlRoot != null)
         {
@@ -1351,7 +1351,7 @@ public sealed partial class SettingsPage : Page
         {
             bool powerProfileBlocked = App.Engine.AccountService.IsLoggedIn &&
                                        !App.Engine.AccountService.IsProfileComplete;
-            ConfigureWolBtn.IsEnabled = !App.Engine.Coordinator.IsHostStreaming && !powerProfileBlocked;
+            ConfigureWolBtn.IsEnabled = !App.Engine.Coordinator.IsHostSettingsLocked && !powerProfileBlocked;
             RefreshHostRemotePowerRowStatus();
             await App.Engine.SyncSignalingStatusAsync();
         }

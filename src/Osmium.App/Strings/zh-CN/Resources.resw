@@ -106,7 +106,7 @@
   <data name="Host_SecVideo" xml:space="preserve"><value>采集与编码</value></data>
   <data name="Host_SecSecurity" xml:space="preserve"><value>访问与安全</value></data>
   <data name="Host_SecPermissions" xml:space="preserve"><value>声音与权限</value></data>
-  <data name="Host_RowDisplay" xml:space="preserve"><value>共享显示器</value></data>
+  <data name="Host_RowDisplay" xml:space="preserve"><value>首选显示器</value></data>
   <data name="Host_RowMaxRes" xml:space="preserve"><value>最大输出分辨率</value></data>
   <data name="Host_RowMaxResDesc" xml:space="preserve"><value>仅限制串流编码尺寸上限，超出时等比缩小，不会改变显示器物理分辨率</value></data>
   <data name="Host_ResNative" xml:space="preserve"><value>保持显示器原生分辨率</value></data>
@@ -1256,6 +1256,9 @@
   <data name="Host_VddDriverUninstallTitle" xml:space="preserve"><value>卸载虚拟扩展显示器驱动</value></data>
   <data name="Host_VddDriverUninstallConfirm" xml:space="preserve"><value>确定卸载Osmium虚拟扩展显示器驱动吗？卸载前将断开所有正在使用的无线扩展屏幕。</value></data>
   <data name="Tab_Advanced" xml:space="preserve"><value>高级设置</value></data>
+  <data name="Adv_AllowCaptureSettings" xml:space="preserve"><value>被控时允许修改采集设置</value></data>
+  <data name="Adv_AllowCaptureSettingsDesc" xml:space="preserve"><value>允许调整画质、帧率和编码设置，下次连接生效。访问权限和安全设置仍需在断开后修改。</value></data>
+  <data name="Host_VideoNextConnection" xml:space="preserve"><value>采集设置将在下次连接时生效。</value></data>
   <data name="Adv_EnableTitle" xml:space="preserve"><value>启用高级设置</value></data>
   <data name="Adv_ResetTitle" xml:space="preserve"><value>复原原始参数</value></data>
   <data name="Adv_ResetBtn" xml:space="preserve"><value>一键复原</value></data>

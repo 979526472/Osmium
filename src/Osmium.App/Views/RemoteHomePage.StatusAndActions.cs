@@ -49,13 +49,12 @@ public sealed partial class RemoteHomePage : Page
     {
         if (SystemServiceBar == null) return;
 
-        bool streaming = App.Engine.Coordinator.IsHostStreaming;
         bool shouldShow = !_systemServiceBarDismissed
                           && !SystemServiceHelper.IsServiceReady();
 
         SystemServiceBar.Visibility = shouldShow ? Visibility.Visible : Visibility.Collapsed;
         SystemServiceBar.IsOpen = shouldShow;
-        EnableSystemServiceBtn.IsEnabled = !streaming;
+        EnableSystemServiceBtn.IsEnabled = !App.Engine.Coordinator.IsHostSettingsLocked;
     }
 
     private void SystemServiceBar_CloseButtonClick(InfoBar sender, object args)
@@ -66,7 +65,7 @@ public sealed partial class RemoteHomePage : Page
 
     private async void EnableSystemServiceBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (App.Engine.Coordinator.IsHostStreaming) return;
+        if (App.Engine.Coordinator.IsHostSettingsLocked) return;
         EnableSystemServiceBtn.IsEnabled = false;
         try
         {
@@ -107,12 +106,12 @@ public sealed partial class RemoteHomePage : Page
         if (Application.Current.Resources[fgKey] is Brush fg) HostStatePillText.Foreground = fg;
         HostStatePillText.Text = LocalizationService.GetString(textKey);
 
-        bool securityLocked = streaming;
-        MenuOpenHostItem.IsEnabled = !securityLocked;
+        bool securityLocked = App.Engine.Coordinator.IsHostSettingsLocked;
+        MenuOpenHostItem.IsEnabled = SettingsPage.CanEditHostVideo;
         MenuRenameLocalDeviceItem.IsEnabled = App.Engine.AccountService.IsLoggedIn && !securityLocked;
         DockInputBtn.IsEnabled = !securityLocked;
         DockAudioBtn.IsEnabled = !securityLocked;
-        DockHostPolicyBtn.IsEnabled = !securityLocked;
+        DockHostPolicyBtn.IsEnabled = SettingsPage.CanEditHostVideo;
         FlyoutToggleApproval.IsEnabled = !securityLocked;
         EnableSystemServiceBtn.IsEnabled = !securityLocked;
 
@@ -233,7 +232,7 @@ public sealed partial class RemoteHomePage : Page
 
     private void DockToggleInputControl_Click(object sender, RoutedEventArgs e)
     {
-        if (App.Engine.Coordinator.IsHostStreaming) return;
+        if (App.Engine.Coordinator.IsHostSettingsLocked) return;
         var s = App.Engine.SettingsService.Settings;
         s.HostAllowInputControl = !s.HostAllowInputControl;
         App.Engine.Coordinator.EnforceHostPermissions();
@@ -244,7 +243,7 @@ public sealed partial class RemoteHomePage : Page
 
     private void DockToggleAudio_Click(object sender, RoutedEventArgs e)
     {
-        if (App.Engine.Coordinator.IsHostStreaming) return;
+        if (App.Engine.Coordinator.IsHostSettingsLocked) return;
         var s = App.Engine.SettingsService.Settings;
         s.HostCaptureAudio = !s.HostCaptureAudio;
         App.Engine.SettingsService.SaveSettings();
@@ -253,7 +252,7 @@ public sealed partial class RemoteHomePage : Page
 
     private void DockToggleApproval_Click(object sender, RoutedEventArgs e)
     {
-        if (App.Engine.Coordinator.IsHostStreaming) return;
+        if (App.Engine.Coordinator.IsHostSettingsLocked) return;
         var s = App.Engine.SettingsService.Settings;
         s.RequireApprovalDialog = !s.RequireApprovalDialog;
         App.Engine.SettingsService.SaveSettings();
@@ -264,7 +263,6 @@ public sealed partial class RemoteHomePage : Page
 
     private void OpenHostSettings_Click(object sender, RoutedEventArgs e)
     {
-        if (App.Engine.Coordinator.IsHostStreaming) return;
         App.MainWindowInstance?.NavigateToHostControl();
     }
 

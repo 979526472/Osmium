@@ -280,10 +280,12 @@
 
 
                         <TextBlock x:Name="SecHostVideoTitle" Style="{StaticResource OsmiumSectionHeaderStyle}" />
+                        <TextBlock x:Name="HostVideoNotice" Style="{StaticResource CaptionTextBlockStyle}"
+                                   TextWrapping="Wrap" Visibility="Collapsed" />
                         <StackPanel Spacing="6">
                             <controls:SettingsRowCard x:Name="RowHostDisplay" Glyph="&#xF35A;">
                                 <ComboBox x:Name="HostDisplayCombo" Style="{StaticResource OsmiumRowComboBoxStyle}"
-                                          MinWidth="240" MaxWidth="360" SelectionChanged="HostSettingChanged" />
+                                          MinWidth="240" MaxWidth="360" SelectionChanged="HostDisplayCombo_SelectionChanged" />
                             </controls:SettingsRowCard>
 
                             <controls:SettingsRowCard x:Name="RowHostDisplayBehavior" Glyph="&#xF35A;">
@@ -296,7 +298,7 @@
                                     <controls:SettingsRowCard x:Name="RowHostMaxRes" IsGrouped="True" Glyph="&#xF66F;">
                                         <ComboBox x:Name="HostMaxResCombo"
                                                   Style="{StaticResource OsmiumRowComboBoxStyle}"
-                                                  SelectionChanged="HostSettingChanged" />
+                                                  SelectionChanged="HostVideoSettingChanged" />
                                     </controls:SettingsRowCard>
 
                                     <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
@@ -315,7 +317,7 @@
                                                                   ShowIcon="False">
                                             <ComboBox x:Name="HostMaxFpsCombo"
                                                       Style="{StaticResource OsmiumRowComboBoxStyle}"
-                                                      SelectionChanged="HostSettingChanged" />
+                                                      SelectionChanged="HostVideoSettingChanged" />
                                         </controls:SettingsRowCard>
 
                                         <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
@@ -356,7 +358,7 @@
                                     <controls:SettingsRowCard x:Name="RowHostCodec" IsGrouped="True" Glyph="&#xF84D;">
                                         <ComboBox x:Name="HostCodecCombo"
                                                   Style="{StaticResource OsmiumRowComboBoxStyle}"
-                                                  SelectionChanged="HostSettingChanged" />
+                                                  SelectionChanged="HostVideoSettingChanged" />
                                     </controls:SettingsRowCard>
 
                                     <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
@@ -365,7 +367,7 @@
                                                               ShowIcon="False">
                                         <ComboBox x:Name="HostEncoderModeCombo"
                                                   Style="{StaticResource OsmiumRowComboBoxStyle}"
-                                                  SelectionChanged="HostSettingChanged" />
+                                                  SelectionChanged="HostVideoSettingChanged" />
                                     </controls:SettingsRowCard>
                                 </StackPanel>
                             </Border>
@@ -373,7 +375,7 @@
 
 
                         <TextBlock x:Name="SecHostSecurityTitle" Style="{StaticResource OsmiumSectionHeaderStyle}" />
-                        <StackPanel Spacing="6">
+                        <StackPanel x:Name="HostSecuritySettings" Spacing="6">
                             <controls:SettingsRowCard x:Name="RowDeviceAlias" Glyph="&#xE491;">
                                 <TextBox x:Name="DeviceAliasBox"
                                          Style="{StaticResource OsmiumRowTextBoxStyle}"
@@ -385,7 +387,7 @@
                                     <controls:SettingsRowCard x:Name="RowCodePolicy" IsGrouped="True" Glyph="&#xEAD1;">
                                         <ComboBox x:Name="CodePolicyCombo"
                                                   Style="{StaticResource OsmiumRowComboBoxStyle}"
-                                                  SelectionChanged="HostSettingChanged" />
+                                                  SelectionChanged="CodePolicyCombo_SelectionChanged" />
                                     </controls:SettingsRowCard>
 
                                     <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
@@ -409,7 +411,7 @@
 
 
                         <TextBlock x:Name="SecHostPermissionsTitle" Style="{StaticResource OsmiumSectionHeaderStyle}" />
-                        <StackPanel Spacing="6">
+                        <StackPanel x:Name="HostPermissionsSettings" Spacing="6">
                             <controls:SettingsRowCard x:Name="RowHostAudio" Glyph="&#xEB43;">
                                 <ToggleSwitch x:Name="HostCaptureAudioSwitch"
                                               Style="{StaticResource OsmiumCompactToggleStyle}"
@@ -557,7 +559,7 @@
                         </StackPanel>
 
                         <TextBlock x:Name="SecHostAlertsTitle" Style="{StaticResource OsmiumSectionHeaderStyle}" />
-                        <StackPanel Spacing="6">
+                        <StackPanel x:Name="HostAlertsSettings" Spacing="6">
                             <Border Style="{StaticResource OsmiumGroupedCardContainerStyle}">
                                 <StackPanel>
                                     <controls:SettingsRowCard x:Name="RowHostNotifyOnConnect" IsGrouped="True"
@@ -1069,6 +1071,12 @@
                         <StackPanel.RenderTransform>
                             <TranslateTransform x:Name="PanelAdvancedTranslate" X="0" />
                         </StackPanel.RenderTransform>
+
+                        <controls:SettingsRowCard x:Name="RowAllowCaptureSettings" Glyph="&#xF84D;">
+                            <ToggleSwitch x:Name="AllowCaptureSettingsSwitch"
+                                          Style="{StaticResource OsmiumCompactToggleStyle}"
+                                          Toggled="AllowCaptureSettingsSwitch_Toggled" />
+                        </controls:SettingsRowCard>
 
                         <Border Style="{StaticResource OsmiumGroupedCardContainerStyle}">
                             <StackPanel>

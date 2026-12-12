@@ -635,6 +635,17 @@ public sealed partial class P2PCoordinator : IDisposable
     public event Action<string, string>? ClientSessionEnded;
     public event Action<int>? ConnectCooldownChanged;
     public event Action? RemoteSessionStateChanged;
+    public event Action? HostSettingsLockChanged;
+
+    // Native input can start before the host handle is published or the session is confirmed.
+    public bool IsHostSettingsLocked
+    {
+        get
+        {
+            lock (_clientLock) return HasActiveHostPipeline || _pendingIncomingPeers.Values.Any(peer => peer.StartingWithInput);
+        }
+    }
+
     public bool HasActiveHostPipeline => _activeHostHandle != IntPtr.Zero || _stoppingHost;
     public bool IsHostStreaming => _activeHostHandle != IntPtr.Zero && _hostSessionEstablished;
     public bool IsHostViewOnly => _hostViewOnlySession;

@@ -136,6 +136,7 @@ class OsmiumSettings {
     this.hostUsePrivacyWallpaper = false,
     this.hostNotifyOnConnect = true,
     this.hostFlashDockOnConnect = true,
+    this.allowCaptureSettingsWhileControlled = false,
     this.hostLockWindowDuringRemote = false,
     this.hostLockScreenAfterSession = false,
   });
@@ -309,6 +310,7 @@ class OsmiumSettings {
 
   /// Windows HostFlashTaskbarOnConnect: badge and bounce the Dock icon.
   final bool hostFlashDockOnConnect;
+  final bool allowCaptureSettingsWhileControlled;
   final bool hostLockWindowDuringRemote;
   final bool hostLockScreenAfterSession;
 
@@ -385,6 +387,7 @@ class OsmiumSettings {
     bool? hostUsePrivacyWallpaper,
     bool? hostNotifyOnConnect,
     bool? hostFlashDockOnConnect,
+    bool? allowCaptureSettingsWhileControlled,
     bool? hostLockWindowDuringRemote,
     bool? hostLockScreenAfterSession,
   }) {
@@ -480,6 +483,8 @@ class OsmiumSettings {
       hostNotifyOnConnect: hostNotifyOnConnect ?? this.hostNotifyOnConnect,
       hostFlashDockOnConnect:
           hostFlashDockOnConnect ?? this.hostFlashDockOnConnect,
+      allowCaptureSettingsWhileControlled:
+          allowCaptureSettingsWhileControlled ?? this.allowCaptureSettingsWhileControlled,
       hostLockWindowDuringRemote:
           hostLockWindowDuringRemote ?? this.hostLockWindowDuringRemote,
       hostLockScreenAfterSession:
@@ -560,6 +565,7 @@ class OsmiumSettings {
     'hostUsePrivacyWallpaper': hostUsePrivacyWallpaper,
     'hostNotifyOnConnect': hostNotifyOnConnect,
     'hostFlashDockOnConnect': hostFlashDockOnConnect,
+    'allowCaptureSettingsWhileControlled': allowCaptureSettingsWhileControlled,
     'hostLockWindowDuringRemote': hostLockWindowDuringRemote,
     'hostLockScreenAfterSession': hostLockScreenAfterSession,
   };
@@ -716,6 +722,8 @@ class OsmiumSettings {
       hostUsePrivacyWallpaper: json['hostUsePrivacyWallpaper'] == true,
       hostNotifyOnConnect: json['hostNotifyOnConnect'] != false,
       hostFlashDockOnConnect: json['hostFlashDockOnConnect'] != false,
+      allowCaptureSettingsWhileControlled:
+          json['allowCaptureSettingsWhileControlled'] == true,
       hostLockWindowDuringRemote: json['hostLockWindowDuringRemote'] == true,
       hostLockScreenAfterSession: json['hostLockScreenAfterSession'] == true,
     );
