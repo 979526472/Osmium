@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import '../../core/constants/osmium_constants.dart';
 import '../../core/models/osmium_settings.dart';
 
@@ -88,7 +90,9 @@ class HostCaptureConfig {
           ? s.hostMaxBitrateKbps.clamp(minBitrateKbps, maxBitrateKbps_)
           : 0,
       codec: codecId(s.hostCodec),
-      encoder: s.hostEncoderMode.index,
+      encoder: Platform.isLinux
+          ? HostEncoderMode.software.index
+          : s.hostEncoderMode.index,
       udpVideoMtu: s.udpVideoMtu == 0
           ? 0
           : s.udpVideoMtu.clamp(minUdpVideoMtu, maxUdpVideoMtu),

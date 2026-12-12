@@ -106,7 +106,7 @@
   <data name="Host_SecVideo" xml:space="preserve"><value>Capture &amp; Encoding</value></data>
   <data name="Host_SecSecurity" xml:space="preserve"><value>Access &amp; Security</value></data>
   <data name="Host_SecPermissions" xml:space="preserve"><value>Audio &amp; Permissions</value></data>
-  <data name="Host_RowDisplay" xml:space="preserve"><value>Captured Display</value></data>
+  <data name="Host_RowDisplay" xml:space="preserve"><value>Preferred Display</value></data>
   <data name="Host_RowMaxRes" xml:space="preserve"><value>Max Output Resolution</value></data>
   <data name="Host_RowMaxResDesc" xml:space="preserve"><value>Caps the stream encoding size (scales down proportionally; does not change display resolution)</value></data>
   <data name="Host_ResNative" xml:space="preserve"><value>Native Display Resolution</value></data>
@@ -1256,6 +1256,9 @@
   <data name="Host_VddDriverUninstallTitle" xml:space="preserve"><value>Uninstall Virtual Display Driver</value></data>
   <data name="Host_VddDriverUninstallConfirm" xml:space="preserve"><value>Uninstall the Osmium virtual extended display driver? Active wireless extended displays will be disconnected first.</value></data>
   <data name="Tab_Advanced" xml:space="preserve"><value>Advanced</value></data>
+  <data name="Adv_AllowCaptureSettings" xml:space="preserve"><value>Allow capture settings to be changed during remote control</value></data>
+  <data name="Adv_AllowCaptureSettingsDesc" xml:space="preserve"><value>Changes to image quality, frame rate and encoding take effect on the next connection. Disconnect before changing access permissions or security settings.</value></data>
+  <data name="Host_VideoNextConnection" xml:space="preserve"><value>Capture settings take effect on the next connection.</value></data>
   <data name="Adv_EnableTitle" xml:space="preserve"><value>Enable Advanced Settings</value></data>
   <data name="Adv_ResetTitle" xml:space="preserve"><value>Reset Parameters</value></data>
   <data name="Adv_ResetBtn" xml:space="preserve"><value>Reset</value></data>

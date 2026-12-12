@@ -852,6 +852,12 @@ class AppController extends ChangeNotifier {
       );
 
   Future<void> updateSettings(OsmiumSettings next) async {
+    if (next.allowCaptureSettingsWhileControlled != _settings.allowCaptureSettingsWhileControlled &&
+        (host.streaming || host.controllerName != null)) {
+      next = next.copyWith(
+        allowCaptureSettingsWhileControlled: _settings.allowCaptureSettingsWhileControlled,
+      );
+    }
     final normalizedOverride = SignalingClient.normalizeServerOverride(
       next.signalingServerOverride,
     );

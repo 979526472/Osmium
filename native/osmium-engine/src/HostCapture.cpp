@@ -1101,14 +1101,16 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
             }
             if (!m_TargetDeviceName.empty()) return false;
             m_DeviceName.clear();
+            m_DisplayIndex = -1; // A different monitor may now occupy the old slot.
         }
-        const auto displays = EnumerateDisplays();
+        std::vector<std::wstring> names;
+        const auto displays = EnumerateDisplays(&names);
         const OsmiumDisplayInfo* selected = nullptr;
         for (const auto& d : displays)
         {
             if (d.width <= 0 || d.height <= 0) continue;
-            if (!selected) selected = &d;
-            if (d.index == m_DisplayIndex || (m_DisplayIndex < 0 && d.isPrimary))
+            if (!selected || d.isPrimary) selected = &d;
+            if (d.index == m_DisplayIndex)
             {
                 selected = &d;
                 break;
@@ -1118,6 +1120,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
         {
             const auto& d = *selected;
             m_DisplayIndex = d.index;
+            m_DeviceName = names[d.index];
             m_DesktopRect = {d.left, d.top, d.left + d.width, d.top + d.height};
             m_Width = d.width;
             m_Height = d.height;
@@ -1408,7 +1411,11 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
         ComPtr<IDXGIOutput> targetOutput;
         DXGI_OUTPUT_DESC targetDesc{};
 
-        for (UINT a = 0; !targetOutput; ++a)
+        // Reopening after a topology change must follow the output, not its old ordinal.
+        const auto& preferred = m_TargetDeviceName.empty() ? m_DeviceName : m_TargetDeviceName;
+        bool matched = false;
+        int selectedIndex = -1;
+        for (UINT a = 0; !matched; ++a)
         {
             ComPtr<IDXGIAdapter1> adapter;
             if (factory->EnumAdapters1(a, &adapter) == DXGI_ERROR_NOT_FOUND) break;
@@ -1421,31 +1428,24 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
                 DXGI_OUTPUT_DESC desc{};
                 if (FAILED(output->GetDesc(&desc)) || !desc.AttachedToDesktop) continue;
 
-                bool matched = false;
-                if (!m_TargetDeviceName.empty())
+                const int index = curIndex++;
+                if (IsRectEmpty(&desc.DesktopCoordinates)) continue;
+                matched = preferred.empty() ? index == m_DisplayIndex : _wcsicmp(desc.DeviceName, preferred.c_str()) == 0;
+                const bool primary = desc.DesktopCoordinates.left == 0 && desc.DesktopCoordinates.top == 0;
+                if (matched || (m_TargetDeviceName.empty() && (!targetOutput || primary)))
                 {
-                    matched = (_wcsicmp(desc.DeviceName, m_TargetDeviceName.c_str()) == 0);
-                }
-                else
-                {
-                    matched = (curIndex == m_DisplayIndex ||
-                               (m_DisplayIndex < 0 && desc.DesktopCoordinates.left == 0 &&
-                                desc.DesktopCoordinates.top == 0));
-                }
-
-                if (matched)
-                {
-                    m_DisplayIndex = curIndex;
+                    selectedIndex = index;
                     targetAdapter = adapter;
                     targetOutput = output;
                     targetDesc = desc;
-                    break;
+                    if (matched) break;
                 }
-                curIndex++;
             }
         }
 
         if (!targetOutput) return false;
+        m_DisplayIndex = selectedIndex;
+        m_DeviceName = targetDesc.DeviceName;
 
         D3D_FEATURE_LEVEL fl;
         UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
@@ -1462,7 +1462,6 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
             &m_Context);
         if (FAILED(hr)) return false;
 
-        m_DeviceName = targetDesc.DeviceName;
         m_OutputColorSpace = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
         targetOutput.As(&m_CaptureOutput);
         RefreshOutputHdrState();

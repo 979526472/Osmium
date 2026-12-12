@@ -417,13 +417,13 @@ public sealed class OsmiumSettings
         set;
     } = 100;
 
-    public int HostDisplayIndex
-    {
-        get;
-        set;
-    } = 0;
+    // -1 follows the current primary display. Older settings store an explicit index.
+    public int HostDisplayIndex { get; set; } = -1;
+    public string HostDisplayName { get; set; } = string.Empty;
 
     public HostDisplayBehavior HostDisplayBehavior { get; set; }
+
+    public bool AllowCaptureSettingsWhileControlled { get; set; }
 
     public int HostMaxWidth
     {

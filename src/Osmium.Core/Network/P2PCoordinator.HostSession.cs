@@ -98,12 +98,21 @@ public sealed partial class P2PCoordinator : IDisposable
         }
         finally
         {
-            lock (_clientLock)
-            {
-                _pendingIncomingPeers.Remove(args.SessionId);
-            }
-            pending.Released.TrySetResult();
+            ReleaseIncomingPeer(args.SessionId, pending);
         }
+    }
+
+    private void MarkHostInputStarting(PendingIncomingPeer pending)
+    {
+        pending.StartingWithInput = true;
+        HostSettingsLockChanged?.Invoke();
+    }
+
+    private void ReleaseIncomingPeer(string sessionId, PendingIncomingPeer pending)
+    {
+        lock (_clientLock) _pendingIncomingPeers.Remove(sessionId);
+        pending.Released.TrySetResult();
+        if (pending.StartingWithInput && !HasActiveHostPipeline) HostSettingsLockChanged?.Invoke();
     }
 
     private async Task HandleIncomingHostConnectAsync(IncomingConnectEventArgs args,
@@ -1093,7 +1102,7 @@ public sealed partial class P2PCoordinator : IDisposable
                                    string.Equals(args.ClientName, "Osmium Web", StringComparison.Ordinal);
                 var hostCfg = CreateHostCaptureConfig(s, requestedViewOnly, isWebClient);
                 bool viewOnly = hostCfg.AllowInputControl == 0;
-                pending.StartingWithInput = !viewOnly;
+                if (!viewOnly) MarkHostInputStarting(pending);
                 _hostRemoteSharedClipboardEnabled = false;
                 _hostRemoteFileTransferEnabled = false;
                 _hostRemoteFileTransferDirection = (int)FileTransferDirection.Bidirectional;
@@ -1414,7 +1423,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     ActiveHostSessionInfo = null;
                 }
 
-
+                if (viewOnly) HostSettingsLockChanged?.Invoke();
                 if (lifetime.IsCancellationRequested || Volatile.Read(ref nativeHostEnded) != 0)
                 {
                     StopHostSession(notifyPeer: !lifetime.IsCancellationRequested,
@@ -2162,6 +2171,7 @@ public sealed partial class P2PCoordinator : IDisposable
                 HostSessionEnded?.Invoke(notifyEndedReason);
                 RemoteSessionStateChanged?.Invoke();
             }
+            else HostSettingsLockChanged?.Invoke();
         }
     }
 

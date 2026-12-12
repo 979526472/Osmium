@@ -404,7 +404,7 @@ public sealed partial class MainWindow : Window
 
     public void NavigateToHostControl()
     {
-        if (App.Engine.Coordinator.IsHostStreaming) return;
+        if (!SettingsPage.CanEditHostVideo) return;
         NavigateToSettings("CaptureSecurity");
     }
 
@@ -494,7 +494,7 @@ public sealed partial class MainWindow : Window
 
     public void NavigateToSettings(string? initialTab = null)
     {
-        if (App.Engine.Coordinator.IsHostStreaming &&
+        if (!SettingsPage.CanEditHostVideo &&
             string.Equals(initialTab, "CaptureSecurity", StringComparison.OrdinalIgnoreCase))
         {
             initialTab = "General";
