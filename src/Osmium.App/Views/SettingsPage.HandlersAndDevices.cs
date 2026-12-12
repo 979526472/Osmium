@@ -127,6 +127,7 @@ public sealed partial class SettingsPage : Page
                 var s = App.Engine.SettingsService.Settings;
                 s.TargetWidth = w;
                 s.TargetHeight = h;
+                s.ClientScalePercent = 100;
                 MaybeAutoAdjustBitrate();
                 App.Engine.SettingsService.SaveSettings();
             }
@@ -180,6 +181,7 @@ public sealed partial class SettingsPage : Page
             int h = Math.Clamp(double.IsNaN(hBox.Value) ? initH : (int)hBox.Value, 144, OsmiumSettings.MaxStreamHeight);
             s.TargetWidth = w & ~1;
             s.TargetHeight = h & ~1;
+            s.ClientScalePercent = 100;
 
             _loading = true;
             PopulateResolutionCombo(s.TargetWidth, s.TargetHeight);
