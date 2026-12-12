@@ -490,7 +490,8 @@ namespace osmium
         ID3D11Device* captureDevice,
         const std::string& preferredGpuId,
         bool allowHardwareFrames,
-        bool isWanRoute)
+        bool isWanRoute,
+        bool allowIntraRefresh)
     {
         Shutdown();
 
@@ -505,6 +506,7 @@ namespace osmium
         m_OutHeight = static_cast<int>(std::ceil(height * scale / 2)) * 2;
         m_Pts = 0;
         m_IsWanRoute = isWanRoute;
+        m_AllowIntraRefresh = allowIntraRefresh && !isWanRoute && fps >= 120;
         m_LastErrorCode.clear();
         m_HdrActive = false;
         m_Yuv444Active = false;
@@ -998,6 +1000,7 @@ namespace osmium
         const bool isAmf = (name.find("amf") != std::string::npos);
         const bool isQsv = (name.find("qsv") != std::string::npos);
         const bool qsvCompatibility = isQsv && m_QsvCompatibility;
+        bool intraRefreshEnabled = false;
         if (isNvenc)
         {
             av_opt_set(ctx->priv_data, "preset", "p1", 0);
@@ -1005,12 +1008,13 @@ namespace osmium
             av_opt_set(ctx->priv_data, "rc", "vbr", 0);
             av_opt_set(ctx->priv_data, "zerolatency", "1", 0);
             av_opt_set(ctx->priv_data, "delay", "0", 0);
-            if (av_opt_set_int(ctx->priv_data, "forced-idr", 1, 0) < 0)
-            {
-                av_opt_set(ctx->priv_data, "forced-idr", "1", 0);
-            }
+            const bool supportsForcedIdr = av_opt_set_int(ctx->priv_data, "forced-idr", 1, 0) >= 0 ||
+                av_opt_set(ctx->priv_data, "forced-idr", "1", 0) >= 0;
             av_opt_set(ctx->priv_data, "b_ref_mode", "disabled", 0);
-
+            intraRefreshEnabled = m_AllowIntraRefresh && supportsForcedIdr && !compatMode && !hdrUsed && !yuv444Used &&
+                (cand.codecId == proto::VideoCodecId::HEVC || cand.codecId == proto::VideoCodecId::H264) &&
+                av_opt_set_int(ctx->priv_data, "single-slice-intra-refresh", 1, 0) >= 0 &&
+                av_opt_set_int(ctx->priv_data, "intra-refresh", 1, 0) >= 0;
 
             if (!compatMode)
             {
@@ -1167,6 +1171,8 @@ namespace osmium
             return false;
         }
 
+        if (intraRefreshEnabled)
+            OSM_LOG_INFO("HostVideoEncoder(%s) LAN intra refresh enabled, period=%d", cand.ffmpegName, ctx->gop_size);
         m_CodecCtx = ctx;
         m_D3dFramesCtx = pendingD3dFrames;
         m_ActiveFps = std::max(1, fps);

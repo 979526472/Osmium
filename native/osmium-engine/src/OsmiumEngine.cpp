@@ -42,6 +42,7 @@ extern "C" {
 #include <condition_variable>
 #include <cstring>
 #include <deque>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -2280,6 +2281,11 @@ namespace
         bool AsyncDelivery() const { return delivery.Threaded(); }
         bool WaitingToSend() const { return handingOff.load(std::memory_order_acquire); }
 
+        void WaitForEncoder()
+        {
+            if (pending) encoding.Wait();
+        }
+
         void Submit(HostVideoDelivery&& job, const CapturedFrame& frame, AVPixelFormat inputFormat)
         {
             pending = true;
@@ -2356,6 +2362,7 @@ namespace
         uint32_t previousMigration = ctx->transport->GetPathMigrationCount();
         bool pipelineInitialized = false;
         HostVideoPipeline pipeline(ctx);
+        const std::function<void()> beforeBlockingAcquire = [&pipeline] { pipeline.WaitForEncoder(); };
         uint64_t pipelineGeneration = 0;
         uint64_t lastFeedbackSeq = 0;
         uint64_t lastFeedbackMs = 0;
@@ -2535,6 +2542,8 @@ namespace
             const int32_t routeAtOpen = ctx->transport->GetTransportRoute();
             const bool isWanOrRelay =
                 (routeAtOpen != static_cast<int32_t>(TransportRoute::LanIPv4));
+            const bool allowIntraRefresh = ctx->clientSupportsFec.load(std::memory_order_relaxed) &&
+                GetAdvancedTuning().hostFecMode.load(std::memory_order_relaxed) != 1;
             const bool isRelay = routeAtOpen == static_cast<int32_t>(TransportRoute::CloudRelay);
             const bool isWanP2p =
                 (routeAtOpen == static_cast<int32_t>(TransportRoute::P2pIPv4) ||
@@ -2630,7 +2639,8 @@ namespace
                     return ctx->encoder.Initialize(capW, capH, candidate.width, candidate.height, candidate.fps,
                                                    openBitrateKbps, codecPref, ctx->config.encoderPreference,
                                                    hdr, settings.yuv444, ctx->capture.GetDevice(), ctx->preferredEncoderGpuId,
-                                                   hdr ? allowHdrGpuEncoderInput : allowGpuEncoderInput, isWanOrRelay);
+                                                   hdr ? allowHdrGpuEncoderInput : allowGpuEncoderInput,
+                                                   isWanOrRelay, allowIntraRefresh);
                 };
                 if (codecPref == 1 ? video::OpenH264VideoMode(mode, open) : video::OpenVideoMode(mode, open))
                     return true;
@@ -3571,7 +3581,8 @@ namespace
             const int previousDisplay = ctx->capture.GetDisplayIndex();
             const uint64_t captureStartUs = NowMicros();
             const bool captured = ctx->capture.CaptureNextFrame(capFrame, initialCaptureWaitMs, wantPqCapture,
-                                                                &ctx->privacyScreen.ActiveFlag(), cachedFrameWaitMs);
+                                                                &ctx->privacyScreen.ActiveFlag(), cachedFrameWaitMs,
+                                                                0, beforeBlockingAcquire);
             const auto captureEndUs = NowMicros();
             captureTiming.Record(captureEndUs - captureStartUs);
             const auto capturedGeneration = pipelineGeneration;

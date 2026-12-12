@@ -2345,7 +2345,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
 
     bool HostCapture::CaptureNextFrame(CapturedFrame& outFrame, int initialWaitMs, bool preferPqHdr,
                                        const std::atomic<bool>* privacyScreenActive, int cachedFrameWaitMs,
-                                       uint64_t pairDeadlineMs)
+                                       uint64_t pairDeadlineMs, const std::function<void()>& beforeBlockingAcquire)
     {
         if (IsDesktopPair())
         {
@@ -2512,6 +2512,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
         m_DiagLastWaitMs = waitMs;
 
         const uint64_t waitDeadlineMs = waitStartMs + static_cast<uint64_t>(waitMs);
+        bool pollFirst = m_ReleaseAfterGpuCopy && wantGpuFrame && beforeBlockingAcquire && waitMs > 0;
         int pointerOnlyDrains = 0;
         constexpr int kMaxPointerOnlyDrains = 32;
         bool drainedPointerOnlyToDeadline = false;
@@ -2539,7 +2540,15 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
             desktopRes.Reset();
             frameInfo = {};
             const auto acquireStartUs = NowMicros();
-            hr = m_Duplication->AcquireNextFrame(remainingMs, &frameInfo, &desktopRes);
+            hr = m_Duplication->AcquireNextFrame(pollFirst ? 0 : remainingMs, &frameInfo, &desktopRes);
+            if (pollFirst && hr == DXGI_ERROR_WAIT_TIMEOUT)
+            {
+                pollFirst = false;
+                beforeBlockingAcquire();
+                const uint64_t now = NowMillis();
+                remainingMs = now < waitDeadlineMs ? static_cast<UINT>(waitDeadlineMs - now) : 0;
+                hr = m_Duplication->AcquireNextFrame(remainingMs, &frameInfo, &desktopRes);
+            }
             const auto acquireUs = NowMicros() - acquireStartUs;
             m_DiagAcquireUs += acquireUs;
             m_DiagMaxAcquireUs = std::max(m_DiagMaxAcquireUs, acquireUs);

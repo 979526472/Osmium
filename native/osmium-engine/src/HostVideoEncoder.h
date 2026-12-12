@@ -82,7 +82,8 @@ namespace osmium
             ID3D11Device* captureDevice = nullptr,
             const std::string& preferredGpuId = {},
             bool allowHardwareFrames = true,
-            bool isWanRoute = false);
+            bool isWanRoute = false,
+            bool allowIntraRefresh = false);
 
         void Shutdown();
         void ForceKeyFrame() { m_ForceIdr.store(true); }
@@ -194,6 +195,7 @@ namespace osmium
         bool m_IsHardware = false;
         bool m_IsNvenc = false;
         bool m_IsWanRoute = false;
+        bool m_AllowIntraRefresh = false;
         bool m_HdrActive = false;
         bool m_PqHdrActive = false;
         bool m_Yuv444Active = false;
