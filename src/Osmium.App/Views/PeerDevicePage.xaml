@@ -7,7 +7,14 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto" Margin="-16,0,-16,0">
         <StackPanel Spacing="18" HorizontalAlignment="Stretch" Margin="16,0,16,12">
 
-            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+            <Grid ColumnSpacing="10" HorizontalAlignment="Left" VerticalAlignment="Center">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
                 <Border x:Name="PeerStatePill"
                         Background="{ThemeResource OsmiumBadgeSuccessBg}"
                         CornerRadius="11"
@@ -20,6 +27,7 @@
                 </Border>
 
                 <TextBlock x:Name="PeerDeviceNameText"
+                           Grid.Column="1"
                            FontSize="22"
                            FontWeight="SemiBold"
                            MaxWidth="400"
@@ -29,12 +37,14 @@
                            VerticalAlignment="Center" />
 
                 <TextBlock x:Name="PeerDeviceIdText"
+                           Grid.Column="2"
                            FontSize="14"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            VerticalAlignment="Center"
                            IsTextSelectionEnabled="True" />
 
-                <Button Background="Transparent"
+                <Button Grid.Column="3"
+                        Background="Transparent"
                         BorderThickness="0"
                         Padding="6,4"
                         CornerRadius="6"
@@ -61,7 +71,7 @@
                         </MenuFlyout>
                     </Button.Flyout>
                 </Button>
-            </StackPanel>
+            </Grid>
 
 
             <Expander
