@@ -16,6 +16,10 @@ import 'package:osmium_mobile/ui/session/widgets/keyboard_mode_switcher.dart';
 export 'package:osmium_mobile/ui/session/widgets/keyboard_mode_switcher.dart'
     show KeyboardOverlayMode;
 
+/// The OSD uses bottom clearance. The video shares the overlay's origin and
+/// can avoid just the floating keyboard's actual bounds.
+typedef KeyboardCover = ({double height, Rect? floating});
+
 class VirtualKeyboardOverlay extends StatefulWidget {
   const VirtualKeyboardOverlay({
     super.key,
@@ -25,7 +29,7 @@ class VirtualKeyboardOverlay extends StatefulWidget {
     required this.onModeChanged,
     this.phoneImeRequest = 0,
     this.bottomGap = 0,
-    this.visibleHeight,
+    this.cover,
   });
 
   final KeyboardOverlayMode mode;
@@ -34,7 +38,7 @@ class VirtualKeyboardOverlay extends StatefulWidget {
   final ValueChanged<KeyboardOverlayMode> onModeChanged;
   final int phoneImeRequest;
   final double bottomGap;
-  final ValueNotifier<double>? visibleHeight;
+  final ValueNotifier<KeyboardCover>? cover;
 
   @override
   State<VirtualKeyboardOverlay> createState() => _VirtualKeyboardOverlayState();
@@ -57,6 +61,7 @@ class _VirtualKeyboardOverlayState extends State<VirtualKeyboardOverlay>
   final GlobalKey _barKey = GlobalKey();
   final GlobalKey _floatingKey = GlobalKey();
   double _barHeight = 0;
+  Rect? _floatingBounds;
   double _imeInset = 0;
   Alignment _floatingAlignment = const Alignment(0.85, 0.9);
   bool _floatingCollapsed = false;
@@ -82,7 +87,7 @@ class _VirtualKeyboardOverlayState extends State<VirtualKeyboardOverlay>
             duration: const Duration(milliseconds: 240),
             reverseDuration: const Duration(milliseconds: 180),
           )
-          ..addListener(_publishHeight)
+          ..addListener(_publishCover)
           ..addStatusListener((status) {
             if (status == AnimationStatus.dismissed && mounted) {
               setState(() => _shownMode = KeyboardOverlayMode.none);
@@ -97,19 +102,19 @@ class _VirtualKeyboardOverlayState extends State<VirtualKeyboardOverlay>
   double get _shown =>
       Curves.easeOutCubic.transform(_reveal.value.clamp(0.0, 1.0));
 
-  void _publishHeight() {
-    final notifier = widget.visibleHeight;
+  void _publishCover() {
+    final notifier = widget.cover;
     if (notifier == null) return;
     if (SchedulerBinding.instance.schedulerPhase ==
         SchedulerPhase.persistentCallbacks) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _publishHeight();
+        if (mounted) _publishCover();
       });
       return;
     }
     notifier.value = _shownMode == KeyboardOverlayMode.none || _shown == 0
-        ? 0
-        : _imeInset + _barHeight * _shown;
+        ? (height: 0.0, floating: null)
+        : (height: _imeInset + _barHeight * _shown, floating: _floatingBounds);
   }
 
   double _floatingCover(double bottomPadding) {
@@ -119,15 +124,18 @@ class _VirtualKeyboardOverlayState extends State<VirtualKeyboardOverlay>
     if (keyboard is! RenderBox || overlay is! RenderBox || !keyboard.hasSize) {
       return 0;
     }
-    final top = keyboard.localToGlobal(Offset.zero, ancestor: overlay).dy;
+    final bounds =
+        keyboard.localToGlobal(Offset.zero, ancestor: overlay) & keyboard.size;
+    _floatingBounds = bounds;
     final bottom = overlay.size.height - bottomPadding;
-    if (top + keyboard.size.height / 2 < bottom / 2) return 0;
-    return math.max(0.0, bottom - top + widget.bottomGap);
+    if (bounds.center.dy < bottom / 2) return 0;
+    return math.max(0.0, bottom - bounds.top + widget.bottomGap);
   }
 
   void _measureBar(double inset, double bottomPadding) {
     if (!mounted) return;
     _imeInset = inset;
+    _floatingBounds = null;
     _barHeight = switch (_shownMode) {
       KeyboardOverlayMode.none => 0,
       KeyboardOverlayMode.floatingIme => _floatingCover(bottomPadding),
@@ -135,7 +143,7 @@ class _VirtualKeyboardOverlayState extends State<VirtualKeyboardOverlay>
           KeyboardModeSwitcher.height +
           widget.bottomGap,
     };
-    _publishHeight();
+    _publishCover();
   }
 
   @override

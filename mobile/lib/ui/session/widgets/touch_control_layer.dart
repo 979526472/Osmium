@@ -15,6 +15,8 @@ import 'package:osmium_mobile/core/theme/osmium_theme.dart';
 import 'package:osmium_mobile/services/session/remote_session_controller.dart';
 import 'package:osmium_mobile/services/session/touch_input_router.dart';
 import 'package:osmium_mobile/ui/session/widgets/session_signals.dart';
+import 'package:osmium_mobile/ui/session/widgets/virtual_keyboard_overlay.dart'
+    show KeyboardCover;
 import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 
 enum _TwoFingerMode { undecided, pinch, scroll }
@@ -109,7 +111,7 @@ class TouchControlLayer extends StatefulWidget {
   )?
   inputOverlayBuilder;
 
-  final ValueListenable<double>? keyboardCover;
+  final ValueListenable<KeyboardCover>? keyboardCover;
 
   @override
   State<TouchControlLayer> createState() => TouchControlLayerState();
@@ -146,10 +148,10 @@ class TouchControlLayerState extends State<TouchControlLayer>
   final Object _lockedDragOwner = Object();
   final Object _physicalMouseOwner = Object();
 
-  // How far the picture is raised to keep the host caret above a keyboard.
+  // Vertical shift to keep the host caret clear of the keyboard.
   double _lift = 0.0;
   double _liftGoal = 0.0;
-  double _safeTop = 0.0;
+  EdgeInsets _padding = EdgeInsets.zero;
   Rect? _restingVideo;
   late final AnimationController _liftAnim;
 
@@ -318,9 +320,9 @@ class TouchControlLayerState extends State<TouchControlLayer>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final top = MediaQuery.paddingOf(context).top;
-    if (top != _safeTop) {
-      _safeTop = top;
+    final padding = MediaQuery.paddingOf(context);
+    if (padding != _padding) {
+      _padding = padding;
       _restingVideo = null;
     }
   }
@@ -450,11 +452,16 @@ class TouchControlLayerState extends State<TouchControlLayer>
   }
 
   double _liftTarget() {
-    final cover = widget.keyboardCover?.value ?? 0;
-    if (cover <= 0 || _lastViewport.isEmpty) return 0;
+    final cover = widget.keyboardCover?.value;
+    if (cover == null || _lastViewport.isEmpty) return 0;
+    final floating = cover.floating;
+    if (floating == null && cover.height <= 0) return 0;
     final resting = _restingRect(_lastViewport, _videoPixels());
-    final visibleBottom = math.max(_safeTop, _lastViewport.height - cover);
-    final visibleHeight = visibleBottom - _safeTop;
+    final visibleBottom = math.max(
+      _padding.top,
+      _lastViewport.height - cover.height,
+    );
+    final visibleHeight = visibleBottom - _padding.top;
     final bottomLift = math.max(
       0.0,
       math.min(resting.bottom, _lastViewport.height) - visibleBottom,
@@ -467,13 +474,27 @@ class TouchControlLayerState extends State<TouchControlLayer>
         caret.height <= 0 ||
         caret.bottom <= 0 ||
         caret.top >= 1) {
-      return bottomLift;
+      return floating == null ? bottomLift : 0;
     }
     final top = resting.top + caret.top.clamp(0.0, 1.0) * resting.height;
     final bottom = resting.top + caret.bottom.clamp(0.0, 1.0) * resting.height;
+    if (floating != null) {
+      // Use the unshifted video so avoiding the keyboard doesn't undo itself.
+      final left = resting.left + caret.left * resting.width;
+      final right = resting.left + caret.right * resting.width;
+      if (!floating.overlaps(Rect.fromLTRB(left, top, right, bottom))) return 0;
+      final above = floating.top - _padding.top;
+      final below = _lastViewport.height - _padding.bottom - floating.bottom;
+      final spare = math.max(above, below) - (bottom - top);
+      if (spare < 0) return 0;
+      final gap = math.min(12.0, spare / 2);
+      return above >= below
+          ? bottom + gap - floating.top
+          : top - gap - floating.bottom;
+    }
     final gap = math.min(12.0, visibleHeight / 6);
     final minLift = math.max(0.0, bottom + gap - visibleBottom);
-    final maxLift = math.max(minLift, top - _safeTop - gap);
+    final maxLift = math.max(minLift, top - _padding.top - gap);
     return bottomLift.clamp(minLift, maxLift);
   }
 
@@ -1631,7 +1652,8 @@ class TouchControlLayerState extends State<TouchControlLayer>
           _pan = _clampPan(_pan, _zoom, viewport);
           _lastViewport = viewport;
         }
-        if ((widget.keyboardCover?.value ?? 0) > 0) {
+        final cover = widget.keyboardCover?.value;
+        if (cover != null && (cover.height > 0 || cover.floating != null)) {
           final resting = _restingRect(viewport, _videoPixels());
           if (viewportChanged || _restingVideo != resting) {
             _restingVideo = resting;
