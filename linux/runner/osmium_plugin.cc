@@ -366,12 +366,20 @@ void Methods(FlMethodChannel*, FlMethodCall* call, gpointer data) {
   } else if (method == "hostDisplays") {
     using namespace osmium::linux_desktop;
     g_autoptr(FlValue) value = fl_value_new_list();
-    const auto displays = IsWaylandSession() ? WaylandDisplays() : X11Displays();
+    const bool wayland = IsWaylandSession();
+    const auto displays = wayland ? WaylandDisplays() : X11Displays();
     for (const auto& display : displays) {
       auto label = display.name;
       if (display.width > 0 && display.height > 0)
         label += " · " + std::to_string(display.width) + " × " + std::to_string(display.height);
-      fl_value_append_take(value, fl_value_new_string(label.c_str()));
+      if (wayland) {
+        fl_value_append_take(value, fl_value_new_string(label.c_str()));
+      } else {
+        auto* item = fl_value_new_map();
+        fl_value_set_string_take(item, "label", fl_value_new_string(label.c_str()));
+        fl_value_set_string_take(item, "x11Monitor", fl_value_new_string(display.name.c_str()));
+        fl_value_append_take(value, item);
+      }
     }
     Respond(call, value);
   } else if (method == "getComputerName") {

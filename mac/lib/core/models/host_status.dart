@@ -10,6 +10,7 @@ class HostDisplayDto {
     required this.isPrimary,
     required this.name,
     required this.deviceName,
+    this.displayKey,
   });
 
   final int index;
@@ -19,6 +20,7 @@ class HostDisplayDto {
   final bool isPrimary;
   final String name;
   final String deviceName;
+  final String? displayKey;
 
   factory HostDisplayDto.fromJson(Map<String, dynamic> json) {
     return HostDisplayDto(
@@ -29,6 +31,7 @@ class HostDisplayDto {
       isPrimary: json['isPrimary'] == true,
       name: (json['name'] ?? '').toString(),
       deviceName: (json['deviceName'] ?? '').toString(),
+      displayKey: json['displayKey'] as String?,
     );
   }
 }

@@ -226,9 +226,15 @@ public sealed partial class RemoteSessionWindow : Window
     private HostFpsLimitDto? _shownWindowsFpsLimit;
     private List<HostStatusDisplayDto> _renderedTabs = [];
     private readonly List<DisplayTabVisual> _tabVisuals = [];
-    private int _pendingDisplaySwitchIndex = -1;
+    private volatile int _pendingDisplaySwitchIndex = -1;
+    private string? _pendingDisplaySwitchKey;
+    private int _displaySwitchOrigin;
+    private string? _displaySwitchOriginKey;
+    private bool _rememberDisplaySwitch;
+    private uint _displaySwitchOriginFrameId;
+    private uint _displaySwitchStartFrame;
     private long _displaySwitchDeadline;
-    private bool WaitingForDisplaySwitch => _pendingDisplaySwitchIndex >= 0 && _displaySwitchDeadline != 0;
+    private bool WaitingForDisplaySwitch => _pendingDisplaySwitchIndex >= 0 && Volatile.Read(ref _displaySwitchDeadline) != 0;
     private bool _isDebugDialogOpen;
     private List<OsmiumAudioDeviceInfo> _localMicDevices = [];
     private bool _firstVideoFrameSeen;
@@ -268,6 +274,7 @@ public sealed partial class RemoteSessionWindow : Window
     private RemoteSessionProfile? _savedProfile;
     private int _preferredBitrateKbps;
     private int _displayIndex = -1;
+    private string? _displayKey;
     private bool _privacyScreenWanted;
     private bool _sessionRestoreDone;
 
@@ -346,6 +353,7 @@ public sealed partial class RemoteSessionWindow : Window
         _preferredBitrateKbps = _savedProfile?.BitrateKbps > 0 ? _savedProfile.BitrateKbps : s.BitrateKbps;
         _autoAdjustBitrate = _savedProfile?.AutoAdjustBitrate ?? s.AutoAdjustBitrate;
         _displayIndex = _savedProfile?.DisplayIndex ?? -1;
+        _displayKey = _savedProfile?.DisplayKey;
         _privacyScreenWanted = !IsViewOnly && _savedProfile?.PrivacyScreen == true;
         _enableHdr = launchArgs.InitialConfig.EnableHdr != 0;
         _enableYuv444 = launchArgs.InitialConfig.EnableYuv444 != 0;
@@ -789,6 +797,11 @@ public sealed partial class RemoteSessionWindow : Window
                 _lastStatsSampleTime = sampleTime;
                 int previousRoute = _latestStats.TransportRoute;
                 _latestStats = copy;
+                if (_pendingDisplaySwitchIndex >= 0)
+                {
+                    ConfirmDisplaySwitch(_hostStatus);
+                    if (_pendingDisplaySwitchIndex < 0) SyncHostDisplaySettingsMenu();
+                }
                 UpdateRelayMenuItems();
                 if (copy.TransportRoute > 0) Volatile.Write(ref _uploadRoute, copy.TransportRoute);
                 int route = copy.TransportRoute > 0 ? copy.TransportRoute : _launchArgs.TransportRoute;
@@ -1031,11 +1044,10 @@ public sealed partial class RemoteSessionWindow : Window
         if (_sessionRestoreDone || !_firstVideoFrameSeen || _clientHandle == IntPtr.Zero) return;
         _sessionRestoreDone = true;
 
-        if (_pendingDisplaySwitchIndex < 0 && _displayIndex >= 0 &&
-            _displayIndex != _hostStatus.ActiveDisplayIndex && !IsViewingSessionVirtualDisplay &&
-            _hostStatus.Displays.Any(d => d.Index == _displayIndex))
+        if (_pendingDisplaySwitchIndex < 0 && _displayIndex >= 0 && !IsViewingSessionVirtualDisplay &&
+            FindAvailableDisplay(_displayIndex, _displayKey) is { } display)
         {
-            SwitchToHostDisplay(_displayIndex);
+            SwitchToHostDisplay(display.Index, remember: false);
         }
 
         if (_privacyScreenWanted && _hostStatus.AllowPrivacyScreen && !_hostStatus.PrivacyScreenActive &&
@@ -1068,6 +1080,7 @@ public sealed partial class RemoteSessionWindow : Window
             SharedClipboard = _sharedClipboardEnabled,
             FileTransfer = _fileTransferEnabled,
             DisplayIndex = _displayIndex,
+            DisplayKey = _displayKey,
             PrivacyScreen = _privacyScreenWanted
         });
     }

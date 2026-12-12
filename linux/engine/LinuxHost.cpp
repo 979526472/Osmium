@@ -71,6 +71,11 @@ struct VideoProfile {
     bool operator==(const VideoProfile&) const = default;
 };
 
+auto FirstReadyDisplay(const std::vector<DisplayInfo>& displays) {
+    // Both backends list the primary first. PipeWire keeps slots for offline nodes.
+    return std::find_if(displays.begin(), displays.end(), [](const auto& d) { return d.Ready(); });
+}
+
 std::optional<DisplayInfo> DesktopPair(const std::vector<DisplayInfo>& displays) {
     if (displays.size() != 2 || !displays[0].Ready() || !displays[1].Ready()) return std::nullopt;
     const int64_t width = static_cast<int64_t>(displays[0].width) + displays[1].width;
@@ -243,14 +248,21 @@ public:
         mbedtls_platform_zeroize(request_.authTag, sizeof(request_.authTag));
     }
 
-    bool Prepare() {
+    bool Prepare(const char* x11Monitor) {
         desktop_ = wayland_ ? OpenWaylandHostDesktop(!viewOnly) : OpenX11HostDesktop(!viewOnly);
-        if (!desktop_) return false;
+        if (!desktop_ || !desktop_->Available()) return false;
         displays_ = desktop_->Displays();
-        displayIndex_ = limits_.displayIndex;
-        if (displayIndex_ < 0 || static_cast<size_t>(displayIndex_) >= displays_.size()) return false;
-        if (!displays_[displayIndex_].Ready()) return false;
-        return ConfigureVideo(ChooseProfile(displays_[displayIndex_], limits_, request_, OnRelay(transport)));
+        auto selected = displays_.cend();
+        if (!wayland_ && x11Monitor && *x11Monitor) {
+            selected = std::find_if(displays_.cbegin(), displays_.cend(),
+                [&](const auto& display) { return display.name == x11Monitor; });
+        } else if (limits_.displayIndex >= 0 && static_cast<size_t>(limits_.displayIndex) < displays_.size()) {
+            selected = displays_.cbegin() + limits_.displayIndex;
+        }
+        if (selected == displays_.end() || !selected->Ready()) selected = FirstReadyDisplay(displays_);
+        if (selected == displays_.end()) return false;
+        displayIndex_ = static_cast<int>(selected - displays_.begin());
+        return ConfigureVideo(ChooseProfile(*selected, limits_, request_, OnRelay(transport)));
     }
 
     bool Stopping() const { return stop_.load() || transport.IsHostCancelled(); }
@@ -281,7 +293,7 @@ private:
     }
 
     void RunVideo();
-    bool RefreshDisplays();
+    bool RefreshDisplays(bool waitForFrame = true);
     void Process(const std::vector<uint8_t>& packet, uint64_t wireSequence);
     void ProcessAudio(MobileTransport& channel, const std::vector<uint8_t>& packet);
     void Audio(const float* samples, uint32_t frames);
@@ -319,6 +331,7 @@ private:
     std::atomic<bool> forceKey_{true};
     uint64_t lastKeyRequest_ = 0;
     uint32_t frameId_ = 0;
+    uint32_t displayFirstFrameId_ = 0;
     std::vector<uint8_t> videoPacket_;
     uint16_t lastAction_ = 0;
     bool hasAction_ = false;
@@ -388,18 +401,24 @@ void Host::Run() {
     if (status.load() != -2) status.store(status.load() == 1 ? -1 : -2);
 }
 
-bool Host::RefreshDisplays() {
+bool Host::RefreshDisplays(bool waitForFrame) {
+    if (!desktop_->Available()) return false;
     auto current = desktop_->Displays();
     if (current.empty()) return false;
     std::lock_guard lock(videoSettingsMutex_);
     const auto& previous = displays_[displayIndex_];
-    const auto selected = std::find_if(current.begin(), current.end(), [&](const auto& display) {
+    auto selected = std::find_if(current.cbegin(), current.cend(), [&](const auto& display) {
         return wayland_ ? display.node == previous.node : display.name == previous.name;
     });
-    if (selected == current.end()) return false;
     // Keep the last layout during PipeWire renegotiation. Capture retries are bounded by RunVideo.
-    if (!selected->Ready()) return selected->waitingForFrame;
-    if (desktopPairActive_.load() && current.size() == 2 &&
+    if (waitForFrame && selected != current.end() && selected->waitingForFrame) return true;
+    if (selected == current.end() || !selected->Ready()) {
+        selected = FirstReadyDisplay(current);
+        if (selected == current.end())
+            return std::any_of(current.begin(), current.end(), [](const auto& d) { return d.waitingForFrame; });
+        forceKey_.store(true);
+    }
+    if (waitForFrame && desktopPairActive_.load() && current.size() == 2 &&
         (current[0].waitingForFrame || current[1].waitingForFrame)) return true;
     displayIndex_ = static_cast<int>(selected - current.begin());
     const auto& active = current[displayIndex_];
@@ -427,6 +446,7 @@ void Host::RunVideo() {
     auto nextFrame = Clock::now();
     int lastDisplay = -1;
     int lastRoute = -1;
+    constexpr int maxCaptureFailures = 30;
     int captureFailures = 0;
     bool lastDesktopPair = false;
     DesktopFrame pixels;
@@ -435,7 +455,8 @@ void Host::RunVideo() {
         std::this_thread::sleep_until(nextFrame);
         if (Stopping()) break;
         const bool refresh = Clock::now() >= nextStatus;
-        if (refresh && !RefreshDisplays()) break;
+        // On the final retry, use a ready screen instead of waiting on a stalled stream.
+        if (refresh && !RefreshDisplays(captureFailures + 1 < maxCaptureFailures)) break;
 
         const int route = transport.GetRoute();
         const bool relay = route == static_cast<int>(TransportRoute::CloudRelay);
@@ -458,8 +479,8 @@ void Host::RunVideo() {
             requested = ChooseProfile(pair ? *pair : displays_[displayIndex], limits_, request, relay);
         }
         const bool paired = pair.has_value();
-        const bool changed = displayIndex != lastDisplay || route != lastRoute || requested != requestedProfile_ ||
-            paired != lastDesktopPair;
+        const bool screenChanged = displayIndex != lastDisplay || paired != lastDesktopPair;
+        const bool changed = screenChanged || route != lastRoute || requested != requestedProfile_;
         if (changed) sender.Wait();
         if (!ConfigureVideo(requested)) {
             if (!paired) break;
@@ -471,6 +492,7 @@ void Host::RunVideo() {
         }
         desktopPairActive_.store(paired);
         if (refresh || changed) {
+            if (screenChanged) displayFirstFrameId_ = frameId_ + 1;
             SendStatus(displayIndex, route, paired);
             nextStatus = Clock::now() + std::chrono::seconds(2);
             lastDisplay = displayIndex;
@@ -491,7 +513,7 @@ void Host::RunVideo() {
         if (!captured || !encoder_.Send(pixels, display, keyFrame)) {
             if (keyFrame) forceKey_.store(true);
             nextStatus = Clock::time_point{};
-            if (++captureFailures >= 30) {
+            if (++captureFailures >= maxCaptureFailures) {
                 if (!paired) break;
                 std::lock_guard lock(videoSettingsMutex_);
                 desktopPairWanted_ = false;
@@ -562,6 +584,7 @@ void Host::SendStatus(int displayIndex, int route, bool desktopPair) {
     const auto& screen = displays_[displayIndex];
     std::ostringstream json;
     json << std::boolalpha << R"({"platform":"linux","inputAllowed":)" << !viewOnly
+         << R"(,"displayFirstFrameId":)" << displayFirstFrameId_
          << R"(,"activeDisplayIndex":)" << displayIndex << R"(,"nativeWidth":)" << screen.width
          << R"(,"nativeHeight":)" << screen.height << R"(,"streamWidth":)" << profile_.width
          << R"(,"streamHeight":)" << profile_.height << R"(,"fps":)" << profile_.fps
@@ -879,7 +902,7 @@ EXPORT int32_t OsmiumLinux_DeriveHostMaterial(void* key, const uint8_t* peer, in
 EXPORT void OsmiumLinux_SetHostRole(void* transport) { static_cast<MobileTransport*>(transport)->SetHostRole(); }
 
 EXPORT int32_t OsmiumLinux_StartHostConfigured(void* handle, const uint8_t* tag, int32_t flags,
-    int32_t timeout, void** out, const int32_t* settings, const char*) {
+    int32_t timeout, void** out, const int32_t* settings, const char* x11Monitor) {
     if (!handle || !tag || !settings || !out) return -2;
     *out = nullptr;
     auto& transport = *static_cast<MobileTransport*>(handle);
@@ -901,7 +924,7 @@ EXPORT int32_t OsmiumLinux_StartHostConfigured(void* handle, const uint8_t* tag,
                 settings[4], settings[5], settings[6], settings[7]};
             auto host = std::make_unique<Host>(transport, flags, *request, limits);
             mbedtls_platform_zeroize(request->authTag, sizeof(request->authTag));
-            if (!host->Prepare()) {
+            if (!host->Prepare(x11Monitor)) {
                 ReplyAuth(transport, 503, "Linux screen capture is unavailable");
                 return -2;
             }

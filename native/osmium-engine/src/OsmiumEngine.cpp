@@ -383,6 +383,7 @@ namespace
         std::mutex cfgMutex;
         int32_t activeDisplayIndex = 0;
         std::atomic<int32_t> captureDisplayIndex{-1};
+        uint32_t displayFirstFrameId = 0; // cfgMutex, paired with captureDisplayIndex
         uint32_t desktopPairRequestId = 0;
         bool desktopPairRequested = false;
         std::atomic<bool> desktopPairActive{false};
@@ -864,6 +865,7 @@ namespace
 
         const auto& displays = ctx->cachedDisplays;
         int32_t activeIdx = 0;
+        uint32_t displayFirstFrameId = 0;
         int32_t nativeW = ctx->cachedNativeW.load(std::memory_order_relaxed);
         int32_t nativeH = ctx->cachedNativeH.load(std::memory_order_relaxed);
         int32_t streamW = ctx->cachedStreamW.load(std::memory_order_relaxed);
@@ -899,6 +901,7 @@ namespace
             std::lock_guard<std::mutex> lock(ctx->cfgMutex);
             // A requested display is not active until its capture has produced a video packet.
             activeIdx = ctx->desktopPairActive.load() ? ctx->activeDisplayIndex : ctx->captureDisplayIndex.load();
+            displayFirstFrameId = ctx->displayFirstFrameId;
             video = ctx->videoSettings;
             requestedFps = GetRequestedSessionVideoSettings(ctx).fps;
             if (ctx->desktopPairRequested == ctx->desktopPairActive.load(std::memory_order_relaxed))
@@ -943,6 +946,7 @@ namespace
         const bool canInjectTouch = !locked && !secureDesktop && HostTouchInjector::IsSupported();
         std::ostringstream oss;
         oss << "{\"activeDisplayIndex\":" << activeIdx
+            << ",\"displayFirstFrameId\":" << displayFirstFrameId
             << ",\"transportRoute\":" << ctx->transport->GetTransportRoute()
             << ",\"nativeWidth\":" << nativeW
             << ",\"nativeHeight\":" << nativeH
@@ -1049,16 +1053,27 @@ namespace
             item << '}';
             return item.str();
         };
-        const size_t maxDisp = std::min<size_t>(reportedDisplays.size(), 8);
-        for (size_t i = 0; i < maxDisp; ++i)
+        // Fit the display list before spending any remaining packet space on names.
+        std::array<std::string, 8> entries;
+        size_t count = 0;
+        size_t used = static_cast<size_t>(oss.tellp()) + 4;
+        while (count < entries.size() && count < reportedDisplays.size())
         {
-            auto itemStr = displayStatus(i, true);
-            const size_t reserved = i == 0 && maxDisp == 2 && desktopPairAvailable ? displayStatus(1, false).size() : 0;
-            const size_t used = oss.str().size();
-            if (reserved + used + itemStr.size() + 4 > proto::kMaxVideoChunkPayload && desktopPairAvailable)
-                itemStr = displayStatus(i, false);
-            if (reserved + used + itemStr.size() + 4 > proto::kMaxVideoChunkPayload) break;
-            oss << itemStr;
+            auto compact = displayStatus(count, false);
+            if (used + compact.size() > proto::kMaxVideoChunkPayload) break;
+            used += compact.size();
+            entries[count++] = std::move(compact);
+        }
+        for (size_t i = 0; i < count; ++i)
+        {
+            auto named = displayStatus(i, true);
+            const size_t extra = named.size() - entries[i].size();
+            if (used + extra <= proto::kMaxVideoChunkPayload)
+            {
+                used += extra;
+                oss << named;
+            }
+            else oss << entries[i];
         }
         oss << "]}";
 
@@ -1865,6 +1880,7 @@ namespace
                                                       ? proto::kMaxLanVideoChunkPayload
                                                       : wanChunkPayload);
 
+            const uint32_t firstFrameId = ctx->frameIdCounter.load();
             bool sentAnyPacket = false;
             for (const auto& ep : job.packets)
             {
@@ -2055,7 +2071,11 @@ namespace
                 if (!waitingForPipelineKeyframe && !(job.colorFlags & proto::kVideoFlagDesktopPair) &&
                     ctx->captureDisplayIndex.load() != job.frameDisplay)
                 {
-                    ctx->captureDisplayIndex.store(job.frameDisplay);
+                    {
+                        std::lock_guard<std::mutex> lock(ctx->cfgMutex);
+                        ctx->displayFirstFrameId = firstFrameId;
+                        ctx->captureDisplayIndex.store(job.frameDisplay);
+                    }
                     NotifyHostStatusDirty(ctx, true);
                 }
                 std::lock_guard lock(statsMutex);
@@ -5093,6 +5113,8 @@ namespace
         std::atomic<uint64_t> videoChunksRecv{0};
         std::atomic<uint64_t> videoKeyChunksRecv{0};
         std::atomic<uint32_t> lastVideoChunkFrameId{0};
+        std::atomic<uint32_t> presentedFrameId{0};
+        uint32_t latestDisplayFirstFrameId = 0; // receive thread only
         std::atomic<uint16_t> lastVideoChunkTotal{0};
         std::atomic<uint32_t> lastKeyChunkFrameId{0};
         std::atomic<uint16_t> lastKeyChunkTotal{0};
@@ -5204,15 +5226,15 @@ namespace
         if (!started) StopClientMicLocked(ctx);
     }
 
-    void ParseStatusHintFields(EmbeddedClientContext* c, const std::string& json)
+    bool ParseStatusHintFields(EmbeddedClientContext* c, const std::string& json)
     {
-        auto extractInt = [&](const char* key, int32_t& outVal)
+        auto extractInt = [&]<typename T>(const char* key, T& outVal)
         {
             std::string pat = std::string("\"") + key + "\":";
             size_t p = json.find(pat);
             if (p == std::string::npos) return;
             p += pat.size();
-            outVal = atoi(json.c_str() + p);
+            outVal = static_cast<T>(std::strtoll(json.c_str() + p, nullptr, 10));
         };
         auto extractBool = [&](const char* key, int32_t& outVal)
         {
@@ -5222,6 +5244,13 @@ namespace
             p += pat.size();
             outVal = (json.compare(p, 4, "true") == 0) ? 1 : 0;
         };
+
+        // Reject stale screen status before it can replace the pending UI callback or native stats.
+        uint32_t first = 0;
+        extractInt("displayFirstFrameId", first);
+        const uint32_t last = c->latestDisplayFirstFrameId;
+        if (last && (first == 0 || static_cast<int32_t>(first - last) < 0)) return false;
+        c->latestDisplayFirstFrameId = first;
 
         int32_t nw = 0, nh = 0, ad = 0, mm = 0, vm = 0, hdr = 0, y444 = 0;
         extractInt("nativeWidth", nw);
@@ -5239,6 +5268,7 @@ namespace
         c->virtualMouseEngaged.store(vm);
         c->enableHdr.store(hdr);
         c->enableYuv444.store(y444);
+        return true;
     }
 
     void SendReliableIdrRequest(OsmiumTransport* transport, const AssembledVideoFrame* rejectedFrame = nullptr)
@@ -5657,8 +5687,8 @@ namespace
                     std::string json(
                         reinterpret_cast<const char*>(plain.data() + sizeof(proto::AppPacketHeader)),
                         plain.size() - sizeof(proto::AppPacketHeader));
+                    if (!ParseStatusHintFields(ctx, json)) continue;
                     UpdateClientMic(ctx, reinterpret_cast<const proto::AppPacketHeader*>(plain.data()));
-                    ParseStatusHintFields(ctx, json);
                     if (ctx->callbacks.onStatusJson)
                     {
                         {
@@ -6343,7 +6373,12 @@ namespace
             const auto previousHeight = stats.videoHeight;
             if (!hasFrame)
             {
-                if (ctx->decoder.RepaintIfResized(stats.videoWidth, stats.videoHeight)) recordPresentation(1);
+                uint32_t repaintFrameId = 0;
+                if (ctx->decoder.RepaintIfResized(stats.videoWidth, stats.videoHeight, &repaintFrameId))
+                {
+                    ctx->presentedFrameId.store(repaintFrameId, std::memory_order_relaxed);
+                    recordPresentation(1);
+                }
                 const bool linkIsBack = lastRx != 0 && lastRx <= nowMs && nowMs - lastRx < 1000ULL;
                 if (!hasRenderedFirstFrame || gateWaiting || (needsVideoAfterLinkGap && linkIsBack) ||
                     reassemblyStalled)
@@ -6387,7 +6422,8 @@ namespace
                         decMs,
                         videoFailure,
                         output,
-                        queuedAfterPop > 0 && (headIsKey || headFrameId == nextFrame.frameId + 1U));
+                        queuedAfterPop > 0 && (headIsKey || headFrameId == nextFrame.frameId + 1U),
+                        nextFrame.frameId);
 
                     const auto processEndUs = NowMicros();
                     clientProcessing.Record(processEndUs - processStartUs - output.presentUs);
@@ -6413,6 +6449,7 @@ namespace
                         ctx->enableHdr.store((nextFrame.colorFlags & proto::kVideoFlagHdr) != 0 ? 1 : 0);
                         ctx->enableYuv444.store((nextFrame.colorFlags & proto::kVideoFlagYuv444) != 0 ? 1 : 0);
                         avgDecodeMs = avgDecodeMs * 0.85 + decMs * 0.15;
+                        ctx->presentedFrameId.store(output.frameId, std::memory_order_relaxed);
                         recordPresentation(output.presented);
                     }
                     if (!ok || videoFailure)
@@ -7973,6 +8010,12 @@ OSMIUM_API void Osmium_ClientSetViewRotation(void* clientHandle, int32_t quarter
     auto* ctx = static_cast<EmbeddedClientContext*>(clientHandle);
     ctx->decoder.SetViewRotation(quarterTurns);
     ctx->queueCv.notify_all();
+}
+
+OSMIUM_API uint32_t Osmium_ClientPresentedFrameId(void* clientHandle)
+{
+    if (!clientHandle) return 0;
+    return static_cast<EmbeddedClientContext*>(clientHandle)->presentedFrameId.load(std::memory_order_relaxed);
 }
 
 OSMIUM_API void Osmium_ClientSwitchDisplay(void* clientHandle, int32_t displayIndex)

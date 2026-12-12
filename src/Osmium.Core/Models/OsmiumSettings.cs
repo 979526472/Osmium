@@ -254,6 +254,8 @@ public sealed class RemoteSessionProfile
         set;
     }
 
+    public string? DisplayKey { get; set; }
+
     public int DisplayIndex
     {
         get;

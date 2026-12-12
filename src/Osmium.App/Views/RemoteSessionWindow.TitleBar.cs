@@ -914,7 +914,7 @@ public sealed partial class RemoteSessionWindow : Window
     private bool CanUseRemoteCursor
         => !IsViewOnly && _isWindowFocused &&
            !_desktopPairRequested &&
-           !DesktopPairTransitionBlocksPointer &&
+           !DisplayTransitionBlocksPointer &&
            !_isClosed &&
            !_remoteSessionEnded &&
            !_userPausedVirtualCapture &&

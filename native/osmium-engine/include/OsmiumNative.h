@@ -456,6 +456,7 @@ OSMIUM_API void Osmium_ClientSetDisplayMode(void* clientHandle, int32_t mode);
 /// describe how far the hidden overflow is scrolled (0 = centred).
 OSMIUM_API void Osmium_ClientSetViewPan(void* clientHandle, float panX, float panY);
 OSMIUM_API void Osmium_ClientSetViewRotation(void* clientHandle, int32_t quarterTurns);
+OSMIUM_API uint32_t Osmium_ClientPresentedFrameId(void* clientHandle);
 OSMIUM_API void Osmium_ClientSwitchDisplay(void* clientHandle, int32_t displayIndex);
 OSMIUM_API void Osmium_ClientRequestDesktopPair(void* clientHandle, uint32_t requestId, int32_t enabled);
 OSMIUM_API void Osmium_ClientSetDesktopPairViews(void* clientHandle, int32_t enabled,

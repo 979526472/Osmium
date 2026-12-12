@@ -11,6 +11,8 @@ namespace Osmium.Core.Network;
 
 public sealed class HostStatusDisplayDto
 {
+    [JsonPropertyName("displayKey")] public string? DisplayKey { get; set; }
+
     [JsonPropertyName("left")] public int? Left { get; set; }
     [JsonPropertyName("top")] public int? Top { get; set; }
     [JsonPropertyName("index")]
@@ -152,6 +154,8 @@ public sealed class HostSessionStatusDto
 
     [JsonPropertyName("transportRoute")]
     public int TransportRoute { get; set; }
+
+    [JsonPropertyName("displayFirstFrameId")] public uint DisplayFirstFrameId { get; set; }
 
     [JsonPropertyName("activeDisplayIndex")]
     public int ActiveDisplayIndex

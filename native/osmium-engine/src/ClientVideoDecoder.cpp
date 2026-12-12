@@ -1256,7 +1256,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         m_NeedsRepaint.store(true, std::memory_order_relaxed);
     }
 
-    bool ClientVideoDecoder::RepaintIfResized(int32_t& width, int32_t& height)
+    bool ClientVideoDecoder::RepaintIfResized(int32_t& width, int32_t& height, uint32_t* frameId)
     {
         std::lock_guard<std::mutex> lock(m_RenderMutex);
         const bool viewChanged = m_NeedsRepaint.exchange(false);
@@ -1268,6 +1268,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         {
             const bool pending = m_SnapshotPending;
             if (!PresentSwapChainLocked(0) || !pending) return false;
+            if (frameId) *frameId = m_SnapshotFrameId;
             width = w;
             height = h;
             return true;
@@ -1633,7 +1634,8 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         double& outDecodeMs,
         bool& outVideoFailure,
         FrameOutput& output,
-        bool forceImmediatePresent)
+        bool forceImmediatePresent,
+        uint32_t frameId)
     {
         std::lock_guard<std::mutex> lock(m_RenderMutex);
         outDecodeMs = 0.0;
@@ -1670,6 +1672,8 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         av_packet_unref(m_Pkt);
         m_Pkt->data = const_cast<uint8_t*>(data);
         m_Pkt->size = static_cast<int>(len);
+        // A decode call can output an older frame. Carry its wire ID through FFmpeg.
+        m_Pkt->pts = frameId;
 
         const auto flushDecoder = [&]()
         {
@@ -1838,6 +1842,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
                                            forceImmediatePresent && !isKeyFrame))
                 {
                     ++output.presented;
+                    output.frameId = DecodedFrameId();
                 }
                 else if (m_PresentDeferred)
                 {
@@ -2359,7 +2364,11 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         }
 
         m_HasLastFrame = m_LastHwTex != nullptr;
-        if (snapshot) m_SnapshotPending = true;
+        if (snapshot)
+        {
+            m_SnapshotFrameId = DecodedFrameId();
+            m_SnapshotPending = true;
+        }
         m_LastWasHw = true;
         return true;
     }
@@ -2562,6 +2571,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
             return false;
         }
         m_HasLastFrame = true;
+        m_SnapshotFrameId = DecodedFrameId();
         m_SnapshotPending = true;
         m_LastWasHw = false;
         return true;

@@ -670,11 +670,26 @@ public sealed partial class RemoteSessionWindow : Window
         if (_isClosed) return;
         UpdateDesktopPair();
         CheckSessionVirtualDisplayRequestTimeout();
-        if (WaitingForDisplaySwitch && Environment.TickCount64 >= _displaySwitchDeadline)
+        if (WaitingForDisplaySwitch && Environment.TickCount64 >= _displaySwitchDeadline && !_desktopPairRequested)
         {
-            // Release the UI while retaining the latest target for a late confirmation.
-            _displaySwitchDeadline = 0;
-            SyncHostDisplaySettingsMenu();
+            int active = _hostStatus.ActiveDisplayIndex;
+            var fallback = FindAvailableDisplay(_displaySwitchOrigin, _displaySwitchOriginKey);
+            bool onTarget = IsActiveDisplay(_hostStatus, _pendingDisplaySwitchIndex, _pendingDisplaySwitchKey);
+            bool onOrigin = IsActiveDisplay(_hostStatus, _displaySwitchOrigin, _displaySwitchOriginKey);
+            bool validFrame = HasPresentedSwitchFrame(_hostStatus, onOrigin) &&
+                              (onOrigin || onTarget || _pendingDisplaySwitchKey == null || active == fallback?.Index);
+            if (active >= 0 && _latestStats.ActiveDisplayIndex == active && validFrame)
+            {
+                // Keep the target for late confirmation if the host stayed on another usable display.
+                if (onTarget) ConfirmDisplaySwitch(_hostStatus);
+                else Volatile.Write(ref _displaySwitchDeadline, 0);
+                SyncHostDisplaySettingsMenu();
+            }
+            else if (fallback != null &&
+                     (fallback.Index != _pendingDisplaySwitchIndex || fallback.DisplayKey != _pendingDisplaySwitchKey))
+            {
+                SwitchToHostDisplay(fallback.Index, remember: false);
+            }
         }
         bool isOurFgNow = _hwnd != IntPtr.Zero && IsSessionWindowForeground(out _);
         if (_isWindowFocused != isOurFgNow)
@@ -923,18 +938,40 @@ public sealed partial class RemoteSessionWindow : Window
         }
     }
 
-    private void SwitchToHostDisplay(int idx)
+    private HostStatusDisplayDto? FindAvailableDisplay(int preferred, string? key = null)
+    {
+        var displays = _hostStatus.Displays.Where(d => d.Index >= 0 && d.Width > 0 && d.Height > 0 &&
+            d.Index != _hostStatus.SessionVirtualDisplay?.Index);
+        var match = key == null ? displays.FirstOrDefault(d => d.Index == preferred)
+            : displays.FirstOrDefault(d => d.DisplayKey == key);
+        return match ?? displays.FirstOrDefault(d => d.IsPrimary) ?? displays.FirstOrDefault();
+    }
+
+    private static bool IsActiveDisplay(HostSessionStatusDto status, int index, string? key) =>
+        key == null ? status.ActiveDisplayIndex == index :
+            status.Displays.Any(d => d.Index == status.ActiveDisplayIndex && d.DisplayKey == key);
+
+    private void SwitchToHostDisplay(int idx, bool remember = true)
     {
         if (_clientHandle == IntPtr.Zero || _isClosed || _remoteSessionEnded) return;
         if (_pendingDisplaySwitchIndex < 0 && _hostStatus.ActiveDisplayIndex == idx) return;
-        _pendingDisplaySwitchIndex = idx;
-        _displaySwitchDeadline = Environment.TickCount64 + 5000;
-        _smartMouseStatus = null;
-        if (_smartMousePointerCaptured)
+        // Hot-plugging can reuse either index before the first frame arrives.
+        if (!WaitingForDisplaySwitch)
         {
-            ReleaseHeldRemoteInput(includeKeys: false);
-            ReleaseCursorCapture(manualPause: false);
+            _displaySwitchOrigin = _hostStatus.ActiveDisplayIndex;
+            _displaySwitchOriginFrameId = _hostStatus.DisplayFirstFrameId;
+            _displaySwitchOriginKey = _hostStatus.Displays.FirstOrDefault(d => d.Index == _displaySwitchOrigin)?.DisplayKey;
         }
+        var key = _hostStatus.Displays.FirstOrDefault(d => d.Index == idx)?.DisplayKey;
+        if (!WaitingForDisplaySwitch || idx != _pendingDisplaySwitchIndex || key != _pendingDisplaySwitchKey)
+            _displaySwitchStartFrame = NativeMethods.Osmium_ClientPresentedFrameId(_clientHandle);
+        Volatile.Write(ref _displaySwitchDeadline, Environment.TickCount64 + 5000);
+        _rememberDisplaySwitch = remember;
+        _pendingDisplaySwitchKey = key;
+        _pendingDisplaySwitchIndex = idx;
+        _smartMouseStatus = null;
+        ReleaseHeldRemoteInput(includeKeys: false);
+        if (_isCursorCaptured) ReleaseCursorCapture(manualPause: false);
         NativeMethods.Osmium_ClientSwitchDisplay(_clientHandle, idx);
         UpdateDisplayMenuSelection();
         SyncHostDisplaySettingsMenu();
@@ -948,16 +985,40 @@ public sealed partial class RemoteSessionWindow : Window
         });
     }
 
+    private bool HasPresentedSwitchFrame(HostSessionStatusDto status, bool allowUnchanged)
+    {
+        // Repaints and delayed stats do not prove a frame from the new screen was displayed.
+        uint frame = NativeMethods.Osmium_ClientPresentedFrameId(_clientHandle);
+        uint first = status.DisplayFirstFrameId;
+        if (first == 0)
+            return allowUnchanged || (frame != 0 && unchecked((int)(frame - _displaySwitchStartFrame)) > 0);
+        int advance = unchecked((int)(first - _displaySwitchOriginFrameId));
+        return (_displaySwitchOriginFrameId == 0 || advance > 0 || (advance == 0 && allowUnchanged)) &&
+               frame != 0 && unchecked((int)(frame - first)) >= 0;
+    }
+
     private void ConfirmDisplaySwitch(HostSessionStatusDto status)
     {
-        int idx = _pendingDisplaySwitchIndex;
-        if (idx < 0 || status.ActiveDisplayIndex != idx || status.DesktopPair?.Active == true) return;
+        int idx = status.ActiveDisplayIndex;
+        if (_pendingDisplaySwitchIndex < 0 || idx < 0 || status.DesktopPair?.Active == true ||
+            !IsActiveDisplay(status, _pendingDisplaySwitchIndex, _pendingDisplaySwitchKey)) return;
+        // Host status confirms transmission. A static desktop's only new frame may arrive before it.
+        // Cancelling back to an unchanged desktop need not produce another frame.
+        bool unchanged = IsActiveDisplay(status, _displaySwitchOrigin, _displaySwitchOriginKey) &&
+                         Environment.TickCount64 >= _displaySwitchDeadline;
+        if (_latestStats.ActiveDisplayIndex != idx || !HasPresentedSwitchFrame(status, unchanged))
+        {
+            if (!WaitingForDisplaySwitch) Volatile.Write(ref _displaySwitchDeadline, Environment.TickCount64 + 5000);
+            return;
+        }
+        _pendingDisplaySwitchIndex = -1;
         var display = status.Displays.FirstOrDefault(d => d.Index == idx);
         if (display == null) return;
-        _pendingDisplaySwitchIndex = -1;
-        if (_displayIndex != idx && status.SessionVirtualDisplay?.Index != idx)
+        if (_rememberDisplaySwitch && status.SessionVirtualDisplay?.Index != idx &&
+            (_displayIndex != idx || _displayKey != display.DisplayKey))
         {
             _displayIndex = idx;
+            _displayKey = display.DisplayKey;
             SaveSessionProfile();
         }
         string label = string.IsNullOrWhiteSpace(display.DeviceName)
