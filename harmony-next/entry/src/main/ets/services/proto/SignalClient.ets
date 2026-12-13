@@ -55,6 +55,26 @@ export class ConnectRejectInfo {
   cooldownMs: number = 0;
 }
 
+/** The controller's answer to our `connect_challenge`. */
+export class ConnectAuthInfo {
+  sessionId: string = '';
+  clientDeviceId: string = '';
+  authTag: string = '';
+  boundAuth: boolean = false;
+}
+
+/** A remote controller asking this device to act as the host. */
+export class HostIncomingInfo {
+  sessionId: string = '';
+  clientDeviceId: string = '';
+  clientName: string = 'Osmium';
+  clientPublicKey: string = '';
+  sameAccountVerified: boolean = false;
+  sameAccountAuthSecret: string = '';
+  viewOnlyRequested: boolean = false;
+  enableEncryption: boolean = true;
+}
+
 interface SignalMessage {
   requestId?: string;
   status?: string;
@@ -74,8 +94,6 @@ interface SignalMessage {
   useFallbackSecret?: boolean;
   enableEncryption?: boolean;
   boundAuth?: boolean;
-  viewOnly?: boolean;
-  relayOnly?: boolean;
   sameAccountAuthSecret?: string;
   stunHost?: string;
   stunPort?: number;
@@ -93,6 +111,19 @@ interface SignalMessage {
   reason?: string;
   peerOffline?: boolean;
   sessionEndAck?: boolean;
+  clientDeviceId?: string;
+  clientName?: string;
+  clientPublicKey?: string;
+  authTag?: string;
+  sameAccountVerified?: boolean;
+  viewOnlyRequested?: boolean;
+  hostVersion?: string;
+  viewOnly?: boolean;
+  relayOnly?: boolean;
+  targetDeviceId?: string;
+  appId?: string;
+  exePath?: string;
+  appName?: string;
 }
 
 interface RegisterMessage {
@@ -120,6 +151,21 @@ interface PingMessage {
   sessionIds: string[];
 }
 
+interface QuickLaunchStartMessage {
+  type: string;
+  requestId: string;
+  targetDeviceId: string;
+  appId: string;
+  exePath: string;
+  appName: string;
+}
+
+interface QuickLaunchCancelMessage {
+  type: string;
+  requestId: string;
+  targetDeviceId: string;
+}
+
 interface ConnectRequestMessage {
   type: string;
   sessionId: string;
@@ -144,6 +190,28 @@ interface ConnectAuthMessage {
   transportCaps: string[];
 }
 
+interface ConnectChallengeOutMessage {
+  type: string;
+  sessionId: string;
+  targetClientDeviceId: string;
+  hostPublicKey: string;
+  hostChallengeNonce: string;
+  boundAuth: boolean;
+  enableEncryption: boolean;
+  webrtcSupported: boolean;
+  relayOnly: boolean;
+}
+
+interface ConnectAuthVerifiedMessage {
+  type: string;
+  sessionId: string;
+  targetClientDeviceId: string;
+  hostVersion: string;
+  candidates: Object[];
+  audioCandidates: Object[];
+  transportCaps: string[];
+}
+
 interface SessionEndMessage {
   type: string;
   sessionId: string;
@@ -163,6 +231,14 @@ interface BridgeCandidatesMessage {
 interface SessionConfirmMessage {
   type: string;
   sessionId: string;
+}
+
+interface HostRejectMessage {
+  type: string;
+  sessionId: string;
+  targetClientDeviceId: string;
+  code: string;
+  reason: string;
 }
 
 const SIGNAL_URL: string = 'wss://api.osmiumremote.org';
@@ -203,6 +279,7 @@ export class SignalClient {
 
   private lastStunHost: string = '';
   private lastStunPort: number = 0;
+  private allowRemote: boolean = false;
 
   onStateChange: ((connected: boolean, text: string) => void) | null = null;
   onRegistered: ((info: RegisteredInfo) => void) | null = null;
@@ -211,8 +288,10 @@ export class SignalClient {
   onConnectReject: ((info: ConnectRejectInfo) => void) | null = null;
   onSessionEstablished: ((sessionId: string) => void) | null = null;
   onSessionEnd: ((sessionId: string, reason: string, peerOffline: boolean) => void) | null = null;
-  onAccountRevoked: ((userId: string) => void) | null = null;
   onFatal: ((message: string) => void) | null = null;
+  onIncomingConnect: ((info: HostIncomingInfo) => void) | null = null;
+  onAccountRevoked: ((userId: string) => void) | null = null;
+  onConnectAuth: ((info: ConnectAuthInfo) => void) | null = null;
 
   constructor(deviceId: string, deviceSecret: string, deviceName: string, ltoken: string) {
     this.deviceId = DeviceIdentity.normalize(deviceId);
@@ -234,6 +313,24 @@ export class SignalClient {
       this.registeredLtoken = ltoken;
       this.sendJson(new AuthUpdateMessageWith('auth_update', ltoken));
     }
+  }
+
+  /** Advertises this device as a host that accepts incoming sessions. */
+  setAllowRemote(value: boolean): void {
+    this.allowRemote = value;
+  }
+
+  /** Tells the server that this device must not be controlled right now. */
+  sendConnectRejectToClient(sessionId: string, targetClientDeviceId: string, code: string,
+    reason: string): boolean {
+    const message: HostRejectMessage = {
+      type: 'connect_reject',
+      sessionId: sessionId,
+      targetClientDeviceId: targetClientDeviceId,
+      code: code,
+      reason: reason
+    };
+    return this.sendJson(message);
   }
 
   start(): void {
@@ -275,7 +372,7 @@ export class SignalClient {
 
   launchApp(requestId: string, targetDeviceId: string, app: QuickApp): Promise<boolean> {
     if (!this.registered || this.pendingLaunch !== null) return Promise.resolve(false);
-    const message: Record<string, string> = {
+    const message: QuickLaunchStartMessage = {
       type: 'quick_launch_start_req', requestId: requestId, targetDeviceId: targetDeviceId,
       appId: app.id, exePath: app.exePath, appName: app.name
     };
@@ -287,7 +384,7 @@ export class SignalClient {
         this.pendingLaunch = null;
         clearTimeout(timer);
         if (reply === null) {
-          const cancel: Record<string, string> = {
+          const cancel: QuickLaunchCancelMessage = {
             type: 'quick_launch_cancel', requestId: requestId, targetDeviceId: targetDeviceId
           };
           this.sendJson(cancel);
@@ -316,6 +413,38 @@ export class SignalClient {
     return this.sendJson(message);
   }
 
+  /** Registers this device as a host for a controller: host half of the ECDH handshake. */
+  sendConnectChallenge(sessionId: string, targetClientDeviceId: string, hostPublicKeyBase64: string,
+    hostChallengeNonceBase64: string, enableEncryption: boolean): boolean {
+    const message: ConnectChallengeOutMessage = {
+      type: 'connect_challenge',
+      sessionId: sessionId,
+      targetClientDeviceId: DeviceIdentity.normalize(targetClientDeviceId),
+      hostPublicKey: hostPublicKeyBase64,
+      hostChallengeNonce: hostChallengeNonceBase64,
+      boundAuth: true,
+      enableEncryption: enableEncryption,
+      webrtcSupported: false,
+      relayOnly: false
+    };
+    return this.sendJson(message);
+  }
+
+  /** Confirms the access tag and publishes this host's UDP candidates. */
+  sendConnectAuthVerified(sessionId: string, targetClientDeviceId: string, hostVersion: string,
+    candidates: Object[], audioCandidates: Object[]): boolean {
+    const message: ConnectAuthVerifiedMessage = {
+      type: 'connect_auth_verified',
+      sessionId: sessionId,
+      targetClientDeviceId: DeviceIdentity.normalize(targetClientDeviceId),
+      hostVersion: hostVersion,
+      candidates: candidates,
+      audioCandidates: audioCandidates,
+      transportCaps: ['community-relay-v2', 'community-relay-queue', 'chat-v1']
+    };
+    return this.sendJson(message);
+  }
+
   sendConnectAuth(sessionId: string, targetDeviceId: string, authTagBase64: string,
     candidates: Object[], audioCandidates: Object[]): boolean {
     const message: ConnectAuthMessage = {
@@ -325,7 +454,7 @@ export class SignalClient {
       authTag: authTagBase64,
       candidates: candidates,
       audioCandidates: audioCandidates,
-      transportCaps: []
+      transportCaps: ['community-relay-v2', 'community-relay-queue', 'chat-v1']
     };
     return this.sendJson(message);
   }
@@ -336,7 +465,7 @@ export class SignalClient {
       sessionId: sessionId,
       candidates: candidates,
       audioCandidates: audioCandidates,
-      transportCaps: []
+      transportCaps: ['community-relay-v2', 'community-relay-queue', 'chat-v1']
     };
     return this.sendJson(message);
   }
@@ -453,7 +582,7 @@ export class SignalClient {
       instanceId: this.instanceId,
       supportsDeviceIdReassign: true,
       deviceName: this.deviceName,
-      allowRemote: false,
+      allowRemote: this.allowRemote,
       clientVersion: PROTOCOL_VERSION,
       osVersion: DeviceIdentity.osVersion(),
       ltoken: this.ltoken
@@ -517,6 +646,9 @@ export class SignalClient {
     }
     const type = root.type === undefined ? '' : root.type;
     hilog.info(0x0000, 'OsmiumSignal', 'rx type=%{public}s', type);
+    if (type === 'connect_challenge') {
+      hilog.info(0x0000, 'OsmiumSignal', 'challenge %{public}s', raw);
+    }
     if (type === 'error') {
       hilog.warn(0x0000, 'OsmiumSignal', 'server error %{public}s', raw);
     }
@@ -556,9 +688,7 @@ export class SignalClient {
           this.flushSessionEnd();
           break;
         }
-        if (this.liveSessionId.length > 0 && info.accountAuthenticated) {
-          // The first frame may have rendered while signaling was offline. Confirmation is idempotent.
-          this.sendSessionConfirm(this.liveSessionId);
+        if (this.liveSessionId.length > 0) {
           const ping: PingMessage = { type: 'ping', clientTs: Date.now(), sessionIds: [this.liveSessionId] };
           this.sendJson(ping);
         }
@@ -580,15 +710,44 @@ export class SignalClient {
         }
         break;
       }
+      case 'auth_updated': {
+        break;
+      }
       case 'quick_launch_start_res': {
         this.pendingLaunch?.(root);
+        break;
+      }
+      case 'incoming_connect': {
+        const incoming = new HostIncomingInfo();
+        incoming.sessionId = root.sessionId === undefined ? '' : root.sessionId;
+        incoming.clientDeviceId = root.clientDeviceId === undefined ? '' : root.clientDeviceId;
+        incoming.clientName = root.clientName === undefined ? 'Osmium' : root.clientName;
+        incoming.clientPublicKey = root.clientPublicKey === undefined ? '' : root.clientPublicKey;
+        incoming.sameAccountVerified = root.sameAccountVerified === true;
+        incoming.sameAccountAuthSecret =
+          root.sameAccountAuthSecret === undefined ? '' : root.sameAccountAuthSecret;
+        incoming.viewOnlyRequested = root.viewOnlyRequested === true;
+        incoming.enableEncryption = root.enableEncryption !== false;
+        if (this.onIncomingConnect !== null) {
+          this.onIncomingConnect(incoming);
+        }
         break;
       }
       case 'account_revoked': {
         this.onAccountRevoked?.(root.userId ?? '');
         break;
       }
-      case 'auth_updated': {
+      case 'connect_auth': {
+        const info = new ConnectAuthInfo();
+        info.sessionId = root.sessionId === undefined ? '' : root.sessionId;
+        info.clientDeviceId = root.clientDeviceId === undefined ? '' : root.clientDeviceId;
+        info.authTag = root.authTag === undefined ? '' : root.authTag;
+        info.boundAuth = root.boundAuth === true;
+        hilog.info(0x0000, 'OsmiumSignal', 'connect_auth session=%{public}s bound=%{public}s',
+          info.sessionId, String(info.boundAuth));
+        if (this.onConnectAuth !== null) {
+          this.onConnectAuth(info);
+        }
         break;
       }
       case 'connect_challenge': {
@@ -656,8 +815,8 @@ export class SignalClient {
       case 'connect_reject': {
         const info = new ConnectRejectInfo();
         info.sessionId = root.sessionId === undefined ? '' : root.sessionId;
-        info.code = root.code === undefined ? '' : root.code;
-        info.message = root.message ?? root.reason ?? '';
+        info.code = root.code === undefined ? '' : root.code.toString();
+        info.message = root.message === undefined ? '' : root.message;
         info.cooldownMs = root.cooldownMs === undefined ? 0 : root.cooldownMs;
         if (this.onConnectReject !== null) {
           this.onConnectReject(info);

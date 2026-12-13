@@ -37,7 +37,6 @@ struct SessionPage {
   @State audioOn: boolean = true;
   @State micOn: boolean = false;
   @State keyboardOn: boolean = false;
-  @State viewOnly: boolean = false;
   @State clipboardOn: boolean = true;
   @State showTools: boolean = false;
   @State preset: number = -1;
@@ -45,24 +44,29 @@ struct SessionPage {
   @State phaseDetail: string = '正在联络目标主机';
   @State streamStarted: boolean = false;
   @State errorText: string = '';
+  @State confirmExit: boolean = false;
   @State codecLabel: string = 'H.265';
   @State resolutionText: string = '—';
   @State routeText: string = 'P2P';
+  @State framesDecoded: number = 0;
+  @State decoderNote: string = '';
   @State keyText: string = '';
   @State videoAspect: number = 0;
   @State fitW: number = 0;
   @State fitH: number = 0;
 
-  private firstFrameTimer: number = -1;
-  private outputBaseline: number = 0;
+  private statsTimer: number = -1;
   private hudTimer: number = -1;
+  private connectTimer: number = -1;
   private controller: SessionController | null = null;
   private xController: XComponentController = new XComponentController();
   private surfaceId: string = '';
   private decoderReady: boolean = false;
+  private decoderCreated: boolean = false;
   private decoderMime: number = 0;
   private decoderWidth: number = 0;
   private decoderHeight: number = 0;
+  private outputBaseline: number = -1;
   private outputSampleAt: number = 0;
   private outputSampleCount: number = -1;
   private lastRecoveryAt: number = 0;
@@ -122,6 +126,7 @@ struct SessionPage {
 
   private connectReal(): void {
     const probe = this.safeProbe();
+    this.decoderNote = '';
     let pref = 0;
     if (probe.indexOf('hevc=hw:') >= 0 || probe.indexOf('hevc=sw:') >= 0) {
       pref = 2;
@@ -132,28 +137,19 @@ struct SessionPage {
     this.forceLandscape();
 
     const params = this.sessionParams;
-    this.viewOnly = this.viewOnly || params.viewOnly;
     this.audioOn = Store.getBool('audio', true);
     const ctrl = new SessionController();
     this.controller = ctrl;
     this.startedAt = Date.now();
     ctrl.onPhase = (phase: string, detail: string) => {
-      if (this.controller !== ctrl) return;
-      if (ctrl.isViewOnly()) this.viewOnly = true;
       this.phase = phase;
       this.phaseDetail = detail;
-      if (phase === 'waiting') {
-        this.waitForFirstFrame(ctrl);
-      } else if (phase === 'streaming' && !this.streamStarted) {
-        this.streamStarted = true;
-        this.connecting = false;
-        this.scheduleHudHide();
-      }
     };
     ctrl.onSnapshot = (snap: SessionSnapshot) => {
       this.latency = snap.latencyMs;
       this.sampleOutputRate();
       this.bitrate = Math.round(snap.bitrateKbps / 100) / 10;
+      this.framesDecoded = snap.framesDecoded;
       if (this.startedAt > 0) {
         this.elapsed = Math.floor((Date.now() - this.startedAt) / 1000);
       }
@@ -186,11 +182,6 @@ struct SessionPage {
       });
     };
     ctrl.onError = (message: string) => {
-      if (this.controller !== ctrl) return;
-      this.stopWaiting();
-      this.releaseDecoder();
-      this.pendingCodecId = 0;
-      this.streamStarted = false;
       this.errorText = this.friendlyError(message);
       this.connecting = false;
     };
@@ -224,7 +215,7 @@ struct SessionPage {
         customBitrate = Number.isNaN(parsed) ? 0 : Math.round(parsed * 1000);
       }
     }
-    ctrl.start(params, targetW, targetH, targetFps, pref, customBitrate, this.viewOnly).catch((err: Error) => {
+    ctrl.start(params, targetW, targetH, targetFps, pref, customBitrate, params.viewOnly).catch((err: Error) => {
       if (this.controller !== ctrl) return;
       this.errorText = this.tr('连接异常') + '：' + err.message;
       this.connecting = false;
@@ -295,25 +286,39 @@ struct SessionPage {
       this.decoderWidth === width && this.decoderHeight === height) {
       return;
     }
-    this.releaseDecoder();
-    try {
-      this.decoderReady = dec.create(this.surfaceId, codecId, width, height) === true;
-    } catch (e) {
+    if (this.decoderCreated) {
+      try {
+        dec.release();
+      } catch (e) {
+      }
+      this.decoderCreated = false;
       this.decoderReady = false;
     }
-    if (!this.decoderReady) {
-      this.controller?.videoFailed('解码器创建失败');
-      return;
+    const mime = codecId === 2 ? 2 : 1;
+    let ok = false;
+    try {
+      ok = dec.create(this.surfaceId, mime, width, height);
+      this.decoderCreated = true;
+    } catch (e) {
+      ok = false;
     }
-    // Native counters can span multiple decoders, including a retry on the same page.
-    this.outputBaseline = this.outputCount();
-    this.outputSampleCount = this.outputBaseline;
-    this.outputSampleAt = Date.now();
-    this.lastRecoveryAt = this.outputSampleAt;
     this.decoderMime = codecId;
-    this.decoderWidth = width;
-    this.decoderHeight = height;
-    this.controller?.requestIdr();
+    this.decoderReady = ok;
+    if (!ok) {
+      this.decoderNote = '解码器创建失败';
+    } else {
+      // Native counters can span multiple decoders, including a retry on the same page.
+      this.outputBaseline = this.outputCount();
+      this.outputSampleCount = this.outputBaseline;
+      this.outputSampleAt = Date.now();
+      this.lastRecoveryAt = this.outputSampleAt;
+      this.decoderWidth = width;
+      this.decoderHeight = height;
+      const ctrl = this.controller;
+      if (ctrl !== null) {
+        ctrl.requestIdr();
+      }
+    }
   }
 
   private sampleOutputRate(): void {
@@ -346,44 +351,10 @@ struct SessionPage {
     return Number(out[1]);
   }
 
-  private waitForFirstFrame(ctrl: SessionController): void {
-    this.stopWaiting();
-    const deadline = Date.now() + 15000;
-    this.firstFrameTimer = setInterval(() => {
-      if (this.controller !== ctrl) return;
-      if (this.decoderReady && this.outputBaseline >= 0 && this.outputCount() > this.outputBaseline) {
-        this.stopWaiting();
-        ctrl.firstFrameRendered();
-        return;
-      }
-      if (Date.now() >= deadline) {
-        this.stopWaiting();
-        ctrl.videoFailed('等待首帧超时，请重试');
-      }
-    }, 100);
-  }
-
-  private stopWaiting(): void {
-    if (this.firstFrameTimer !== -1) {
-      clearInterval(this.firstFrameTimer);
-      this.firstFrameTimer = -1;
-    }
-  }
-
-  private releaseDecoder(): void {
-    if (this.decoderReady) {
-      try {
-        dec.release();
-      } catch (e) {
-      }
-    }
-    this.decoderReady = false;
-  }
-
   private pushVideoFrame(data: Uint8Array, isKey: boolean): void {
     if (this.decoderReady) {
       try {
-        const queued = dec.pushFrame(data, 0, data.length, isKey);
+        const queued: number = dec.pushFrame(data, 0, data.length, isKey) as number;
         if (queued < 0 && Date.now() - this.lastRecoveryAt >= 400) {
           this.lastRecoveryAt = Date.now();
           this.controller?.requestIdr();
@@ -401,10 +372,15 @@ struct SessionPage {
           this.pushedFrames, String(isKey), data.length, stats);
       }
     }
+    if (!this.streamStarted) {
+      this.streamStarted = true;
+      this.connecting = false;
+      this.scheduleHudHide();
+    }
   }
 
   private handleTouch(event: TouchEvent): void {
-    if (this.viewOnly || !this.streamStarted || event.touches.length === 0) {
+    if (event.touches.length === 0) {
       return;
     }
     const ctrl = this.controller;
@@ -501,9 +477,14 @@ struct SessionPage {
     if (old !== null) {
       old.stop();
     }
-    this.stopWaiting();
-    this.releaseDecoder();
-    this.pendingCodecId = 0;
+    if (this.decoderCreated) {
+      try {
+        dec.release();
+      } catch (e) {
+      }
+    }
+    this.decoderCreated = false;
+    this.decoderReady = false;
     this.streamStarted = false;
     this.errorText = '';
     this.connecting = true;
@@ -513,9 +494,14 @@ struct SessionPage {
   }
 
   aboutToDisappear(): void {
-    this.stopWaiting();
+    if (this.statsTimer >= 0) {
+      clearInterval(this.statsTimer);
+    }
     if (this.hudTimer >= 0) {
       clearTimeout(this.hudTimer);
+    }
+    if (this.connectTimer >= 0) {
+      clearTimeout(this.connectTimer);
     }
     this.cancelLongPress();
     const ctrl = this.controller;
@@ -523,8 +509,14 @@ struct SessionPage {
     if (ctrl !== null) {
       ctrl.stop();
     }
-    this.releaseDecoder();
-    this.pendingCodecId = 0;
+    if (this.decoderCreated) {
+      try {
+        dec.release();
+      } catch (e) {
+      }
+      this.decoderCreated = false;
+      this.decoderReady = false;
+    }
     this.restoreOrientation();
     const context = getContext(this) as common.UIAbilityContext;
     SystemBars.setImmersive(context, false);
@@ -572,23 +564,12 @@ struct SessionPage {
   }
 
   private disconnect(): void {
-    AlertDialog.show({
-      title: this.tr('结束会话'),
-      message: this.trf('确定要断开与「{0}」的连接吗？', this.deviceName),
-      autoCancel: true,
-      primaryButton: {
-        value: this.tr('继续串流'),
-        action: () => {
-        }
-      },
-      secondaryButton: {
-        value: this.tr('断开'),
-        fontColor: C.red,
-        action: () => {
-          router.back();
-        }
-      }
-    });
+    // Leaving a session that never came up needs no confirmation.
+    if (!this.streamStarted) {
+      router.back();
+      return;
+    }
+    this.confirmExit = true;
   }
 
   private dockActive(role: string): boolean {
@@ -605,7 +586,6 @@ struct SessionPage {
   }
 
   private onDockTap(role: string): void {
-    if (this.viewOnly && (role === 'pointer' || role === 'keyboard')) return;
     if (role === 'pointer') {
       promptAction.showToast({ message: this.tr('已切换为屏幕点控') });
     } else if (role === 'keyboard') {
@@ -689,18 +669,18 @@ struct SessionPage {
       AppIcon({
         name: icon,
         iconSize: 19,
-        color: role === 'danger' ? '#FF8A80' : (this.dockActive(role) ? Color.White : '#C4D2E6'),
+        color: role === 'danger' ? '#FF8A80' : (this.dockActive(role) ? Color.White : '#A6FFFFFF'),
         strokeWidth: 1.9
       })
       Text(this.tr(label))
         .fontSize(9)
-        .fontColor(role === 'danger' ? '#FF8A80' : (this.dockActive(role) ? Color.White : '#C4D2E6'))
+        .fontColor(role === 'danger' ? '#FF8A80' : (this.dockActive(role) ? Color.White : '#99FFFFFF'))
     }
-    .width(56)
+    .width(58)
     .height(48)
     .justifyContent(FlexAlign.Center)
-    .borderRadius(14)
-    .backgroundColor(this.dockActive(role) ? '#33FFFFFF' : '#00000000')
+    .borderRadius(12)
+    .backgroundColor(this.dockActive(role) ? '#1FFFFFFF' : '#00000000')
     .onClick(() => this.onDockTap(role))
   }
 
@@ -710,16 +690,20 @@ struct SessionPage {
       Text(this.tr(label))
         .fontSize(13)
         .fontWeight(this.preset === index ? FontWeight.Medium : FontWeight.Normal)
-        .fontColor(this.preset === index ? Color.White : C.text(this.isDark))
+        .fontColor(this.preset === index ? Color.White : '#B3FFFFFF')
       Text(detail)
         .fontSize(9.5)
-        .fontColor(this.preset === index ? '#CCFFFFFF' : C.text3(this.isDark))
+        .fontColor(this.preset === index ? '#99FFFFFF' : '#66FFFFFF')
     }
     .layoutWeight(1)
     .height(54)
     .justifyContent(FlexAlign.Center)
-    .borderRadius(13)
-    .backgroundColor(this.preset === index ? C.brand : (this.isDark ? '#1B2130' : '#F4F7FC'))
+    .borderRadius(12)
+    .backgroundColor(this.preset === index ? '#26FFFFFF' : '#0DFFFFFF')
+    .border({
+      width: 0.7,
+      color: this.preset === index ? '#4DFFFFFF' : '#14FFFFFF'
+    })
     .onClick(() => {
       const width = this.presetWidths[index];
       if (this.controller?.setVideoMode(width, width * 9 / 16, this.presetRates[index])) {
@@ -735,11 +719,11 @@ struct SessionPage {
         Column({ space: 3 }) {
           Text(this.tr('串流设置'))
             .fontSize(18)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(C.text(this.isDark))
+            .fontWeight(FontWeight.Medium)
+            .fontColor(Color.White)
           Text(this.deviceName + ' · ' + this.durationText())
             .fontSize(11)
-            .fontColor(C.text3(this.isDark))
+            .fontColor('#8CFFFFFF')
         }
         .alignItems(HorizontalAlign.Start)
         .layoutWeight(1)
@@ -752,7 +736,7 @@ struct SessionPage {
         }
         .padding({ left: 9, right: 10, top: 5, bottom: 5 })
         .borderRadius(9)
-        .backgroundColor(C.greenSoft(this.isDark))
+        .backgroundColor('#14FFFFFF')
       }
       .width('100%')
 
@@ -768,9 +752,8 @@ struct SessionPage {
         ToggleRow({
           icon: 'volume',
           title: '音频转发',
-          accent: C.green,
           isOn: this.audioOn,
-          isDark: this.isDark,
+          isDark: true,
           onToggle: (value: boolean) => {
             this.audioOn = value;
             this.controller?.setAudioEnabled(value);
@@ -779,9 +762,8 @@ struct SessionPage {
         ToggleRow({
           icon: 'mic',
           title: '麦克风',
-          accent: C.pink,
           isOn: this.micOn,
-          isDark: this.isDark,
+          isDark: true,
           onToggle: (value: boolean) => {
             this.micOn = value;
           }
@@ -789,9 +771,8 @@ struct SessionPage {
         ToggleRow({
           icon: 'copy',
           title: '剪贴板同步',
-          accent: C.purple,
           isOn: this.clipboardOn,
-          isDark: this.isDark,
+          isDark: true,
           showDivider: false,
           onToggle: (value: boolean) => {
             this.clipboardOn = value;
@@ -799,23 +780,23 @@ struct SessionPage {
         })
       }
       .width('100%')
-      .borderRadius(16)
-      .backgroundColor(this.isDark ? '#141A26' : '#F7F9FD')
+      .borderRadius(14)
+      .backgroundColor('#14FFFFFF')
       .clip(true)
 
       Row({ space: 10 }) {
         Row({ space: 6 }) {
-          AppIcon({ name: 'logout', iconSize: 16, color: C.red, strokeWidth: 2 })
+          AppIcon({ name: 'logout', iconSize: 16, color: '#FF8A80', strokeWidth: 2 })
           Text(this.tr('断开连接'))
             .fontSize(14)
             .fontWeight(FontWeight.Medium)
-            .fontColor(C.red)
+            .fontColor('#FF8A80')
         }
         .justifyContent(FlexAlign.Center)
         .layoutWeight(1)
-        .height(48)
-        .borderRadius(15)
-        .backgroundColor(C.redSoft(this.isDark))
+        .height(46)
+        .borderRadius(14)
+        .backgroundColor('#1AFF8A80')
         .onClick(() => {
           this.showTools = false;
           this.disconnect();
@@ -843,8 +824,14 @@ struct SessionPage {
               this.onSurfaceReady();
             })
             .onDestroy(() => {
-              this.surfaceId = '';
-              this.releaseDecoder();
+              if (this.decoderCreated) {
+                try {
+                  dec.release();
+                } catch (e) {
+                }
+                this.decoderCreated = false;
+                this.decoderReady = false;
+              }
             })
             .onTouch((event: TouchEvent) => {
               this.handleTouch(event);
@@ -870,7 +857,7 @@ struct SessionPage {
           this.recomputeFit();
         })
 
-      if (this.streamStarted && this.hud) {
+      if (this.hud) {
         // Scrim keeps HUD text readable over the remote desktop.
         Column()
           .width('100%')
@@ -890,7 +877,7 @@ struct SessionPage {
               buttonSize: 38,
               iconSize: 18,
               fg: Color.White,
-              bg: '#40101828',
+              bg: '#33000000',
               onTap: () => this.disconnect()
             })
 
@@ -899,7 +886,7 @@ struct SessionPage {
                 Circle()
                   .width(6)
                   .height(6)
-                  .fill(C.green)
+                  .fill(this.streamStarted ? C.green : '#FFB74D')
                 Text(this.deviceName)
                   .fontSize(14)
                   .fontWeight(FontWeight.Medium)
@@ -909,30 +896,38 @@ struct SessionPage {
 
               Text(this.routeText + ' · AES-256 · ' + this.durationText())
                 .fontSize(9.5)
-                .fontColor('#A9C0DE')
+                .fontColor('#99FFFFFF')
             }
             .alignItems(HorizontalAlign.Start)
             .layoutWeight(1)
 
             Row({ space: 8 }) {
-              Row({ space: 4 }) {
-                AppIcon({ name: 'signal', iconSize: 11, color: this.latencyColor(), strokeWidth: 2 })
-                Text(this.latency.toString() + ' ms')
+              if (this.streamStarted) {
+                Row({ space: 4 }) {
+                  AppIcon({ name: 'signal', iconSize: 11, color: this.latencyColor(), strokeWidth: 2 })
+                  Text(this.latency.toString() + ' ms')
+                    .fontSize(10)
+                    .fontColor('#D9FFFFFF')
+                }
+                Divider()
+                  .vertical(true)
+                  .height(12)
+                  .color('#26FFFFFF')
+                Text(this.fps.toString() + ' FPS')
                   .fontSize(10)
-                  .fontColor(this.latencyColor())
+                  .fontColor('#D9FFFFFF')
+              } else {
+                Text(this.deviceId)
+                  .fontSize(10)
+                  .fontColor('#99FFFFFF')
+                  .letterSpacing(0.5)
               }
-              Divider()
-                .vertical(true)
-                .height(12)
-                .color('#33FFFFFF')
-              Text(this.fps.toString() + ' FPS')
-                .fontSize(10)
-                .fontColor('#DCE8FF')
             }
-            .padding({ left: 10, right: 10, top: 7, bottom: 7 })
+            .height(28)
+            .padding({ left: 10, right: 10 })
             .borderRadius(10)
-            .backgroundColor('#40101828')
-            .border({ width: 0.7, color: '#26FFFFFF' })
+            .backgroundColor('#33000000')
+            .border({ width: 0.7, color: '#1FFFFFFF' })
             .onClick(() => {
               this.statsOpen = !this.statsOpen;
             })
@@ -942,7 +937,7 @@ struct SessionPage {
               buttonSize: 38,
               iconSize: 18,
               fg: Color.White,
-              bg: '#40101828',
+              bg: '#33000000',
               onTap: () => {
                 this.showTools = true;
               }
@@ -957,31 +952,25 @@ struct SessionPage {
         .hitTestBehavior(HitTestMode.None)
 
         // Stats OSD
-        if (this.statsOpen) {
+        if (this.statsOpen && this.errorText.length === 0 && !this.connecting) {
           Column() {
             Column({ space: 9 }) {
               Row() {
-                Row({ space: 5 }) {
-                  AppIcon({ name: 'signal', iconSize: 12, color: C.cyan, strokeWidth: 2 })
-                  Text(this.tr('实时状态'))
-                    .fontSize(11)
-                    .fontWeight(FontWeight.Medium)
-                    .fontColor(Color.White)
-                }
+                Text(this.tr('实时状态'))
+                  .fontSize(11)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor('#E6FFFFFF')
                 Blank()
                 Text(this.codecLabel)
                   .fontSize(9)
-                  .fontColor('#93C5FD')
-                  .padding({ left: 5, right: 5, top: 2, bottom: 2 })
-                  .borderRadius(4)
-                  .backgroundColor('#1A60A5FA')
+                  .fontColor('#99FFFFFF')
               }
               .width('100%')
 
               Row() {
                 Text(this.tr('延迟'))
                   .fontSize(11)
-                  .fontColor('#8FA3BF')
+                  .fontColor('#8CFFFFFF')
                 Blank()
                 Text(this.latency.toString() + ' ms')
                   .fontSize(11.5)
@@ -993,60 +982,52 @@ struct SessionPage {
               Row() {
                 Text(this.tr('帧率'))
                   .fontSize(11)
-                  .fontColor('#8FA3BF')
+                  .fontColor('#8CFFFFFF')
                 Blank()
                 Text(this.fps.toString() + ' FPS')
                   .fontSize(11.5)
                   .fontWeight(FontWeight.Medium)
-                  .fontColor(C.green)
+                  .fontColor('#E6FFFFFF')
               }
               .width('100%')
 
               Row() {
                 Text(this.tr('码率'))
                   .fontSize(11)
-                  .fontColor('#8FA3BF')
+                  .fontColor('#8CFFFFFF')
                 Blank()
                 Text(this.bitrate.toString() + ' Mbps')
                   .fontSize(11.5)
                   .fontWeight(FontWeight.Medium)
-                  .fontColor('#DCE8FF')
+                  .fontColor('#E6FFFFFF')
               }
               .width('100%')
 
               Row() {
                 Text(this.tr('分辨率'))
                   .fontSize(11)
-                  .fontColor('#8FA3BF')
+                  .fontColor('#8CFFFFFF')
                 Blank()
                 Text(this.resolutionText)
                   .fontSize(11.5)
                   .fontWeight(FontWeight.Medium)
-                  .fontColor('#DCE8FF')
+                  .fontColor('#E6FFFFFF')
               }
               .width('100%')
 
               Divider()
-                .strokeWidth(0.6)
-                .color('#26FFFFFF')
+                .strokeWidth(0.5)
+                .color('#1FFFFFFF')
 
-              Row({ space: 6 }) {
-                Text(this.routeText.indexOf('P2P') >= 0 ? 'P2P' : 'RELAY')
-                  .fontSize(9)
-                  .fontColor('#4ADE80')
-                Text('AES-256')
-                  .fontSize(9)
-                  .fontColor('#93C5FD')
-                Text(this.codecLabel)
-                  .fontSize(9)
-                  .fontColor('#C4B5FD')
-              }
+              Text((this.routeText.indexOf('P2P') >= 0 ? 'P2P' : 'RELAY') + ' · AES-256 · ' + this.codecLabel)
+                .fontSize(9)
+                .fontColor('#66FFFFFF')
             }
-            .width(176)
+            .width(168)
             .padding(12)
-            .borderRadius(16)
-            .backgroundColor('#E60B1220')
-            .border({ width: 0.8, color: '#26FFFFFF' })
+            .borderRadius(14)
+            .backgroundColor('#E6141416')
+            .border({ width: 0.7, color: '#1FFFFFFF' })
             .shadow({ radius: 18, color: '#66000000', offsetX: 0, offsetY: 8 })
           }
           .width('100%')
@@ -1057,35 +1038,30 @@ struct SessionPage {
         }
 
         // Bottom control dock
-        Column() {
-          Row({ space: 2 }) {
-            if (this.viewOnly) {
-              Text(this.tr('仅观看'))
-                .fontSize(12)
-                .fontColor('#DCE8FF')
-                .padding({ left: 12, right: 12 })
-            } else {
+        if (this.errorText.length === 0 && !this.connecting) {
+          Column() {
+            Row({ space: 2 }) {
               this.dockButton('mouse', '点控', 'pointer')
               this.dockButton('keyboard', '键盘', 'keyboard')
+              this.dockButton('camera', '截图', 'normal')
+              this.dockButton('settings', '设置', 'settings')
+              this.dockButton('logout', '断开', 'danger')
             }
-            this.dockButton('camera', '截图', 'normal')
-            this.dockButton('settings', '设置', 'settings')
-            this.dockButton('logout', '断开', 'danger')
+            .padding(6)
+            .borderRadius(20)
+            .backgroundColor('#E6141416')
+            .border({ width: 0.7, color: '#1FFFFFFF' })
+            .shadow({ radius: 24, color: '#80000000', offsetX: 0, offsetY: 12 })
           }
-          .padding(6)
-          .borderRadius(24)
-          .backgroundColor('#E60B1220')
-          .border({ width: 0.8, color: '#26FFFFFF' })
-          .shadow({ radius: 24, color: '#80000000', offsetX: 0, offsetY: 12 })
+          .width('100%')
+          .height('100%')
+          .justifyContent(FlexAlign.End)
+          .padding({ bottom: 54 })
+          .hitTestBehavior(HitTestMode.None)
         }
-        .width('100%')
-        .height('100%')
-        .justifyContent(FlexAlign.End)
-        .padding({ bottom: 64 })
-        .hitTestBehavior(HitTestMode.None)
       }
 
-      if (this.streamStarted && !this.viewOnly && this.keyboardOn) {
+      if (this.keyboardOn) {
         Column() {
           Row({ space: 8 }) {
             TextInput({
@@ -1111,15 +1087,15 @@ struct SessionPage {
               })
 
             Row({ space: 3 }) {
-              AppIcon({ name: 'chevronDown', iconSize: 14, color: '#DCE8FF', strokeWidth: 2 })
+              AppIcon({ name: 'chevronDown', iconSize: 14, color: '#D9FFFFFF', strokeWidth: 2 })
               Text(this.tr('收起'))
                 .fontSize(12)
-                .fontColor('#DCE8FF')
+                .fontColor('#D9FFFFFF')
             }
             .justifyContent(FlexAlign.Center)
             .height(44)
             .padding({ left: 10, right: 12 })
-            .borderRadius(13)
+            .borderRadius(12)
             .backgroundColor('#1AFFFFFF')
             .onClick(() => this.closeKeyboard())
 
@@ -1130,21 +1106,21 @@ struct SessionPage {
               .textAlign(TextAlign.Center)
               .width(64)
               .height(44)
-              .borderRadius(13)
+              .borderRadius(12)
               .backgroundColor(C.brand)
               .onClick(() => this.submitKeyText())
           }
           .width('100%')
           .padding(8)
-          .borderRadius(18)
-          .backgroundColor('#F20B1220')
-          .border({ width: 0.8, color: '#26FFFFFF' })
+          .borderRadius(16)
+          .backgroundColor('#F2141416')
+          .border({ width: 0.7, color: '#1FFFFFFF' })
           .shadow({ radius: 20, color: '#80000000', offsetX: 0, offsetY: 10 })
         }
         .width('100%')
         .height('100%')
         .justifyContent(FlexAlign.End)
-        .padding({ left: 14, right: 14, bottom: 122 })
+        .padding({ left: 14, right: 14, bottom: 112 })
         .hitTestBehavior(HitTestMode.None)
       }
 
@@ -1183,22 +1159,22 @@ struct SessionPage {
             .fontColor(Color.White)
           Text(this.phase + ' · ' + this.deviceName + ' · ' + this.deviceId)
             .fontSize(11)
-            .fontColor('#8FA3BF')
+            .fontColor('#99FFFFFF')
           Row({ space: 5 }) {
-            AppIcon({ name: 'shieldCheck', iconSize: 12, color: C.green, strokeWidth: 2 })
+            AppIcon({ name: 'shieldCheck', iconSize: 12, color: '#66E3A0', strokeWidth: 2 })
             Text(this.tr('端到端加密握手'))
               .fontSize(10)
-              .fontColor('#6EE7B7')
+              .fontColor('#66E3A0')
           }
           .padding({ left: 10, right: 11, top: 6, bottom: 6 })
           .borderRadius(9)
-          .backgroundColor('#1A4ADE80')
+          .backgroundColor('#1A66E3A0')
           .margin({ top: 4 })
         }
         .width('100%')
         .height('100%')
         .justifyContent(FlexAlign.Center)
-        .backgroundColor('#E6080B12')
+        .backgroundColor('#E608080A')
       }
 
       if (this.errorText.length > 0) {
@@ -1213,17 +1189,17 @@ struct SessionPage {
           }
           Text(this.tr(this.errorText))
             .fontSize(12.5)
-            .fontColor('#B9C7DC')
+            .fontColor('#99FFFFFF')
             .textAlign(TextAlign.Center)
             .maxLines(4)
           Row({ space: 10 }) {
             Text(this.tr('返回'))
               .fontSize(14)
-              .fontColor('#DCE8FF')
+              .fontColor('#E6FFFFFF')
               .textAlign(TextAlign.Center)
               .layoutWeight(1)
               .height(44)
-              .borderRadius(14)
+              .borderRadius(12)
               .backgroundColor('#1AFFFFFF')
               .onClick(() => router.back())
             Text(this.tr('重试'))
@@ -1233,8 +1209,8 @@ struct SessionPage {
               .textAlign(TextAlign.Center)
               .layoutWeight(1)
               .height(44)
-              .borderRadius(14)
-              .backgroundColor('#3B82F6')
+              .borderRadius(12)
+              .backgroundColor(C.brand)
               .onClick(() => this.retryConnect())
           }
           .width('100%')
@@ -1243,8 +1219,69 @@ struct SessionPage {
         .width(300)
         .padding(20)
         .borderRadius(20)
-        .backgroundColor('#F00B1220')
-        .border({ width: 0.8, color: '#33FFFFFF' })
+        .backgroundColor('#F0141416')
+        .border({ width: 0.7, color: '#1FFFFFFF' })
+        .shadow({ radius: 26, color: '#99000000', offsetX: 0, offsetY: 12 })
+      }
+
+      // Disconnect confirmation, drawn in-page so it keeps the session's dark
+      // material instead of the system's light alert.
+      if (this.confirmExit) {
+        Column()
+          .width('100%')
+          .height('100%')
+          .backgroundColor('#99000000')
+          .onClick(() => {
+            this.confirmExit = false;
+          })
+
+        Column({ space: 14 }) {
+          Text(this.tr('结束会话'))
+            .fontSize(16)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(Color.White)
+
+          Text(this.trf('确定要断开与「{0}」的连接吗？', this.deviceName))
+            .fontSize(12.5)
+            .fontColor('#99FFFFFF')
+            .textAlign(TextAlign.Center)
+            .lineHeight(19)
+            .maxLines(3)
+
+          Row({ space: 10 }) {
+            Text(this.tr('继续串流'))
+              .fontSize(14)
+              .fontColor('#E6FFFFFF')
+              .textAlign(TextAlign.Center)
+              .layoutWeight(1)
+              .height(42)
+              .borderRadius(12)
+              .backgroundColor('#1AFFFFFF')
+              .onClick(() => {
+                this.confirmExit = false;
+              })
+            Text(this.tr('断开'))
+              .fontSize(14)
+              .fontWeight(FontWeight.Medium)
+              .fontColor('#FF8A80')
+              .textAlign(TextAlign.Center)
+              .layoutWeight(1)
+              .height(42)
+              .borderRadius(12)
+              .backgroundColor('#1FFF8A80')
+              .onClick(() => {
+                this.confirmExit = false;
+                router.back();
+              })
+          }
+          .width('100%')
+          .margin({ top: 4 })
+        }
+        .width(292)
+        .padding(20)
+        .borderRadius(18)
+        .backgroundColor('#F0141416')
+        .border({ width: 0.7, color: '#1FFFFFFF' })
         .shadow({ radius: 26, color: '#99000000', offsetX: 0, offsetY: 12 })
       }
     }
@@ -1254,7 +1291,7 @@ struct SessionPage {
     .bindSheet($$this.showTools, this.toolsSheet(), {
       height: 430,
       dragBar: true,
-      backgroundColor: this.isDark ? '#151A25' : '#FFFFFF',
+      backgroundColor: '#141416',
       onDisappear: () => {
         this.showTools = false;
       }

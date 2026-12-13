@@ -215,165 +215,188 @@ export struct LoginView {
     Scroll() {
       Row() {
         Column() {
-        Column({ space: 8 }) {
-          Image($r('app.media.osmium_logo'))
-            .width(72)
-            .height(72)
-            .objectFit(ImageFit.Contain)
-            .borderRadius(18)
+          // Compact brand row instead of a centred splash: the account form is
+          // the content, so the logo only has to identify the app.
+          Row({ space: 11 }) {
+            Image($r('app.media.osmium_logo'))
+              .width(44)
+              .height(44)
+              .objectFit(ImageFit.Contain)
+              .borderRadius(11)
 
-          Text('Osmium')
-            .fontSize(30)
+            Column({ space: 2 }) {
+              Text('Osmium')
+                .fontSize(20)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(C.text(this.isDark))
+              Text(this.tr('远程桌面与游戏串流'))
+                .fontSize(TextStyles.tiny)
+                .fontColor(C.text3(this.isDark))
+            }
+            .alignItems(HorizontalAlign.Start)
+
+            Blank()
+          }
+          .width('100%')
+          .height(56)
+          .padding({ top: 4 })
+
+          Text(this.tr('登录账号'))
+            .fontSize(26)
             .fontWeight(FontWeight.Bold)
             .fontColor(C.text(this.isDark))
-            .margin({ top: 10 })
+            .width('100%')
+            .margin({ top: 30 })
 
-          Text(this.tr('远程桌面与游戏串流'))
+          Text(this.tr('登录后即可同步设备、连接记录与快捷启动'))
             .fontSize(TextStyles.body2)
             .fontColor(C.text2(this.isDark))
-        }
-        .width('100%')
-        .alignItems(HorizontalAlign.Center)
-        .margin({ top: 44, bottom: 30 })
+            .width('100%')
+            .margin({ top: 6, bottom: 20 })
 
-        Column({ space: 0 }) {
-          Text(this.tr('邮箱'))
-            .fontSize(TextStyles.caption)
-            .fontColor(C.text2(this.isDark))
-          Row({ space: 8 }) {
-            AppIcon({ name: 'mail', iconSize: 18, color: C.text3(this.isDark), strokeWidth: 1.8 })
-            TextInput({ placeholder: 'name@example.com', text: this.email })
-              .placeholderColor(C.text3(this.isDark))
-              .fontColor(C.text(this.isDark))
-              .fontSize(TextStyles.body)
-              .backgroundColor(Color.Transparent)
-              .padding(0)
-              .height(48)
-              .layoutWeight(1)
-              .type(InputType.Email)
-              .enterKeyType(EnterKeyType.Next)
-              .onChange((value: string) => {
-                this.email = value;
-                this.error = '';
-              })
-          }
-          .width('100%')
-          .padding({ left: 12, right: 12 })
-          .height(48)
-          .borderRadius(C.radiusSmall)
-          .backgroundColor(C.fill(this.isDark))
-          .margin({ top: 6 })
+          Column() {
+            Row({ space: 10 }) {
+              AppIcon({ name: 'mail', iconSize: 17, color: C.text3(this.isDark), strokeWidth: 1.8 })
+              TextInput({ placeholder: this.tr('邮箱'), text: this.email })
+                .placeholderColor(C.text3(this.isDark))
+                .fontColor(C.text(this.isDark))
+                .fontSize(TextStyles.body2)
+                .backgroundColor(Color.Transparent)
+                .padding(0)
+                .height(52)
+                .layoutWeight(1)
+                .type(InputType.Email)
+                .enterKeyType(EnterKeyType.Next)
+                .onChange((value: string) => {
+                  this.email = value;
+                  this.error = '';
+                })
+            }
+            .width('100%')
+            .padding({ left: 14, right: 14 })
+            .height(52)
 
-          Text(this.tr('密码'))
-            .fontSize(TextStyles.caption)
-            .fontColor(C.text2(this.isDark))
-            .margin({ top: 16 })
-          Row({ space: 8 }) {
-            AppIcon({ name: 'lock', iconSize: 18, color: C.text3(this.isDark), strokeWidth: 1.8 })
-            TextInput({ placeholder: this.tr('Osmium 账号密码'), text: this.password })
-              .placeholderColor(C.text3(this.isDark))
-              .fontColor(C.text(this.isDark))
-              .fontSize(TextStyles.body)
-              .backgroundColor(Color.Transparent)
-              .padding(0)
-              .height(48)
-              .layoutWeight(1)
-              .type(this.showPassword ? InputType.Normal : InputType.Password)
-              .showPasswordIcon(false)
-              .enterKeyType(EnterKeyType.Done)
-              .onChange((value: string) => {
-                this.password = value;
-                this.error = '';
-              })
-              .onSubmit(() => {
-                this.submit();
-              })
-            Stack() {
-              AppIcon({
-                name: this.showPassword ? 'eyeOff' : 'eye',
-                iconSize: 18,
-                color: C.text3(this.isDark),
-                strokeWidth: 1.8
+            Divider()
+              .strokeWidth(0.5)
+              .color(C.line(this.isDark))
+              .margin({ left: 41, right: 14 })
+
+            Row({ space: 10 }) {
+              AppIcon({ name: 'lock', iconSize: 17, color: C.text3(this.isDark), strokeWidth: 1.8 })
+              TextInput({ placeholder: this.tr('密码'), text: this.password })
+                .placeholderColor(C.text3(this.isDark))
+                .fontColor(C.text(this.isDark))
+                .fontSize(TextStyles.body2)
+                .backgroundColor(Color.Transparent)
+                .padding(0)
+                .height(52)
+                .layoutWeight(1)
+                .type(this.showPassword ? InputType.Normal : InputType.Password)
+                .showPasswordIcon(false)
+                .enterKeyType(EnterKeyType.Done)
+                .onChange((value: string) => {
+                  this.password = value;
+                  this.error = '';
+                })
+                .onSubmit(() => {
+                  this.submit();
+                })
+              Stack() {
+                AppIcon({
+                  name: this.showPassword ? 'eyeOff' : 'eye',
+                  iconSize: 17,
+                  color: C.text3(this.isDark),
+                  strokeWidth: 1.8
+                })
+              }
+              .width(30)
+              .height(38)
+              .onClick(() => {
+                this.showPassword = !this.showPassword;
               })
             }
-            .width(32)
-            .height(40)
-            .onClick(() => {
-              this.showPassword = !this.showPassword;
-            })
+            .width('100%')
+            .padding({ left: 14, right: 10 })
+            .height(52)
           }
           .width('100%')
-          .padding({ left: 12, right: 8 })
-          .height(48)
-          .borderRadius(C.radiusSmall)
-          .backgroundColor(C.fill(this.isDark))
-          .margin({ top: 6 })
+          .borderRadius(14)
+          .backgroundColor(C.card(this.isDark))
+          .border({ width: 0.5, color: C.line(this.isDark) })
+          .clip(true)
 
           if (this.error.length > 0) {
             Row({ space: 6 }) {
-              AppIcon({ name: 'alert', iconSize: 14, color: C.red, strokeWidth: 2 })
+              AppIcon({ name: 'alert', iconSize: 13, color: C.red, strokeWidth: 2 })
               Text(this.tr(this.error))
                 .fontSize(TextStyles.caption)
                 .fontColor(C.red)
                 .layoutWeight(1)
             }
             .width('100%')
+            .padding({ left: 2 })
             .margin({ top: 12 })
           }
 
           Row({ space: 8 }) {
             if (this.loading) {
               LoadingProgress()
-                .width(20)
-                .height(20)
+                .width(18)
+                .height(18)
                 .color(Color.White)
             }
             Text(this.loading ? this.tr('正在登录') : this.tr('登录'))
-              .fontSize(TextStyles.body)
+              .fontSize(TextStyles.body2)
               .fontWeight(FontWeight.Medium)
               .fontColor(Color.White)
           }
           .justifyContent(FlexAlign.Center)
           .width('100%')
-          .height(48)
-          .borderRadius(24)
+          .height(46)
+          .borderRadius(12)
           .backgroundColor(C.brand)
           .opacity(this.loading ? 0.7 : 1)
-          .margin({ top: 24 })
+          .margin({ top: 18 })
           .onClick(() => {
             this.submit();
           })
-        }
-        .width('100%')
-        .alignItems(HorizontalAlign.Start)
-        .padding({ left: 20, right: 20, top: 20, bottom: 8 })
-        .borderRadius(16)
-        .backgroundColor(C.card(this.isDark))
-        .border({ width: 0.5, color: C.line(this.isDark) })
 
-        Text(this.tr('登录即表示同意《服务条款》与《隐私政策》'))
-          .fontSize(TextStyles.tiny)
-          .fontColor(C.text3(this.isDark))
+          Row({ space: 6 }) {
+            Text(this.tr('还没有账号？'))
+              .fontSize(TextStyles.tiny)
+              .fontColor(C.text3(this.isDark))
+            Text(this.tr('前往官网注册'))
+              .fontSize(TextStyles.tiny)
+              .fontColor(C.brand)
+              .onClick(() => this.openHomepage())
+          }
           .width('100%')
-          .textAlign(TextAlign.Center)
-          .margin({ top: 24 })
+          .justifyContent(FlexAlign.Center)
+          .margin({ top: 20 })
 
-        Row({ space: 5 }) {
-          Circle()
-            .width(5)
-            .height(5)
-            .fill(C.green)
-          Text('api.osmiumremote.org')
+          Text(this.tr('登录即表示同意《服务条款》与《隐私政策》'))
             .fontSize(TextStyles.tiny)
             .fontColor(C.text3(this.isDark))
+            .width('100%')
+            .textAlign(TextAlign.Center)
+            .margin({ top: 14 })
+
+          Row({ space: 5 }) {
+            Circle()
+              .width(5)
+              .height(5)
+              .fill(C.green)
+            Text('api.osmiumremote.org')
+              .fontSize(TextStyles.tiny)
+              .fontColor(C.text4(this.isDark))
+          }
+          .justifyContent(FlexAlign.Center)
+          .width('100%')
+          .margin({ top: 26, bottom: 32 })
         }
-        .justifyContent(FlexAlign.Center)
         .width('100%')
-        .margin({ top: 12, bottom: 32 })
-      }
-      .width('100%')
-      .constraintSize({ maxWidth: 480 })
-      .padding({ left: C.pagePadding, right: C.pagePadding, top: 52, bottom: 24 })
+        .constraintSize({ maxWidth: 480 })
+        .padding({ left: C.pagePadding, right: C.pagePadding, top: 28, bottom: 24 })
       }
       .width('100%')
       .justifyContent(FlexAlign.Center)
@@ -384,6 +407,13 @@ export struct LoginView {
     .edgeEffect(EdgeEffect.Spring)
     .align(Alignment.Top)
     .backgroundColor(C.bg(this.isDark))
+  }
+
+  private openHomepage(): void {
+    const context = getContext(this) as common.UIAbilityContext;
+    context.openLink('https://osmiumremote.org').catch(() => {
+      this.error = '无法打开官网，请稍后再试';
+    });
   }
 
   @Builder

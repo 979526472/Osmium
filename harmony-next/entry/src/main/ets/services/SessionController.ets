@@ -2,7 +2,6 @@ import { connection } from '@kit.NetworkKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { AccountSession, QuickApp, SessionParams } from '../models/Models';
 import { Store } from './Store';
-import { AudioPlayout } from './AudioPlayout';
 import { DeviceIdentity } from './DeviceIdentity';
 import { OsmiumApi } from './OsmiumApi';
 import { Bytes } from './proto/Bytes';
@@ -29,6 +28,7 @@ export class SessionSnapshot {
   width: number = 0;
   height: number = 0;
   codecId: number = 0;
+  framesDecoded: number = 0;
   droppedFrames: number = 0;
   keyFrames: number = 0;
   rttSamples: number = 0;
@@ -39,6 +39,7 @@ class ConnectConfig {
   deviceName: string = '';
   accessCode: string = '';
   sameAccount: boolean = true;
+  viewOnly: boolean = false;
   width: number = 1920;
   height: number = 1080;
   fps: number = 60;
@@ -51,6 +52,11 @@ const REGISTER_TIMEOUT_MS = 10000;
 const BRIDGE_TIMEOUT_MS = 18000;
 const PUNCH_TIMEOUT_MS = 9000;
 const AUTH_TIMEOUT_MS = 6000;
+/* A host that is still tearing down its previous session answers same-account
+   requests with a challenge that omits the bypass secret. Keep asking for a
+   short window instead of surfacing a misleading "invalid access code". */
+const CHALLENGE_BUSY_WINDOW_MS = 30000;
+const CHALLENGE_RETRY_DELAY_MS = 1500;
 
 function nowUs(): number {
   return Date.now() * 1000;
@@ -79,6 +85,12 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: T): Pr
   });
 }
 
+function delay(ms: number): Promise<void> {
+  return new Promise<void>((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
 /**
  * End-to-end Osmium session: signaling handshake, ECDH, UDP punching and the
  * encrypted video stream. Video payloads are reassembled here and handed to
@@ -86,6 +98,33 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, fallback: T): Pr
  */
 export class SessionController {
   private static activeSession: SessionController | null = null;
+
+  /** Human-readable text for the signaling server's reject codes. */
+  private static rejectText(info: ConnectRejectInfo): string {
+    if (info.message.length > 0) {
+      return info.message;
+    }
+    switch (info.code) {
+      case '4005':
+        return '连接过于频繁，请稍后再试';
+      case '4006':
+        return '主机已离线';
+      case '4007':
+        return '该主机已关闭远程控制';
+      case '4008':
+        return '不能连接到本机';
+      case '4009':
+        return '该主机会话已在进行中';
+      case '4023':
+        return '主机版本过低，请升级 Osmium 主机端';
+    }
+    return '连接被拒绝（' + info.code + '）';
+  }
+
+  /** Reject codes a same-account retry may clear once the host finishes teardown. */
+  private static retryableReject(info: ConnectRejectInfo): boolean {
+    return info.code === '4005' || info.code === '4009';
+  }
 
   onPhase: ((phase: string, detail: string) => void) | null = null;
   onSnapshot: ((snapshot: SessionSnapshot) => void) | null = null;
@@ -98,7 +137,6 @@ export class SessionController {
   private config: ConnectConfig = new ConnectConfig();
   private signal: SignalClient | null = null;
   private transport: UdpTransport | null = null;
-  private readonly audio = new AudioPlayout();
   private audioEnabled: boolean = Store.getBool('audio', true);
   private session: AccountSession | null = null;
   private keyPair: EcdhKeyPair | null = null;
@@ -109,6 +147,8 @@ export class SessionController {
   private authError: string = '';
   private closing: boolean = false;
   private requestSubmitted: boolean = false;
+  private challengeBusy: boolean = false;
+  private rejectInfo: ConnectRejectInfo | null = null;
 
   private challengeResolver: ((info: ConnectChallengeInfo | null) => void) | null = null;
   private bridgeResolver: ((info: BridgeReadyInfo | null) => void) | null = null;
@@ -128,7 +168,6 @@ export class SessionController {
 
   private snapshot: SessionSnapshot = new SessionSnapshot();
   private negotiated: boolean = false;
-  private viewOnly: boolean = false;
   private firstFrameSeen: boolean = false;
   private windowsFpsLimit: HostFpsLimit | null = null;
   private frameCountWindow: number = 0;
@@ -282,6 +321,7 @@ export class SessionController {
     this.config.deviceName = params.deviceName;
     this.config.accessCode = params.accessCode;
     this.config.sameAccount = params.sameAccount;
+    this.config.viewOnly = viewOnly;
     this.config.width = width > 0 ? width : 1920;
     this.config.height = height > 0 ? height : 1080;
     this.config.fps = fps > 0 ? fps : 60;
@@ -289,6 +329,8 @@ export class SessionController {
     this.config.bitrateKbps = bitrateKbps > 0 ? bitrateKbps : 0;
     this.closing = false;
     this.requestSubmitted = false;
+    this.challengeBusy = false;
+    this.rejectInfo = null;
     this.snapshot = new SessionSnapshot();
 
     if (this.config.deviceId.length === 0) {
@@ -302,7 +344,7 @@ export class SessionController {
       this.fail('远程控制已关闭');
       return;
     }
-    this.viewOnly = viewOnly || known?.allowInput === false;
+    this.config.viewOnly = viewOnly || known?.allowInput === false;
 
     // Never bypass a saved relay-only preference with a direct connection.
     if (Store.getBool('relayOnly', false)) {
@@ -317,7 +359,7 @@ export class SessionController {
     }
     if (!session.isLtokenValid()) {
       this.phase('requesting', '正在刷新登录状态');
-      await OsmiumApi.refreshLtoken(session, true);
+      const refreshed = await OsmiumApi.refreshLtoken(session, true);
       if (this.closing) return;
       const current = Store.loadSession();
       if (current === null || current.ltoken.length === 0 ||
@@ -326,6 +368,11 @@ export class SessionController {
         return;
       }
       session = current;
+      if (!refreshed && !session.isLtokenValid()) {
+        const reason = OsmiumApi.lastRefreshFailure();
+        this.fail(reason.length > 0 ? reason : '登录状态刷新失败，请稍后重试');
+        return;
+      }
     }
     this.session = session;
 
@@ -337,9 +384,6 @@ export class SessionController {
     this.phase('requesting', '正在联络目标主机');
     const registeredPromise = new Promise<boolean>((resolve) => {
       this.registeredResolver = resolve;
-    });
-    const challengePromise = new Promise<ConnectChallengeInfo | null>((resolve) => {
-      this.challengeResolver = resolve;
     });
 
     const signal = new SignalClient(DeviceIdentity.getDeviceId(), DeviceIdentity.getDeviceSecret(),
@@ -363,21 +407,20 @@ export class SessionController {
       }
     };
     signal.onConnectReject = (info: ConnectRejectInfo) => {
-      const text = info.message.length > 0 ? info.message : ('连接被拒绝（' + info.code + '）');
-      this.fail(text);
+      const resolve = this.challengeResolver;
+      if (resolve !== null) {
+        /* A reject that arrives while we are waiting for a challenge is part
+           of the connect handshake; let the retry loop decide what to do. */
+        this.challengeResolver = null;
+        this.rejectInfo = info;
+        resolve(null);
+        return;
+      }
+      this.fail(SessionController.rejectText(info));
     };
     signal.onSessionEnd = (sessionId: string, reason: string, peerOffline: boolean) => {
       if (sessionId !== this.sessionId || (peerOffline && this.negotiated)) return;
       this.end(reason.length > 0 ? reason : 'SESSION_ENDED', false);
-    };
-    signal.onAccountRevoked = (userId: string) => {
-      const account = this.session;
-      if (account === null || (userId.length > 0 && account.userId !== userId)) return;
-      if (Store.loadSession()?.ltoken === account.ltoken) {
-        Store.saveSession(null);
-        Store.clearDevices();
-      }
-      this.end('ACCOUNT_REVOKED', false);
     };
     signal.onFatal = (message: string) => {
       this.fail(message);
@@ -421,23 +464,91 @@ export class SessionController {
     }
 
     const publicKey = Bytes.base64(keyPair.pubSpki);
-    this.requestSubmitted = signal.sendConnectRequest(this.sessionId, this.config.deviceId, publicKey,
-      true, this.config.sameAccount, this.viewOnly);
-    if (!this.requestSubmitted) {
-      this.fail('信令连接已断开，请重试');
-      return;
-    }
-
-    const challenge = await withTimeout(challengePromise, CONNECT_TIMEOUT_MS, null);
+    const challenge = await this.requestChallengeWithRetry(signal, publicKey);
     if (this.closing) {
       this.stop();
       return;
     }
     if (challenge === null) {
-      this.fail('目标主机未响应连接请求');
+      this.fail(this.challengeBusy
+        ? '主机正忙，可能仍在结束上一次会话，请稍后重试'
+        : '目标主机未响应连接请求');
       return;
     }
     await this.continueWithChallenge(challenge);
+  }
+
+  /**
+   * Sends connect requests until the host returns a usable challenge.
+   *
+   * When a host has just ended a session it briefly answers same-account
+   * requests with a challenge that has no `sameAccountAuthSecret`. Treating
+   * that as an invalid access code (the old behaviour) is both wrong and
+   * confusing, so keep asking for a short while until the host settles.
+   */
+  private async requestChallengeWithRetry(signal: SignalClient,
+    publicKey: string): Promise<ConnectChallengeInfo | null> {
+    const deadline = Date.now() + CHALLENGE_BUSY_WINDOW_MS;
+    let attempt = 0;
+    while (!this.closing) {
+      if (attempt > 0) {
+        this.phase('requesting', '目标主机正在结束上一次会话，稍候自动重试');
+        await delay(CHALLENGE_RETRY_DELAY_MS);
+        if (this.closing) {
+          return null;
+        }
+        if (Date.now() > deadline) {
+          this.challengeBusy = true;
+          return null;
+        }
+        /* A fresh session token per attempt keeps the host from treating the
+           retry as a duplicate of the previous request. */
+        this.token = Crypto.randomBytes(16);
+        this.sessionId = Bytes.hex(this.token, true);
+      }
+      attempt++;
+      const challengePromise = new Promise<ConnectChallengeInfo | null>((resolve) => {
+        this.challengeResolver = resolve;
+      });
+      this.requestSubmitted = signal.sendConnectRequest(this.sessionId, this.config.deviceId,
+        publicKey, true, this.config.sameAccount, this.config.viewOnly);
+      if (!this.requestSubmitted) {
+        this.challengeResolver = null;
+        return null;
+      }
+      const challenge = await withTimeout(challengePromise, CONNECT_TIMEOUT_MS, null);
+      this.challengeResolver = null;
+      if (this.closing) {
+        return null;
+      }
+      const reject = this.rejectInfo;
+      this.rejectInfo = null;
+      if (reject !== null) {
+        if (this.config.sameAccount && SessionController.retryableReject(reject)) {
+          if (Date.now() >= deadline) {
+            this.challengeBusy = true;
+            return null;
+          }
+          continue;
+        }
+        this.fail(SessionController.rejectText(reject));
+        return null;
+      }
+      if (challenge === null) {
+        return null;
+      }
+      if (!this.config.sameAccount || challenge.sameAccountAuthSecret.length > 0 ||
+        this.config.accessCode.trim().length > 0) {
+        /* A manually entered access code is used as-is, so a challenge
+           without the account secret is fine in that case. */
+        return challenge;
+      }
+      if (Date.now() >= deadline) {
+        this.challengeBusy = true;
+        return null;
+      }
+    }
+    return null;
   }
 
   private sameLaunchLogin(started: AccountSession, current: AccountSession): boolean {
@@ -474,7 +585,7 @@ export class SessionController {
 
   private async continueWithChallenge(challenge: ConnectChallengeInfo): Promise<void> {
     // A challenge can tighten the requested mode, never grant input for this session.
-    this.viewOnly = this.viewOnly || challenge.viewOnly;
+    this.config.viewOnly = this.config.viewOnly || challenge.viewOnly;
     if (challenge.relayOnly) {
       this.fail('此版本仅支持直连，无法使用中继');
       return;
@@ -521,7 +632,9 @@ export class SessionController {
     }
     const normalized = code.trim().toUpperCase();
     if (normalized.length === 0) {
-      this.fail('访问码无效');
+      this.fail(this.config.sameAccount
+        ? '主机正忙，可能仍在结束上一次会话，请稍后重试'
+        : '访问码无效');
       return;
     }
 
@@ -612,14 +725,12 @@ export class SessionController {
     this.snapshot.encrypted = true;
     const peerCandidates = WireCodec.parseCandidates(bridge.candidates);
     if (peerCandidates.length === 0) {
-      this.fail(bridge.relayToken.length > 0 ? '此版本仅支持直连，无法使用中继' : '未获得可用直连候选地址');
+      this.fail('未获得可用直连候选地址');
       return;
     }
     transport.setRemoteCandidates(peerCandidates);
 
     this.phase('connecting', '正在建立网络直连');
-    // A host punch can arrive before bridge_ready while the UDP socket is already bound.
-    if (transport.isEstablished()) return this.authenticateTransport();
     const establishedPromise = new Promise<boolean>((resolve) => {
       this.establishedResolver = resolve;
     });
@@ -674,7 +785,7 @@ export class SessionController {
 
     this.negotiated = true;
     this.setAudioEnabled(this.audioEnabled);
-    this.phase('waiting', '正在等待首帧');
+    this.phase('streaming', '已连接');
     this.startRuntime();
   }
 
@@ -718,10 +829,6 @@ export class SessionController {
     const sentAt = nowUs();
     transport.sendApp(WireCodec.buildPing(sentAt, this.feedbackRttMs, transport.sampleLossPermille()));
     this.feedbackRttMs = 0;
-    if (this.audioEnabled && sentAt - this.lastAudioPingUs >= 2000000) {
-      this.lastAudioPingUs = sentAt;
-      transport.sendApp(this.audio.feedback(sentAt));
-    }
   }
 
   private requestKeyFrame(): void {
@@ -759,11 +866,13 @@ export class SessionController {
     this.lastPeerPacketAt = Date.now();
     const type = payload[0];
     if (type === Wire.APP_AUDIO_FRAME) {
-      this.audio.push(payload);
+      // Audio playback needs the native Opus decoder (libosmiumaudio.so),
+      // which is not part of this build yet. Drop the frame but keep the
+      // session alive so video and input are unaffected.
       return;
     }
     if (type === Wire.APP_VIDEO_CHUNK) {
-      if (this.negotiated) this.handleVideoChunk(payload);
+      this.handleVideoChunk(payload);
       return;
     }
     if (type === Wire.APP_AUTH_RESPONSE) {
@@ -825,8 +934,7 @@ export class SessionController {
 
   private handleVideoChunk(payload: Uint8Array): void {
     const info: VideoChunkInfo | null = WireCodec.parseVideoChunk(payload);
-    if (info === null || info.payload.length === 0 || info.width === 0 || info.height === 0 ||
-      info.totalChunks === 0 || info.chunkIndex >= info.totalChunks || (info.codecId !== 1 && info.codecId !== 2)) {
+    if (info === null) {
       return;
     }
     if (info.frameId > this.newestFrameId) {
@@ -1037,29 +1145,30 @@ export class SessionController {
       }
     }
 
-    if (this.closing) return;
     this.frameCountWindow++;
     this.byteCountWindow += total;
+    this.snapshot.framesDecoded++;
     if (isKey) {
       this.snapshot.keyFrames++;
     }
-    this.onVideoFrame?.(frameData, isKey, captureUs);
-  }
-
-  firstFrameRendered(): void {
-    if (this.closing || !this.negotiated || this.firstFrameSeen) return;
-    this.firstFrameSeen = true;
-    this.signal?.sendSessionConfirm(this.sessionId);
-    if (this.idrRepeatTimer !== -1) {
-      clearInterval(this.idrRepeatTimer);
-      this.idrRepeatTimer = -1;
+    const firstFrame = !this.firstFrameSeen && (isKey || total > 0);
+    if (firstFrame) {
+      this.firstFrameSeen = true;
+      const signal = this.signal;
+      if (signal !== null) {
+        signal.sendSessionConfirm(this.sessionId);
+      }
+      if (this.idrRepeatTimer !== -1) {
+        clearInterval(this.idrRepeatTimer);
+        this.idrRepeatTimer = -1;
+      }
     }
-    this.phase('streaming', '已连接');
-    this.notifyWindowsFpsLimit();
-  }
 
-  videoFailed(message: string): void {
-    this.fail(message);
+    const frameCb = this.onVideoFrame;
+    if (frameCb !== null) {
+      frameCb(frameData, isKey, captureUs);
+    }
+    if (firstFrame) this.notifyWindowsFpsLimit();
   }
 
   private notifyWindowsFpsLimit(): void {
@@ -1069,45 +1178,37 @@ export class SessionController {
     }
   }
 
-  isViewOnly(): boolean {
-    return this.viewOnly;
-  }
-
-  private inputTransport(): UdpTransport | null {
-    return this.negotiated && !this.viewOnly ? this.transport : null;
-  }
-
   mouseMove(x: number, y: number): void {
-    const transport = this.inputTransport();
-    if (transport !== null) {
+    const transport = this.transport;
+    if (transport !== null && this.negotiated) {
       transport.sendApp(WireCodec.buildMouseMove(true, x, y));
     }
   }
 
   mouseButton(button: number, down: boolean): void {
-    const transport = this.inputTransport();
-    if (transport !== null) {
+    const transport = this.transport;
+    if (transport !== null && this.negotiated) {
       transport.sendApp(WireCodec.buildMouseButton(button, down));
     }
   }
 
   mouseWheel(dx: number, dy: number): void {
-    const transport = this.inputTransport();
-    if (transport !== null) {
+    const transport = this.transport;
+    if (transport !== null && this.negotiated) {
       transport.sendApp(WireCodec.buildMouseWheel(dx, dy));
     }
   }
 
   sendText(text: string): void {
-    const transport = this.inputTransport();
-    if (transport !== null && text.length > 0) {
+    const transport = this.transport;
+    if (transport !== null && this.negotiated && text.length > 0) {
       transport.sendApp(WireCodec.buildUnicodeText(text));
     }
   }
 
   sendKey(vk: number, scan: number, down: boolean, extended: boolean): void {
-    const transport = this.inputTransport();
-    if (transport !== null) {
+    const transport = this.transport;
+    if (transport !== null && this.negotiated) {
       transport.sendApp(WireCodec.buildKey(vk, scan, down, extended));
     }
   }
@@ -1131,12 +1232,13 @@ export class SessionController {
 
   setAudioEnabled(enabled: boolean): void {
     this.audioEnabled = enabled;
-    this.audio.setEnabled(enabled);
+    // No native audio decoder in this build; keep the host muted so it does
+    // not spend bandwidth on frames we cannot render.
     const transport = this.transport;
     if (transport === null || this.closing || !this.negotiated) return;
     const command = new Uint8Array(8);
     command[0] = Wire.APP_AUDIO_CONTROL;
-    command[4] = enabled ? 0 : 1;
+    command[4] = 1;
     transport.sendApp(command);
   }
 
@@ -1150,7 +1252,6 @@ export class SessionController {
   }
 
   private shutdown(notifyServer: boolean, failed: boolean): void {
-    this.audio.close();
     this.negotiated = false;
     if (this.bridgeResendTimer !== -1) {
       clearInterval(this.bridgeResendTimer);
@@ -1187,7 +1288,6 @@ export class SessionController {
     if (signal !== null) {
       signal.onStateChange = null;
       signal.onSessionEnd = null;
-      signal.onAccountRevoked = null;
       signal.onFatal = null;
       if (notifyServer && this.requestSubmitted) {
         signal.finishSession(this.sessionId, 'CLIENT_CLOSED', failed);

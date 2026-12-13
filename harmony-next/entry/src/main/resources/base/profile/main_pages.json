@@ -7,6 +7,7 @@
     "pages/AddDevicePage",
     "pages/QrScanPage",
     "pages/LanguagePage",
-    "pages/MessageCenterPage"
+    "pages/HostPage",
+    "pages/AppLockPage"
   ]
 }

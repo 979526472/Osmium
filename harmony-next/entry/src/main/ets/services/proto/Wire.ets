@@ -113,6 +113,39 @@ export class InputTouchPoint {
   y: number = 0;
 }
 
+/** Decoded controller → host input packets. */
+export class MouseMoveInfo {
+  absolute: boolean = false;
+  x: number = 0;
+  y: number = 0;
+}
+
+export class MouseButtonInfo {
+  button: number = 0;
+  down: boolean = false;
+}
+
+export class MouseWheelInfo {
+  deltaX: number = 0;
+  deltaY: number = 0;
+}
+
+export class KeyInputInfo {
+  vk: number = 0;
+  scan: number = 0;
+  down: boolean = false;
+  extended: boolean = false;
+}
+
+export class TouchInputInfo {
+  seq: number = 0;
+  contacts: InputTouchPoint[] = [];
+}
+
+export class PingInfo {
+  timestampUs: number = 0;
+}
+
 /**
  * Builds and parses Osmium UDP datagrams. Frames use AES-256-GCM with the
  * per-direction subkey and the 12-byte header prefix as AAD.
@@ -354,13 +387,11 @@ export class WireCodec {
   }
 
   static buildTouch(points: InputTouchPoint[], seq: number): Uint8Array {
-    // InputTouchContact contains two bytes, two reserved bytes and two floats.
-    const stride = 12;
-    const contacts = new Uint8Array(10 * stride);
+    const contacts = new Uint8Array(10 * 10);
     const count = Math.min(points.length, 10);
     for (let i = 0; i < count; i++) {
       const p = points[i];
-      const off = i * stride;
+      const off = i * 10;
       contacts[off] = p.id & 0xff;
       contacts[off + 1] = p.phase & 0xff;
       contacts[off + 2] = 0;
@@ -375,6 +406,113 @@ export class WireCodec {
     head[6] = seq & 0xff;
     head[7] = (seq >> 8) & 0xff;
     return Bytes.concat([head, contacts]);
+  }
+
+  /** Host → controller answer to APP_AUTH_REQUEST (108 bytes). */
+  static buildAuthResponse(accepted: boolean, errorCode: number, message: string, caps: number): Uint8Array {
+    const text = new Uint8Array(96);
+    const encoded = Bytes.utf8(message);
+    const n = Math.min(encoded.length, 95);
+    text.set(encoded.subarray(0, n), 0);
+    return Bytes.concat([
+      WireCodec.appHeader(Wire.APP_AUTH_RESPONSE, caps),
+      Bytes.i32le(accepted ? 1 : 0),
+      Bytes.i32le(errorCode),
+      text
+    ]);
+  }
+
+  /** Host → controller ping echo (echoTimestampUs is the controller's value). */
+  static buildPong(timestampUs: number, hostTimeUs: number): Uint8Array {
+    return Bytes.concat([
+      WireCodec.appHeader(Wire.APP_PONG, 0),
+      Bytes.u64le(timestampUs),
+      Bytes.u64le(hostTimeUs)
+    ]);
+  }
+
+  /**
+   * One slice of an encoded Annex-B access unit. Frame ids wrap at 32 bits;
+   * the controller reorders and de-duplicates by chunkIndex.
+   */
+  static buildVideoChunk(frameId: number, chunkIndex: number, totalChunks: number, codecId: number,
+    isKey: boolean, width: number, height: number, captureTimeUs: number,
+    payload: Uint8Array): Uint8Array {
+    const head = new Uint8Array(28);
+    head.set(WireCodec.appHeader(Wire.APP_VIDEO_CHUNK, 0), 0);
+    head.set(Bytes.u32le(frameId), 4);
+    head.set(Bytes.u16le(chunkIndex), 8);
+    head.set(Bytes.u16le(totalChunks), 10);
+    head[12] = codecId & 0xff;
+    head[13] = isKey ? 1 : 0;
+    head.set(Bytes.u16le(width), 14);
+    head.set(Bytes.u16le(height), 16);
+    head[18] = 0;
+    head[19] = 0;
+    head.set(Bytes.u64le(captureTimeUs), 20);
+    return Bytes.concat([head, payload]);
+  }
+
+  static parseMouseMove(payload: Uint8Array): MouseMoveInfo | null {
+    if (payload.length < 16) return null;
+    const info = new MouseMoveInfo();
+    info.absolute = payload[4] !== 0;
+    info.x = Bytes.readF32le(payload, 8);
+    info.y = Bytes.readF32le(payload, 12);
+    return info;
+  }
+
+  static parseMouseButton(payload: Uint8Array): MouseButtonInfo | null {
+    if (payload.length < 8) return null;
+    const info = new MouseButtonInfo();
+    info.button = payload[4];
+    info.down = payload[5] !== 0;
+    return info;
+  }
+
+  static parseMouseWheel(payload: Uint8Array): MouseWheelInfo | null {
+    if (payload.length < 8) return null;
+    const info = new MouseWheelInfo();
+    const x = Bytes.readU16le(payload, 4);
+    const y = Bytes.readU16le(payload, 6);
+    info.deltaX = x > 0x7fff ? x - 0x10000 : x;
+    info.deltaY = y > 0x7fff ? y - 0x10000 : y;
+    return info;
+  }
+
+  static parseKey(payload: Uint8Array): KeyInputInfo | null {
+    if (payload.length < 12) return null;
+    const info = new KeyInputInfo();
+    info.vk = Bytes.readU16le(payload, 4);
+    info.scan = Bytes.readU16le(payload, 6);
+    info.down = payload[8] !== 0;
+    info.extended = payload[9] !== 0;
+    return info;
+  }
+
+  static parseTouch(payload: Uint8Array): TouchInputInfo | null {
+    if (payload.length < 8) return null;
+    const info = new TouchInputInfo();
+    const count = Math.min(payload[4], 10);
+    info.seq = Bytes.readU16le(payload, 6);
+    if (payload.length < 8 + count * 10) return null;
+    for (let i = 0; i < count; i++) {
+      const off = 8 + i * 10;
+      const p = new InputTouchPoint();
+      p.id = payload[off];
+      p.phase = payload[off + 1];
+      p.x = Bytes.readF32le(payload, off + 4);
+      p.y = Bytes.readF32le(payload, off + 8);
+      info.contacts.push(p);
+    }
+    return info;
+  }
+
+  static parsePing(payload: Uint8Array): PingInfo | null {
+    if (payload.length < 12) return null;
+    const info = new PingInfo();
+    info.timestampUs = Bytes.readU64le(payload, 4);
+    return info;
   }
 
   static parseWindowsFpsLimit(payload: Uint8Array): HostFpsLimit | null {

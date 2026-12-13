@@ -1,0 +1,13 @@
+{
+  "accessibilityCapabilities": [
+    "retrieve",
+    "gesture",
+    "keyEventObserver"
+  ],
+  "accessibilityAbilityTypes": [
+    "all"
+  ],
+  "notificationTimeout": 20,
+  "uiNoninteractiveTimeout": 0,
+  "uiInteractiveTimeout": 10000
+}

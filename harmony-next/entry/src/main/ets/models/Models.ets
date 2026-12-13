@@ -8,8 +8,6 @@ export interface DeviceJson {
   raw_device_name?: string;
   custom_name?: string;
   customName?: string;
-  note?: string | null;
-  tag_color?: string | null;
   os_version?: string;
   osVersion?: string;
   last_ip?: string;
@@ -86,6 +84,7 @@ export interface LoginData {
 export interface LtokenData {
   stoken?: string;
   ltoken?: string;
+  expires_in?: number;
   stoken_expires_in?: number;
   ltoken_expires_in?: number;
 }
@@ -226,8 +225,6 @@ export class Device {
   deviceId: string = '';
   deviceName: string = '';
   customName: string = '';
-  note: string = '';
-  tagColor: string = '';
   osVersion: string = 'Windows';
   lastIp: string = '';
   isOnline: boolean = false;
@@ -314,8 +311,6 @@ export class Device {
     // The server sends null for an unset custom name, so guard both null and
     // undefined before calling toString().
     device.customName = custom === undefined || custom === null ? '' : custom.toString();
-    device.note = json.note ?? '';
-    device.tagColor = json.tag_color ?? '';
     const os = json.os_version !== undefined ? json.os_version : json.osVersion;
     device.osVersion = os === undefined || os === null ? 'Windows' : os.toString();
     const ip = json.last_ip !== undefined ? json.last_ip : json.lastIp;
@@ -425,6 +420,7 @@ export class Device {
 export class HistoryEntry {
   deviceId: string = '';
   deviceName: string = '';
+  accessCode: string = '';
   sameAccount: boolean = true;
   lastConnectedAt: number = 0;
 
@@ -432,6 +428,7 @@ export class HistoryEntry {
     const entry = new HistoryEntry();
     entry.deviceId = raw.deviceId;
     entry.deviceName = raw.deviceName;
+    entry.accessCode = raw.accessCode === undefined || raw.accessCode === null ? '' : raw.accessCode;
     entry.sameAccount = raw.sameAccount === true;
     entry.lastConnectedAt = raw.lastConnectedAt;
     return entry;

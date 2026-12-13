@@ -4,13 +4,10 @@ import { window } from '@kit.ArkUI';
 import { Store } from '../services/Store';
 import { ThemeManager } from '../services/ThemeManager';
 import { Layout } from '../common/Layout';
-import { MessageCenter } from '../services/MessageCenter';
 
 const DOMAIN = 0x0F1E;
 
 export default class EntryAbility extends UIAbility {
-  private windowReady: boolean = false;
-
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     try {
       this.context.getApplicationContext().setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET);
@@ -23,7 +20,6 @@ export default class EntryAbility extends UIAbility {
   }
 
   onDestroy(): void {
-    MessageCenter.stop();
     hilog.info(DOMAIN, 'Osmium', 'Ability onDestroy');
   }
 
@@ -52,25 +48,19 @@ export default class EntryAbility extends UIAbility {
         return;
       }
       ThemeManager.bootstrap(this.context);
-      this.windowReady = true;
-      MessageCenter.start(this.context);
       hilog.info(DOMAIN, 'Osmium', 'Succeeded in loading content');
     });
   }
 
   onWindowStageDestroy(): void {
-    this.windowReady = false;
-    MessageCenter.stop();
     hilog.info(DOMAIN, 'Osmium', 'Ability onWindowStageDestroy');
   }
 
   onForeground(): void {
-    if (this.windowReady) MessageCenter.start(this.context);
     hilog.info(DOMAIN, 'Osmium', 'Ability onForeground');
   }
 
   onBackground(): void {
-    MessageCenter.stop();
     hilog.info(DOMAIN, 'Osmium', 'Ability onBackground');
   }
 }

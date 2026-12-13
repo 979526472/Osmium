@@ -1,12 +1,10 @@
-import { bundleManager, common } from '@kit.AbilityKit';
+import { common } from '@kit.AbilityKit';
 import { promptAction, router } from '@kit.ArkUI';
 import { C, TextStyles } from '../common/Theme';
 import { AppIcon } from '../common/Icons';
 import { Layout } from '../common/Layout';
-import { PROTOCOL_VERSION } from '../common/ProtocolVersion';
 import { T } from '../common/I18n';
-import { IconButton, SectionHeader } from '../components/Basics';
-import { OsmiumApi } from '../services/OsmiumApi';
+import { NavHeader, SectionHeader } from '../components/Basics';
 
 @Entry
 @Component
@@ -22,46 +20,6 @@ struct AboutPage {
     return T.fl(key, this.lang, a, b, c);
   }
   @State pageWidth: number = 360;
-  @State checkingUpdate: boolean = false;
-  private pageVisible: boolean = false;
-
-  aboutToAppear(): void {
-    this.pageVisible = true;
-  }
-
-  aboutToDisappear(): void {
-    this.pageVisible = false;
-  }
-
-  private async checkForUpdate(): Promise<void> {
-    if (this.checkingUpdate) return;
-    this.checkingUpdate = true;
-    try {
-      const installed = await bundleManager.getBundleInfoForSelf(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT);
-      const update = await OsmiumApi.checkForUpdate(this.lang);
-      if (!this.pageVisible) return;
-      if (update === null || update.versionCode <= installed.versionCode) {
-        const message = update === null ? '暂无可下载的版本' : '已是最新版本';
-        promptAction.showToast({ message: this.tr(message) });
-        return;
-      }
-      const download = OsmiumApi.updateDownload(update);
-      if (download.length === 0) {
-        promptAction.showToast({ message: this.tr('暂无可下载的版本') });
-        return;
-      }
-      AlertDialog.show({
-        title: this.trf('发现新版本{0}', update.version),
-        message: typeof update.notes === 'string' ? update.notes : '',
-        primaryButton: { value: this.tr('取消'), action: () => {} },
-        secondaryButton: { value: this.tr('下载更新'), action: () => this.openUrl(download) }
-      });
-    } catch (e) {
-      if (this.pageVisible) promptAction.showToast({ message: this.tr('无法检查更新') });
-    } finally {
-      this.checkingUpdate = false;
-    }
-  }
 
   private openUrl(url: string): void {
     const context = getContext(this) as common.UIAbilityContext;
@@ -71,392 +29,330 @@ struct AboutPage {
   }
 
   @Builder
-  feature(icon: string, title: string, subtitle: string, accent: string) {
-    Column({ space: 8 }) {
-      Stack() {
-        AppIcon({ name: icon, iconSize: 20, color: accent, strokeWidth: 1.9 })
-      }
-      .width(42)
-      .height(42)
-      .borderRadius(14)
-      .backgroundColor(C.fill(this.isDark))
-
-      Text(this.tr(title))
-        .fontSize(13)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(C.text(this.isDark))
-
-      Text(this.tr(subtitle))
-        .fontSize(10.5)
-        .fontColor(C.text3(this.isDark))
-        .textAlign(TextAlign.Center)
-        .maxLines(2)
-    }
-    .layoutWeight(1)
-    .padding({ top: 14, bottom: 14, left: 6, right: 6 })
-    .borderRadius(18)
-    .backgroundColor(C.card(this.isDark))
-    .border({ width: 0.5, color: C.line(this.isDark) })
-  }
-
-  @Builder
   versionRow(label: string, value: string) {
     Row() {
       Text(this.tr(label))
-        .fontSize(13)
-        .fontColor(C.text2(this.isDark))
+        .fontSize(TextStyles.body2)
+        .fontColor(C.text(this.isDark))
         .layoutWeight(1)
       Text(value)
-        .fontSize(12.5)
-        .fontWeight(FontWeight.Medium)
-        .fontColor(C.text(this.isDark))
+        .fontSize(TextStyles.body2)
+        .fontColor(C.text2(this.isDark))
     }
     .width('100%')
-    .padding({ top: 13, bottom: 13 })
+    .padding({ left: 14, right: 14, top: 13, bottom: 13 })
+  }
+
+  @Builder
+  linkRow(icon: string, title: string, subtitle: string, url: string) {
+    Row({ space: 12 }) {
+      Stack() {
+        AppIcon({ name: icon, iconSize: 17, color: C.text2(this.isDark), strokeWidth: 1.9 })
+      }
+      .width(36)
+      .height(36)
+      .borderRadius(9)
+      .backgroundColor(C.fill(this.isDark))
+
+      Column({ space: 2 }) {
+        Text(this.tr(title))
+          .fontSize(TextStyles.body2)
+          .fontColor(C.text(this.isDark))
+        Text(subtitle)
+          .fontSize(TextStyles.tiny)
+          .fontColor(C.text3(this.isDark))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      .alignItems(HorizontalAlign.Start)
+      .layoutWeight(1)
+
+      AppIcon({ name: 'external', iconSize: 14, color: C.text4(this.isDark), strokeWidth: 2 })
+    }
+    .width('100%')
+    .padding({ left: 12, right: 12, top: 11, bottom: 11 })
+    .onClick(() => this.openUrl(url))
+  }
+
+  @Builder
+  logLine(index: string, text: string) {
+    Row({ space: 10 }) {
+      Text(index + '.')
+        .fontSize(TextStyles.body2)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(C.brand)
+        .width(16)
+      Text(this.tr(text))
+        .fontSize(TextStyles.body2)
+        .fontColor(C.text2(this.isDark))
+        .lineHeight(21)
+        .layoutWeight(1)
+    }
+    .width('100%')
+    .alignItems(VerticalAlign.Top)
+    .padding({ left: 14, right: 14, top: 5, bottom: 5 })
+  }
+
+  @Builder
+  personRow(icon: string, name: string, role: string, url: string, last: boolean) {
+    Column() {
+      Row({ space: 12 }) {
+        Stack() {
+          AppIcon({ name: icon, iconSize: 17, color: C.text2(this.isDark), strokeWidth: 1.9 })
+        }
+        .width(36)
+        .height(36)
+        .borderRadius(9)
+        .backgroundColor(C.fill(this.isDark))
+
+        Column({ space: 2 }) {
+          Text(name)
+            .fontSize(TextStyles.body2)
+            .fontColor(C.text(this.isDark))
+          Text(this.tr(role) + ' · ' + url.replace('https://', ''))
+            .fontSize(TextStyles.tiny)
+            .fontColor(C.text3(this.isDark))
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+
+        AppIcon({ name: 'external', iconSize: 14, color: C.text4(this.isDark), strokeWidth: 2 })
+      }
+      .width('100%')
+      .padding({ left: 12, right: 12, top: 11, bottom: 11 })
+      .onClick(() => this.openUrl(url))
+
+      if (!last) {
+        Divider()
+          .strokeWidth(0.5)
+          .color(C.line(this.isDark))
+          .margin({ left: 60, right: 12 })
+      }
+    }
+    .width('100%')
   }
 
   build() {
     Column() {
       Row() {
-        IconButton({
-          icon: 'arrowLeft',
-          buttonSize: 40,
-          fg: C.text(this.isDark),
-          bg: C.fill(this.isDark),
-          onTap: () => router.back()
+        NavHeader({
+          title: '关于',
+          isDark: this.isDark,
+          onBack: () => router.back()
         })
-        Blank()
-        Text(this.tr('关于'))
-          .fontSize(17)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(C.text(this.isDark))
-        Blank()
-        Column()
-          .width(40)
-          .height(40)
       }
       .width('100%')
-      .padding({ left: C.pagePadding, right: C.pagePadding, top: Layout.topInset(this.pageWidth), bottom: 8 })
+      .padding({ left: 16, right: 16, top: Layout.topInset(this.pageWidth) })
 
       Scroll() {
         Row() {
           Column() {
-          Row({ space: 14 }) {
-            Image($r('app.media.osmium_logo'))
-              .width(56)
-              .height(56)
-              .objectFit(ImageFit.Contain)
-              .borderRadius(16)
+            // ---- Identity ----------------------------------------------------
+            Row({ space: 13 }) {
+              Image($r('app.media.osmium_logo'))
+                .width(52)
+                .height(52)
+                .objectFit(ImageFit.Contain)
+                .borderRadius(13)
 
-            Column({ space: 4 }) {
-              Text('Osmium')
-                .fontSize(22)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(C.text(this.isDark))
-
-              Text(this.tr('For Harmony NEXT · 远程桌面与游戏串流'))
-                .fontSize(TextStyles.caption)
-                .fontColor(C.text2(this.isDark))
-
-              Row({ space: 6 }) {
-                Text('v' + PROTOCOL_VERSION)
-                  .fontSize(10)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(C.brand)
-                  .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                  .borderRadius(7)
-                  .backgroundColor(C.brandSoft(this.isDark))
-                Text('HarmonyOS NEXT')
-                  .fontSize(10)
-                  .fontColor(C.text2(this.isDark))
-                  .padding({ left: 8, right: 8, top: 3, bottom: 3 })
-                  .borderRadius(7)
-                  .backgroundColor(C.fill(this.isDark))
+              Column({ space: 4 }) {
+                Text('Osmium')
+                  .fontSize(21)
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor(C.text(this.isDark))
+                Text('For Harmony NEXT · v1.0.2')
+                  .fontSize(TextStyles.tiny)
+                  .fontColor(C.text3(this.isDark))
               }
-              .margin({ top: 2 })
+              .alignItems(HorizontalAlign.Start)
+              .layoutWeight(1)
             }
-            .alignItems(HorizontalAlign.Start)
-            .layoutWeight(1)
-          }
-          .width('100%')
-          .padding(16)
-          .borderRadius(16)
-          .backgroundColor(C.card(this.isDark))
-          .border({ width: 0.5, color: C.line(this.isDark) })
-
-          Text('一生万物，万物归一')
-            .fontSize(18)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(C.text(this.isDark))
-            .letterSpacing(1)
             .width('100%')
-            .margin({ top: 24 })
+            .padding({ top: 6, bottom: 4 })
 
-          Text('One As All, All As One')
-            .fontSize(11)
-            .fontColor(C.brand)
-            .letterSpacing(1.2)
+            Text(this.tr('Osmium 是一个开源的远程桌面与游戏串流方案，专注于低延迟、高画质与端到端加密。这个 HarmonyOS 版本使用原生 ArkTS 与鸿蒙设计语言重新构建了移动端体验。'))
+              .fontSize(13)
+              .fontColor(C.text2(this.isDark))
+              .lineHeight(21)
+              .width('100%')
+              .margin({ top: 16 })
+
+            // ---- Tech stack ---------------------------------------------------
+            Row() {
+              SectionHeader({ title: '技术栈', isDark: this.isDark })
+            }
             .width('100%')
-            .margin({ top: 6 })
+            .margin({ top: 22 })
 
-          Text(this.tr('Osmium 是一个开源的远程桌面与游戏串流方案，专注于低延迟、高画质与端到端加密。这个 HarmonyOS 版本使用原生 ArkTS 与鸿蒙设计语言重新构建了移动端体验。'))
-            .fontSize(13)
-            .fontColor(C.text2(this.isDark))
-            .lineHeight(22)
+            Row({ space: 8 }) {
+              ForEach(['ArkTS', 'ArkUI'],
+                (item: string) => {
+                  Text(item)
+                    .fontSize(TextStyles.caption)
+                    .fontColor(C.text2(this.isDark))
+                    .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+                    .borderRadius(8)
+                    .backgroundColor(C.fill(this.isDark))
+                }, (item: string) => item)
+              Blank()
+            }
             .width('100%')
-            .margin({ top: 18 })
 
-          Row({ space: 10 }) {
-            this.feature('bolt', '低延迟', 'P2P 直连', C.brand)
-            this.feature('video', '高画质', '4K 120FPS', C.purple)
-            this.feature('shieldCheck', '更安全', 'AES-256', C.green)
-          }
-          .width('100%')
-          .margin({ top: 16 })
+            // ---- Links --------------------------------------------------------
+            Row() {
+              SectionHeader({ title: '链接', isDark: this.isDark })
+            }
+            .width('100%')
+            .margin({ top: 20 })
 
-          Row() {
-            SectionHeader({ title: '技术栈', isDark: this.isDark })
-          }
-          .width('100%')
-          .margin({ top: 22 })
+            Column() {
+              this.linkRow('code', 'GitHub 仓库', 'github.com/OsmiumRemote/Osmium',
+                'https://github.com/OsmiumRemote/Osmium')
+              Divider()
+                .strokeWidth(0.5)
+                .color(C.line(this.isDark))
+                .margin({ left: 60, right: 12 })
+              this.linkRow('link', '官方网站', 'osmiumremote.org', 'https://osmiumremote.org')
+            }
+            .width('100%')
+            .borderRadius(14)
+            .backgroundColor(C.card(this.isDark))
+            .border({ width: 0.5, color: C.line(this.isDark) })
+            .clip(true)
 
-          Flex({ wrap: FlexWrap.Wrap }) {
-            ForEach(['ArkTS', 'ArkUI'],
-              (item: string) => {
-                Text(item)
-                  .fontSize(11.5)
-                  .fontColor(C.text2(this.isDark))
-                  .padding({ left: 11, right: 11, top: 6, bottom: 6 })
-                  .borderRadius(9)
-                  .backgroundColor(C.card(this.isDark))
-                  .border({ width: 0.5, color: C.line(this.isDark) })
-                  .margin({ right: 8, bottom: 8 })
-              }, (item: string) => item)
-          }
-          .width('100%')
+            // ---- Versions -----------------------------------------------------
+            Row() {
+              SectionHeader({ title: '版本信息', isDark: this.isDark })
+            }
+            .width('100%')
+            .margin({ top: 20 })
 
-          Row() {
-            SectionHeader({ title: '链接', isDark: this.isDark })
-          }
-          .width('100%')
-          .margin({ top: 14 })
+            Column() {
+              this.versionRow('Osmium 内核', '1.3.1.0')
+              Divider()
+                .strokeWidth(0.5)
+                .color(C.line(this.isDark))
+                .margin({ left: 14, right: 14 })
+              this.versionRow('客户端版本', '1.0.2')
+              Divider()
+                .strokeWidth(0.5)
+                .color(C.line(this.isDark))
+                .margin({ left: 14, right: 14 })
+              this.versionRow('构建日期', '2026年12月12日')
+            }
+            .width('100%')
+            .borderRadius(14)
+            .backgroundColor(C.card(this.isDark))
+            .border({ width: 0.5, color: C.line(this.isDark) })
+            .clip(true)
 
-          Column() {
+            // ---- Changelog ----------------------------------------------------
+            Row() {
+              SectionHeader({ title: '更新日志', isDark: this.isDark })
+            }
+            .width('100%')
+            .margin({ top: 20 })
+
+            Column() {
+              Row() {
+                Text('1.0.2')
+                  .fontSize(TextStyles.body2)
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor(C.text(this.isDark))
+                Blank()
+                Text('2026-12-12')
+                  .fontSize(TextStyles.tiny)
+                  .fontColor(C.text3(this.isDark))
+              }
+              .width('100%')
+              .padding({ left: 14, right: 14, top: 13, bottom: 9 })
+
+              this.logLine('1', '重构 UI')
+              this.logLine('2', '更新内核')
+              this.logLine('3', '新增应用锁（默认关闭，可在设置中开启）')
+            }
+            .width('100%')
+            .padding({ bottom: 10 })
+            .borderRadius(14)
+            .backgroundColor(C.card(this.isDark))
+            .border({ width: 0.5, color: C.line(this.isDark) })
+            .clip(true)
+
+            // ---- License ------------------------------------------------------
+            Row() {
+              SectionHeader({ title: '开源许可', isDark: this.isDark })
+            }
+            .width('100%')
+            .margin({ top: 20 })
+
             Row({ space: 12 }) {
               Stack() {
-                AppIcon({ name: 'code', iconSize: 18, color: C.text(this.isDark), strokeWidth: 1.9 })
+                AppIcon({ name: 'code', iconSize: 20, color: C.text2(this.isDark), strokeWidth: 1.8 })
               }
-              .width(38)
-              .height(38)
+              .width(42)
+              .height(42)
               .borderRadius(12)
               .backgroundColor(C.fill(this.isDark))
-              Column({ space: 2 }) {
-                Text(this.tr('GitHub 仓库'))
-                  .fontSize(14)
+
+              Column({ space: 4 }) {
+                Text('MIT License')
+                  .fontSize(TextStyles.body)
+                  .fontWeight(FontWeight.Medium)
                   .fontColor(C.text(this.isDark))
-                Text('github.com/OsmiumRemote/Osmium')
-                  .fontSize(10.5)
+                Text(this.tr('本项目采用 MIT 开源协议，允许自由使用、修改与分发，需保留版权声明与许可声明。'))
+                  .fontSize(TextStyles.tiny)
                   .fontColor(C.text3(this.isDark))
+                  .lineHeight(18)
+                  .width('100%')
               }
               .alignItems(HorizontalAlign.Start)
               .layoutWeight(1)
-              AppIcon({ name: 'external', iconSize: 15, color: C.text3(this.isDark), strokeWidth: 2 })
             }
             .width('100%')
             .padding(14)
-            .onClick(() => this.openUrl('https://github.com/OsmiumRemote/Osmium'))
+            .borderRadius(14)
+            .backgroundColor(C.card(this.isDark))
+            .border({ width: 0.5, color: C.line(this.isDark) })
 
-            Divider()
-              .strokeWidth(0.7)
-              .color(C.line(this.isDark))
-              .margin({ left: 64, right: 14 })
-
-            Row({ space: 12 }) {
-              Stack() {
-                AppIcon({ name: 'website', iconSize: 18, color: C.brand, strokeWidth: 1.9 })
-              }
-              .width(38)
-              .height(38)
-              .borderRadius(12)
-              .backgroundColor(C.brandSoft(this.isDark))
-              Column({ space: 2 }) {
-                Text(this.tr('官方网站'))
-                  .fontSize(14)
-                  .fontColor(C.text(this.isDark))
-                Text('osmiumremote.org')
-                  .fontSize(10.5)
-                  .fontColor(C.text3(this.isDark))
-              }
-              .alignItems(HorizontalAlign.Start)
-              .layoutWeight(1)
-              AppIcon({ name: 'external', iconSize: 15, color: C.text3(this.isDark), strokeWidth: 2 })
+            // ---- Team ---------------------------------------------------------
+            Row() {
+              SectionHeader({ title: '开发团队', isDark: this.isDark })
             }
             .width('100%')
-            .padding(14)
-            .onClick(() => this.openUrl('https://osmiumremote.org'))
-          }
-          .width('100%')
-          .borderRadius(16)
-          .backgroundColor(C.card(this.isDark))
-          .border({ width: 0.5, color: C.line(this.isDark) })
-          .clip(true)
+            .margin({ top: 20 })
 
-          Row() {
-            SectionHeader({ title: '版本信息', isDark: this.isDark })
-          }
-          .width('100%')
-          .margin({ top: 14 })
-
-          Column() {
-            this.versionRow('内核版本', PROTOCOL_VERSION)
-            Divider()
-              .strokeWidth(0.7)
-              .color(C.line(this.isDark))
-            this.versionRow('客户端版本', PROTOCOL_VERSION)
-            Divider()
-              .strokeWidth(0.7)
-              .color(C.line(this.isDark))
-            this.versionRow('构建日期', '2026年12月6日')
-            Divider()
-              .strokeWidth(0.7)
-              .color(C.line(this.isDark))
-            Button(this.tr(this.checkingUpdate ? '正在检查更新' : '检查更新'))
-              .type(ButtonType.Normal)
-              .enabled(!this.checkingUpdate)
-              .borderRadius(10)
-              .backgroundColor(C.brand)
-              .margin({ top: 8, bottom: 12 })
-              .onClick(() => {
-                this.checkForUpdate();
-              })
-          }
-          .width('100%')
-          .padding({ left: 14, right: 14 })
-          .borderRadius(16)
-          .backgroundColor(C.card(this.isDark))
-          .border({ width: 0.5, color: C.line(this.isDark) })
-          .clip(true)
-
-          Row() {
-            SectionHeader({ title: '开发团队', isDark: this.isDark })
-          }
-          .width('100%')
-          .margin({ top: 14 })
-
-          Column() {
-            Row({ space: 12 }) {
-              Stack() {
-                AppIcon({ name: 'code', iconSize: 18, color: C.brand, strokeWidth: 1.9 })
-              }
-              .width(38)
-              .height(38)
-              .borderRadius(12)
-              .backgroundColor(C.brandSoft(this.isDark))
-              Column({ space: 2 }) {
-                Text('Xiaobocm')
-                  .fontSize(14)
-                  .fontColor(C.text(this.isDark))
-                Text(this.tr('核心开发') + ' · github.com/xiaobocm')
-                  .fontSize(10.5)
-                  .fontColor(C.text3(this.isDark))
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-              }
-              .alignItems(HorizontalAlign.Start)
-              .layoutWeight(1)
-              AppIcon({ name: 'external', iconSize: 15, color: C.text3(this.isDark), strokeWidth: 2 })
+            Column() {
+              this.personRow('code', 'Xiaobocm', '核心开发', 'https://github.com/xiaobocm', false)
+              this.personRow('chat', 'CodeCubist', '团队对接', 'https://github.com/CodeCubist', false)
+              this.personRow('layers', 'Osmium Team', '项目维护', 'https://github.com/OsmiumRemote', true)
             }
             .width('100%')
-            .padding(14)
-            .onClick(() => this.openUrl('https://github.com/xiaobocm'))
+            .borderRadius(14)
+            .backgroundColor(C.card(this.isDark))
+            .border({ width: 0.5, color: C.line(this.isDark) })
+            .clip(true)
 
-            Divider()
-              .strokeWidth(0.7)
-              .color(C.line(this.isDark))
-              .margin({ left: 64, right: 14 })
-
-            Row({ space: 12 }) {
-              Stack() {
-                AppIcon({ name: 'chat', iconSize: 18, color: C.purple, strokeWidth: 1.9 })
-              }
-              .width(38)
-              .height(38)
-              .borderRadius(12)
-              .backgroundColor(C.purpleSoft(this.isDark))
-              Column({ space: 2 }) {
-                Text('CodeCubist')
-                  .fontSize(14)
-                  .fontColor(C.text(this.isDark))
-                Text(this.tr('团队对接') + ' · github.com/CodeCubist')
-                  .fontSize(10.5)
-                  .fontColor(C.text3(this.isDark))
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-              }
-              .alignItems(HorizontalAlign.Start)
-              .layoutWeight(1)
-              AppIcon({ name: 'external', iconSize: 15, color: C.text3(this.isDark), strokeWidth: 2 })
+            Column({ space: 5 }) {
+              Text('Osmium For Harmony NEXT')
+                .fontSize(TextStyles.tiny)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(C.text3(this.isDark))
+              Text('A project of Osmium Dev Team & Xiaobocm')
+                .fontSize(10)
+                .fontColor(C.text3(this.isDark))
+              Text('All rights reserved.')
+                .fontSize(10)
+                .fontColor(C.text4(this.isDark))
             }
             .width('100%')
-            .padding(14)
-            .onClick(() => this.openUrl('https://github.com/CodeCubist'))
-
-            Divider()
-              .strokeWidth(0.7)
-              .color(C.line(this.isDark))
-              .margin({ left: 64, right: 14 })
-
-            Row({ space: 12 }) {
-              Stack() {
-                AppIcon({ name: 'layers', iconSize: 18, color: C.orange, strokeWidth: 1.9 })
-              }
-              .width(38)
-              .height(38)
-              .borderRadius(12)
-              .backgroundColor(C.orangeSoft(this.isDark))
-              Column({ space: 2 }) {
-                Text('Osmium Team')
-                  .fontSize(14)
-                  .fontColor(C.text(this.isDark))
-                Text(this.tr('项目维护') + ' · github.com/OsmiumRemote')
-                  .fontSize(10.5)
-                  .fontColor(C.text3(this.isDark))
-                  .maxLines(1)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-              }
-              .alignItems(HorizontalAlign.Start)
-              .layoutWeight(1)
-              AppIcon({ name: 'external', iconSize: 15, color: C.text3(this.isDark), strokeWidth: 2 })
-            }
-            .width('100%')
-            .padding(14)
-            .onClick(() => this.openUrl('https://github.com/OsmiumRemote'))
-          }
-          .width('100%')
-          .borderRadius(16)
-          .backgroundColor(C.card(this.isDark))
-          .border({ width: 0.5, color: C.line(this.isDark) })
-          .clip(true)
-
-          Column({ space: 5 }) {
-            Text('Osmium For Harmony NEXT')
-              .fontSize(11)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(C.text3(this.isDark))
-            Text('A project of Osmium Dev Team & Xiaobocm')
-              .fontSize(10)
-              .fontColor(C.text3(this.isDark))
-            Text('All rights reserved.')
-              .fontSize(10)
-              .fontColor(C.text4(this.isDark))
-          }
-          .width('100%')
-          .alignItems(HorizontalAlign.Center)
-          .margin({ top: 28, bottom: 40 })
+            .alignItems(HorizontalAlign.Center)
+            .margin({ top: 28, bottom: 40 })
           }
           .width('100%')
           .constraintSize({ maxWidth: Layout.formMax(this.pageWidth) })
-          .padding({ left: C.pagePadding, right: C.pagePadding, top: 8 })
+          .padding({ left: C.pagePadding, right: C.pagePadding, top: 12 })
         }
         .width('100%')
         .justifyContent(FlexAlign.Center)

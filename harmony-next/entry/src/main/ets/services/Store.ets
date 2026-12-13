@@ -34,6 +34,14 @@ export class Store {
     AppStorage.setOrCreate('autoKeyboard', Store.getBool('autoKeyboard', true));
     AppStorage.setOrCreate('pinchZoom', Store.getBool('pinchZoom', true));
     AppStorage.setOrCreate('magnifier', Store.getBool('magnifier', true));
+    AppStorage.setOrCreate('mouseBar', Store.getBool('mouseBar', true));
+    AppStorage.setOrCreate('remember_access', Store.getBool('remember_access', true));
+    AppStorage.setOrCreate('host_allowed', Store.getBool('host_allowed', false));
+    AppStorage.setOrCreate('hostState', 'off');
+    AppStorage.setOrCreate('hostDetail', '');
+    AppStorage.setOrCreate('hostDeviceCode', '');
+    AppStorage.setOrCreate('hostLastClient', '');
+    AppStorage.setOrCreate('a11yConnected', false);
     AppStorage.setOrCreate('serverUrl', Store.getString('serverUrl', 'wss://api.osmiumremote.org'));
     AppStorage.setOrCreate('topSafeArea', Store.getNumber('topSafeArea', 0));
     AppStorage.setOrCreate('bottomSafeArea', Store.getNumber('bottomSafeArea', 0));

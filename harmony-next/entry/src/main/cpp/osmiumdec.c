@@ -230,16 +230,13 @@ static void on_output(OH_AVCodec *codec, uint32_t index, OH_AVBuffer *buffer, vo
   (void)userData;
   OH_AVCodecBufferAttr attr;
   memset(&attr, 0, sizeof(attr));
-  if (buffer == NULL || OH_AVBuffer_GetBufferAttr(buffer, &attr) != AV_ERR_OK ||
-      (attr.flags & (AVCODEC_BUFFER_FLAGS_EOS | AVCODEC_BUFFER_FLAGS_CODEC_DATA)) != 0) {
+  if (buffer != NULL && OH_AVBuffer_GetBufferAttr(buffer, &attr) == AV_ERR_OK) {
     if ((attr.flags & AVCODEC_BUFFER_FLAGS_EOS) != 0) {
       pthread_mutex_lock(&g.lock);
       g.eos = 1;
       pthread_mutex_unlock(&g.lock);
       LOGI("decoder reached EOS");
     }
-    OH_VideoDecoder_FreeOutputBuffer(codec, index);
-    return;
   }
   pthread_mutex_lock(&g.lock);
   const int64_t frameNo = g.frames_out;
@@ -253,9 +250,7 @@ static void on_output(OH_AVCodec *codec, uint32_t index, OH_AVBuffer *buffer, vo
       LOGE("render failed rc=%{public}d free=%{public}d size=%{public}d",
            (int)rrc, (int)frc, attr.size);
     }
-    return;
-  }
-  if (frameNo < 5 || (frameNo % 120) == 0) {
+  } else if (frameNo < 5 || (frameNo % 120) == 0) {
     LOGI("output #%{public}lld render=ok size=%{public}d",
          (long long)frameNo, attr.size);
   }
@@ -267,13 +262,9 @@ static void on_output(OH_AVCodec *codec, uint32_t index, OH_AVBuffer *buffer, vo
 static void destroy_codec_locked(void) {
   if (g.codec != NULL) {
     g.started = 0;
-    OH_AVCodec *codec = g.codec;
+    OH_VideoDecoder_Stop(g.codec);
+    OH_VideoDecoder_Destroy(g.codec);
     g.codec = NULL;
-    // Stop can wait for an in-flight output callback that takes this lock.
-    pthread_mutex_unlock(&g.lock);
-    OH_VideoDecoder_Stop(codec);
-    OH_VideoDecoder_Destroy(codec);
-    pthread_mutex_lock(&g.lock);
   }
   clear_queue_locked();
   g.input_head = 0;
@@ -281,7 +272,6 @@ static void destroy_codec_locked(void) {
   g.need_key = 0;
   g.eos = 0;
   g.last_pts = 0;
-  g.last_error = 0;
 }
 
 /* Accepts either an ArrayBuffer or a typed array view (Uint8Array). */

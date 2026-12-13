@@ -47,7 +47,7 @@ export class Layout {
 
   /** Keeps form-like pages (connect, settings) readable on wide screens. */
   static formMax(vpWidth: number): number {
-    return vpWidth >= 900 ? 760 : 4000;
+    return vpWidth >= 900 ? 620 : 4000;
   }
 
   /** Device cards per row. */

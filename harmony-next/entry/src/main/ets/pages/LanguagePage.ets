@@ -2,7 +2,7 @@ import { router } from '@kit.ArkUI';
 import { C, TextStyles } from '../common/Theme';
 import { AppIcon } from '../common/Icons';
 import { Layout } from '../common/Layout';
-import { IconButton, SectionHeader, ToggleRow } from '../components/Basics';
+import { NavHeader, SectionHeader, ToggleRow } from '../components/Basics';
 import { Languages, LangOption, T } from '../common/I18n';
 import { Store } from '../services/Store';
 
@@ -27,10 +27,6 @@ struct LanguagePage {
     return T.tl(key, this.lang);
   }
 
-  private trf(key: string, a: string, b: string = '', c: string = ''): string {
-    return T.fl(key, this.lang, a, b, c);
-  }
-
   private visible(): LangOption[] {
     const needle = this.query.trim().toLowerCase();
     if (needle.length === 0) {
@@ -47,10 +43,6 @@ struct LanguagePage {
       }
     }
     return result;
-  }
-
-  private currentOption(): LangOption {
-    return Languages.all[Languages.indexOf(this.lang)];
   }
 
   private badge(code: string): string {
@@ -86,31 +78,6 @@ struct LanguagePage {
     } else {
       this.select(this.lang);
     }
-  }
-
-  @Builder
-  hero() {
-    Column({ space: 5 }) {
-      Text(this.currentOption().native)
-        .fontSize(22)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(C.text(this.isDark))
-      Text(this.currentOption().english + ' · ' + this.currentOption().region)
-        .fontSize(TextStyles.caption)
-        .fontColor(C.text2(this.isDark))
-      Text(this.tr('界面语言会立即切换，无需重启应用。'))
-        .fontSize(TextStyles.caption)
-        .fontColor(C.text3(this.isDark))
-        .lineHeight(19)
-        .width('100%')
-        .margin({ top: 4 })
-    }
-    .width('100%')
-    .alignItems(HorizontalAlign.Start)
-    .padding(16)
-    .borderRadius(16)
-    .backgroundColor(C.card(this.isDark))
-    .border({ width: 0.5, color: C.line(this.isDark) })
   }
 
   @Builder
@@ -169,36 +136,23 @@ struct LanguagePage {
   build() {
     Column() {
       Row() {
-        IconButton({
-          icon: 'arrowLeft',
-          buttonSize: 40,
-          fg: C.text(this.isDark),
-          bg: C.fill(this.isDark),
-          onTap: () => router.back()
+        NavHeader({
+          title: '语言与地区',
+          isDark: this.isDark,
+          onBack: () => router.back()
         })
-        Blank()
-        Text(this.tr('语言与地区'))
-          .fontSize(17)
-          .fontWeight(FontWeight.Medium)
-          .fontColor(C.text(this.isDark))
-        Blank()
-        Column()
-          .width(40)
-          .height(40)
       }
       .width('100%')
-      .padding({ left: C.pagePadding, right: C.pagePadding, top: Layout.topInset(this.pageWidth), bottom: 8 })
+      .padding({ left: 16, right: 16, top: Layout.topInset(this.pageWidth) })
 
       Scroll() {
         Row() {
           Column({ space: 0 }) {
-            this.hero()
-
             Row() {
               SectionHeader({ title: '跟随系统语言', isDark: this.isDark })
             }
             .width('100%')
-            .margin({ top: 24 })
+            .margin({ top: 8 })
 
             Column() {
               ToggleRow({
@@ -213,7 +167,7 @@ struct LanguagePage {
               })
             }
             .width('100%')
-            .borderRadius(16)
+            .borderRadius(14)
             .backgroundColor(C.card(this.isDark))
             .border({ width: 0.5, color: C.line(this.isDark) })
             .clip(true)
@@ -222,22 +176,24 @@ struct LanguagePage {
               SectionHeader({ title: '所有语言', isDark: this.isDark })
             }
             .width('100%')
-            .margin({ top: 24 })
+            .margin({ top: 20 })
 
             Search({ value: this.query, placeholder: this.tr('搜索语言') })
               .width('100%')
-              .height(40)
-              .borderRadius(20)
-              .backgroundColor(C.fill(this.isDark))
+              .height(38)
+              .borderRadius(10)
+              .backgroundColor(this.isDark ? '#14FFFFFF' : '#0A182431')
               .placeholderColor(C.text3(this.isDark))
+              .placeholderFont({ size: TextStyles.body2 })
               .fontColor(C.text(this.isDark))
+              .textFont({ size: TextStyles.body2 })
               .onChange((value: string) => {
                 this.query = value;
               })
 
             Column() {
               if (this.visible().length === 0) {
-                Text(this.tr('没有匹配的设备'))
+                Text(this.tr('没有匹配的语言'))
                   .fontSize(TextStyles.caption)
                   .fontColor(C.text3(this.isDark))
                   .width('100%')
@@ -250,14 +206,14 @@ struct LanguagePage {
             }
             .width('100%')
             .margin({ top: 10 })
-            .borderRadius(16)
+            .borderRadius(14)
             .backgroundColor(C.card(this.isDark))
             .border({ width: 0.5, color: C.line(this.isDark) })
             .clip(true)
 
             Row({ space: 6 }) {
               AppIcon({ name: 'info', iconSize: 12, color: C.text3(this.isDark), strokeWidth: 1.9 })
-              Text(this.tr('当前语言') + ' · ' + this.currentOption().native)
+              Text(this.tr('界面语言会立即切换，无需重启应用。'))
                 .fontSize(TextStyles.tiny)
                 .fontColor(C.text3(this.isDark))
                 .layoutWeight(1)
@@ -267,7 +223,7 @@ struct LanguagePage {
           }
           .width('100%')
           .constraintSize({ maxWidth: Layout.formMax(this.pageWidth) })
-          .padding({ left: C.pagePadding, right: C.pagePadding, top: 8 })
+          .padding({ left: C.pagePadding, right: C.pagePadding, top: 12 })
         }
         .width('100%')
         .justifyContent(FlexAlign.Center)

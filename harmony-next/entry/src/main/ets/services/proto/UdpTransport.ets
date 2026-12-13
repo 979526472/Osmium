@@ -75,12 +75,28 @@ export class UdpTransport {
     return c;
   }
 
+  /** `Wire.ROLE_CLIENT` (default) or `Wire.ROLE_HOST`. Must precede setKeys(). */
+  setRole(role: number): void {
+    if (this.codec !== null) {
+      return;
+    }
+    this.role = role;
+  }
+
+  roleValue(): number {
+    return this.role;
+  }
+
   /** Must be called after the ECDH key exchange, before connect_auth. */
   setKeys(aesKey32: Uint8Array, sessionToken: Uint8Array, noncePrefix: Uint8Array): void {
     this.token = sessionToken;
     const c2h = Crypto.deriveDirectionalSubkey(aesKey32, 'OSM1-C2H-AES256-GCM');
     const h2c = Crypto.deriveDirectionalSubkey(aesKey32, 'OSM1-H2C-AES256-GCM');
-    this.codec = new WireCodec(c2h, h2c, noncePrefix, this.role);
+    if (this.role === Wire.ROLE_HOST) {
+      this.codec = new WireCodec(h2c, c2h, noncePrefix, this.role);
+    } else {
+      this.codec = new WireCodec(c2h, h2c, noncePrefix, this.role);
+    }
   }
 
   setRemoteCandidates(candidates: Candidate[]): void {
@@ -119,7 +135,7 @@ export class UdpTransport {
       const packet = WireCodec.buildPunch(this.role, this.token, false, false);
       for (let i = 0; i < this.candidates.length; i++) {
         const c = this.candidates[i];
-        if (c.type === 'srflx' || c.type === 'pub4' || c.type === 'lan4' || c.type === 'vpn4' || c.type === 'loopback') {
+        if (c.type === 'srflx' || c.type === 'lan4' || c.type === 'vpn4' || c.type === 'loopback') {
           this.sendTo(packet, c.ip, c.port);
         }
       }

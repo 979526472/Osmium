@@ -27,6 +27,18 @@
     {
       "name": "camera_permission_reason",
       "value": "用于扫描登录二维码与设备码"
+    },
+    {
+      "name": "screen_capture_permission_reason",
+      "value": "用于将本机画面回传给已授权的 Osmium 控制端"
+    },
+    {
+      "name": "accessibility_label",
+      "value": "Osmium 被控服务"
+    },
+    {
+      "name": "accessibility_desc",
+      "value": "允许已授权的 Osmium 控制端在本机执行点按与滑动"
     }
   ]
 }

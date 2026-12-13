@@ -52,6 +52,16 @@
           ],
           "when": "inuse"
         }
+      },
+      {
+        "name": "ohos.permission.CUSTOM_SCREEN_CAPTURE",
+        "reason": "$string:screen_capture_permission_reason",
+        "usedScene": {
+          "abilities": [
+            "EntryAbility"
+          ],
+          "when": "inuse"
+        }
       }
     ],
     "abilities": [
@@ -83,6 +93,20 @@
       }
     ],
     "extensionAbilities": [
+      {
+        "name": "OsmiumAccessibilityExtAbility",
+        "srcEntry": "./ets/accessibilityextability/OsmiumAccessibilityExtAbility.ets",
+        "label": "$string:accessibility_label",
+        "description": "$string:accessibility_desc",
+        "type": "accessibility",
+        "exported": true,
+        "metadata": [
+          {
+            "name": "ohos.accessibleability",
+            "resource": "$profile:accessibility_config"
+          }
+        ]
+      },
       {
         "name": "EntryBackupAbility",
         "srcEntry": "./ets/entrybackupability/EntryBackupAbility.ets",

@@ -1,7 +1,7 @@
 {
   "modelVersion": "6.0.2",
   "name": "osmium-harmony",
-  "version": "1.3.5",
+  "version": "1.0.2",
   "description": "Osmium remote desktop and game streaming client for HarmonyOS",
   "main": "",
   "author": "Osmium Harmony contributors",

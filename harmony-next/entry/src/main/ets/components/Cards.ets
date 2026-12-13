@@ -1,18 +1,14 @@
 import { C, TextStyles } from '../common/Theme';
 import { AppIcon } from '../common/Icons';
-import { deviceTagTint } from '../common/DeviceAnnotations';
 import { T } from '../common/I18n';
 import { DeviceIdentity } from '../services/DeviceIdentity';
 
 @Component
 export struct DeviceCard {
   @Prop name: string = '';
-  @Prop tagColor: string = '';
   @Prop os: string = '';
   @Prop deviceId: string = '';
   @Prop online: boolean = false;
-  @Prop allowRemote: boolean = true;
-  @Prop connectionHint: string = '';
   @Prop beingControlled: boolean = false;
   @Prop isComputer: boolean = true;
   @Prop lastActive: string = '';
@@ -59,88 +55,70 @@ export struct DeviceCard {
       Stack() {
         AppIcon({
           name: this.iconName(),
-          iconSize: 22,
+          iconSize: 21,
           color: this.online ? C.text(this.isDark) : C.text3(this.isDark),
           strokeWidth: 1.7
         })
       }
-      .width(46)
-      .height(46)
-      .borderRadius(14)
+      .width(44)
+      .height(44)
+      .borderRadius(12)
       .backgroundColor(C.fill(this.isDark))
 
       Column({ space: 3 }) {
-        Row({ space: 8 }) {
-          Text(this.name)
-            .fontSize(TextStyles.body)
-            .fontWeight(FontWeight.Medium)
-            .fontColor(deviceTagTint(this.tagColor, this.isDark, C.text(this.isDark)))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .layoutWeight(1)
+        Text(this.name)
+          .fontSize(TextStyles.body)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(C.text(this.isDark))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
 
-          Row({ space: 4 }) {
-            Circle()
-              .width(6)
-              .height(6)
-              .fill(this.statusColor())
-            Text(this.statusText())
-              .fontSize(TextStyles.tiny)
-              .fontColor(this.statusColor())
-              .maxLines(1)
-          }
-        }
-        .width('100%')
-
-        Text(this.os)
+        Text(this.os.length > 0
+          ? this.os + ' · ' + DeviceIdentity.format(this.deviceId)
+          : DeviceIdentity.format(this.deviceId))
           .fontSize(TextStyles.caption)
           .fontColor(C.text3(this.isDark))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-
-        Row({ space: 8 }) {
-          Text(DeviceIdentity.format(this.deviceId))
-            .fontSize(TextStyles.tiny)
-            .fontColor(C.text3(this.isDark))
-            .letterSpacing(0.5)
-          if (this.online && this.connectionHint.length > 0) {
-            Text(this.tr(this.connectionHint))
-              .fontSize(TextStyles.tiny)
-              .fontColor(this.allowRemote ? C.brand : C.text3(this.isDark))
-              .layoutWeight(1)
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-          }
-        }
-        .width('100%')
+          .width('100%')
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
 
-      Stack() {
-        AppIcon({ name: 'chevronRight', iconSize: 16, color: C.text4(this.isDark), strokeWidth: 2 })
+      Row({ space: 4 }) {
+        Circle()
+          .width(5)
+          .height(5)
+          .fill(this.statusColor())
+        Text(this.statusText())
+          .fontSize(TextStyles.tiny)
+          .fontColor(this.statusColor())
+          .maxLines(1)
       }
-      .width(28)
+
+      Stack() {
+        AppIcon({ name: 'chevronRight', iconSize: 15, color: C.text4(this.isDark), strokeWidth: 2 })
+      }
+      .width(24)
       .height(40)
       .hitTestBehavior(HitTestMode.Block)
       .onClick(() => this.onMore())
     }
     .width('100%')
     .padding({
-      left: this.grouped ? 16 : 14,
-      right: this.grouped ? 12 : 10,
-      top: 12,
-      bottom: 12
+      left: this.grouped ? 14 : 12,
+      right: this.grouped ? 8 : 8,
+      top: 10,
+      bottom: 10
     })
-    .borderRadius(this.grouped ? 0 : 16)
+    .borderRadius(this.grouped ? 0 : 14)
     .backgroundColor(this.grouped ? Color.Transparent : C.card(this.isDark))
     .border({
       width: this.grouped ? 0 : 0.5,
       color: this.grouped ? Color.Transparent : C.line(this.isDark)
     })
-    .onClick(() => {
-      if (this.online && this.allowRemote) this.onConnect();
-    })
+    .onClick(() => this.onConnect())
     .gesture(LongPressGesture({ repeat: false }).onAction(() => this.onMore()))
   }
 }
@@ -153,7 +131,6 @@ export struct QuickAppTile {
   @Prop colorB: string = '#4C8DFF';
   @Prop deviceName: string = '';
   @Prop online: boolean = true;
-  @Prop allowRemote: boolean = true;
   @Prop isDark: boolean = false;
   onLaunch: () => void = () => {
   };
@@ -198,17 +175,16 @@ export struct QuickAppTile {
     }
     .width('100%')
     .padding({ top: 6, bottom: 8, left: 4, right: 4 })
-    .enabled(this.online && this.allowRemote)
     .onClick(() => {
-      if (this.online && this.allowRemote) this.onLaunch();
+      if (this.online) {
+        this.onLaunch();
+      }
     })
   }
 }
 
 @Component
 export struct HistoryRow {
-  @Prop allowRemote: boolean = true;
-  @Prop connectionHint: string = '';
   @Prop name: string = '';
   @Prop deviceId: string = '';
   @Prop isDark: boolean = false;
@@ -243,8 +219,7 @@ export struct HistoryRow {
           .fontWeight(FontWeight.Medium)
           .fontColor(C.text(this.isDark))
           .maxLines(1)
-        Text(DeviceIdentity.format(this.deviceId) +
-          (this.connectionHint.length > 0 ? ' · ' + this.tr(this.connectionHint) : ''))
+        Text(DeviceIdentity.format(this.deviceId))
           .fontSize(TextStyles.tiny)
           .fontColor(C.text3(this.isDark))
       }
@@ -274,8 +249,6 @@ export struct HistoryRow {
       width: this.grouped ? 0 : 0.5,
       color: this.grouped ? Color.Transparent : C.line(this.isDark)
     })
-    .onClick(() => {
-      if (this.allowRemote) this.onTap();
-    })
+    .onClick(() => this.onTap())
   }
 }
