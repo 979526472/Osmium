@@ -887,6 +887,10 @@ public static partial class NativeMethods
 
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial int Osmium_ClientSendLockPin(IntPtr clientHandle, ulong readyAtMs, [In] byte[] digits, int length);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial void Osmium_ClientSendKey(IntPtr clientHandle, ushort vkCode, ushort scanCode, int isDown,
         int isExtended);
 

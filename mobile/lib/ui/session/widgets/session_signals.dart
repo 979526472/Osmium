@@ -254,6 +254,7 @@ class SessionSignals {
           a.virtualSpeakerActive == b.virtualSpeakerActive &&
           a.screenLocked == b.screenLocked &&
           a.secureDesktopActive == b.secureDesktopActive &&
+          a.lockPinSupported == b.lockPinSupported &&
           a.touchInput == b.touchInput &&
           a.touchTap == b.touchTap &&
           a.mouseClick == b.mouseClick &&

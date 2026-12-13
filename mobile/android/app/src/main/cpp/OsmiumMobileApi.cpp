@@ -2147,6 +2147,21 @@ extern "C"
         ctx->SendMustExecuteAction(osmium::proto::AppPacketType::ControlSystemAction, &pkt, sizeof(pkt));
     }
 
+    int32_t OsmiumMobile_SendLockPin(void* session, uint64_t readyAtMs, const uint8_t* digits, int32_t length)
+    {
+        auto* ctx = static_cast<MobileSessionContext*>(session);
+        if (!ctx || !ctx->transport || !ctx->sessionActive.load() || ctx->stopFlag.load() ||
+            !ctx->transport->IsEncryptionEnabled() || !readyAtMs || !osmium::proto::ValidLockPin(digits, length))
+            return 0;
+        osmium::proto::InputLockPinPayload packet{};
+        packet.readyAtMs = readyAtMs;
+        packet.length = static_cast<uint8_t>(length);
+        std::memcpy(packet.digits, digits, length);
+        const bool sent = ctx->transport->SendEncrypted(osmium::proto::AppPacketType::InputLockPin, &packet, sizeof(packet));
+        mbedtls_platform_zeroize(&packet, sizeof(packet));
+        return sent ? 1 : 0;
+    }
+
     void OsmiumMobile_RequestIdr(void* session)
     {
         if (!session) return;

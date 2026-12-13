@@ -507,6 +507,13 @@ class NativeBindings {
           void Function(Pointer<Void>, int)
         >('OsmiumMobile_SendSystemAction');
 
+    if (_lib.providesSymbol('OsmiumMobile_SendLockPin')) {
+      sendLockPin = _lib.lookupFunction<
+        Int32 Function(Pointer<Void>, Uint64, Pointer<Uint8>, Int32),
+        int Function(Pointer<Void>, int, Pointer<Uint8>, int)
+      >('OsmiumMobile_SendLockPin');
+    }
+
     requestIdr = _lib
         .lookupFunction<
           Void Function(Pointer<Void>),
@@ -825,6 +832,7 @@ class NativeBindings {
   late final int Function(Pointer<Void>, int) setMicCaptureEnabled;
   late final void Function(Pointer<Void>, int) setTextFocusTracking;
   late final void Function(Pointer<Void>, int) sendSystemAction;
+  int Function(Pointer<Void>, int, Pointer<Uint8>, int)? sendLockPin;
   late final void Function(Pointer<Void>) requestIdr;
   late final int Function(Pointer<Void>, Pointer<Uint8>, int) sendAuxData;
 }

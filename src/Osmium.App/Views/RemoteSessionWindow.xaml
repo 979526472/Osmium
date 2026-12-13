@@ -534,6 +534,8 @@
                                                 Click="SendCtrlAltDel_Click" />
                                 <MenuFlyoutItem x:Name="TaskManagerMenuItem"
                                                 Click="OpenTaskManager_Click" />
+                                <MenuFlyoutItem x:Name="LockPinMenuItem" Visibility="Collapsed"
+                                                Click="LockPinMenuItem_Click" />
                                 <MenuFlyoutItem x:Name="ShellAssistanceMenuItem"
                                                 Click="OpenShellAssistance_Click" />
                                 <MenuFlyoutItem x:Name="PrivacyScreenMenuItem"

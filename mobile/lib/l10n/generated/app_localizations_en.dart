@@ -794,6 +794,39 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lock => 'Lock';
 
   @override
+  String get lockPin => 'Automatic PIN unlock';
+
+  @override
+  String get lockPinHint => 'Store this PC’s numeric Windows Hello PIN encrypted on this device only. On future connections, fill it once if the PC is locked and PIN sign-in is selected.';
+
+  @override
+  String get lockPinEnabled => 'Enabled. The PIN is encrypted on this device only. Enter a new PIN to replace it or delete it to turn off automatic unlock.';
+
+  @override
+  String get lockPinPaused => 'The last unlock was not confirmed. Autofill is paused. Check and save the PIN again, or delete it from this device.';
+
+  @override
+  String get lockPinDigits => 'Enter a 4–127 digit PIN';
+
+  @override
+  String get lockPinSave => 'Save and enable';
+
+  @override
+  String get lockPinManual => 'Automatic unlock was not confirmed. Sign in manually and check your PIN settings.';
+
+  @override
+  String get lockPinNotReady => 'No PIN field detected. Check that the PC’s system input service is running and PIN sign-in is selected.';
+
+  @override
+  String get lockPinStorageError => 'Could not access secure storage on this device. Check your PIN settings.';
+
+  @override
+  String get lockPinSaved => 'PIN saved securely on this device for future connections.';
+
+  @override
+  String get lockPinRemoved => 'PIN removed from this device.';
+
+  @override
   String get restartHost => 'Restart host';
 
   @override

@@ -210,6 +210,7 @@ Future<String?> showMiuixInputDialog({
   String? extraActionLabel,
   String? extraActionResult,
   TextInputType? keyboardType,
+  bool obscureText = false,
   String? Function(String value)? validator,
 }) {
   return showMiuixModalDialog<String>(
@@ -224,6 +225,7 @@ Future<String?> showMiuixInputDialog({
       extraActionLabel: extraActionLabel,
       extraActionResult: extraActionResult,
       keyboardType: keyboardType,
+      obscureText: obscureText,
       validator: validator,
     ),
   );
@@ -238,6 +240,7 @@ class _MiuixInputDialogContent extends StatefulWidget {
     required this.extraActionLabel,
     required this.extraActionResult,
     required this.keyboardType,
+    required this.obscureText,
     required this.validator,
   });
 
@@ -248,6 +251,7 @@ class _MiuixInputDialogContent extends StatefulWidget {
   final String? extraActionLabel;
   final String? extraActionResult;
   final TextInputType? keyboardType;
+  final bool obscureText;
   final String? Function(String value)? validator;
 
   @override
@@ -275,7 +279,7 @@ class _MiuixInputDialogContentState extends State<_MiuixInputDialogContent> {
 
   void _submit() {
     if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
-    final value = _controller.text.trim();
+    final value = widget.obscureText ? _controller.text : _controller.text.trim();
     final error = widget.validator?.call(value);
     if (error != null) {
       setState(() => _errorText = error);
@@ -304,6 +308,7 @@ class _MiuixInputDialogContentState extends State<_MiuixInputDialogContent> {
           singleLine: true,
           autofocus: true,
           keyboardType: widget.keyboardType,
+          obscureText: widget.obscureText,
           textInputAction: TextInputAction.done,
           onSubmitted: (_) => _submit(),
         ),

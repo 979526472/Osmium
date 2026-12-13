@@ -416,6 +416,8 @@ namespace
         uint64_t smartMouseGeneration = 0;
         bool sessionLocked = false;
         bool secureDesktopActive = false;
+        bool lockPinRequested = false;
+        std::atomic<int64_t> lockPinReadyAt{0};
         std::atomic<bool> desktopInputResetPending{false};
         bool virtualMouseRequested = false;
         bool virtualSpeakerRequested = false;
@@ -511,6 +513,7 @@ namespace
         std::mutex sysActionMutex;
         std::condition_variable sysActionCv;
         std::deque<int32_t> sysActionQueue;
+        proto::InputLockPinPayload pendingLockPin{};
 
         std::thread videoThread;
         std::thread recvThread;
@@ -537,6 +540,12 @@ namespace
         Failed,
         Restricted
     };
+
+    bool CanUseLockPin(const HostSessionContext* ctx)
+    {
+        return ctx->config.allowInputControl && !ctx->isExtendedDisplay && ctx->transport &&
+            ctx->transport->IsEncryptionEnabled() && !ctx->stopFlag.load();
+    }
 
     bool IsSessionVirtualDisplaySelected(const HostSessionContext* ctx)
     {
@@ -968,6 +977,8 @@ namespace
             << ",\"virtualMicActive\":" << (vMic ? "true" : "false")
             << ",\"screenLocked\":" << (locked ? "true" : "false")
             << ",\"secureDesktopActive\":" << (secureDesktop ? "true" : "false")
+            << ",\"lockPinSupported\":" << (CanUseLockPin(ctx) ? "true" : "false")
+            << ",\"lockPinReadyAt\":" << (locked && secureDesktop ? ctx->lockPinReadyAt.load() : 0)
             << ",\"hasUsbIpDriver\":" << (hasUsb ? "true" : "false")
             << ",\"allowRemoteDriverMgmt\":" << (ctx->config.allowRemoteDriverMgmt ? "true" : "false")
             << ",\"allowPrivacyScreen\":" << ((ctx->allowPrivacyScreen.load() && !ctx->isExtendedDisplay) ? "true" : "false")
@@ -1561,18 +1572,44 @@ namespace
         while (!ctx->stopFlag.load())
         {
             int32_t action = 0;
+            proto::InputLockPinPayload pin{};
             {
                 std::unique_lock<std::mutex> lock(ctx->sysActionMutex);
                 ctx->sysActionCv.wait_for(lock, std::chrono::milliseconds(150), [&]()
                 {
-                    return ctx->stopFlag.load() || !ctx->sysActionQueue.empty();
+                    return ctx->stopFlag.load() || ctx->pendingLockPin.length || !ctx->sysActionQueue.empty();
                 });
                 if (ctx->stopFlag.load()) break;
-                if (!ctx->sysActionQueue.empty())
+                if (ctx->pendingLockPin.length)
+                {
+                    pin = ctx->pendingLockPin;
+                    SecureZeroMemory(&ctx->pendingLockPin, sizeof(ctx->pendingLockPin));
+                }
+                else if (!ctx->sysActionQueue.empty())
                 {
                     action = ctx->sysActionQueue.front();
                     ctx->sysActionQueue.pop_front();
                 }
+            }
+
+            if (pin.length)
+            {
+                const bool sent = CanUseLockPin(ctx) && NowMillis() - pin.readyAtMs <= proto::kLockPinLifetimeMs &&
+                    HostSystemAgent::FillLockPin(pin.digits, pin.length);
+                SecureZeroMemory(&pin, sizeof(pin));
+                if (!sent)
+                {
+                    ctx->lockPinReadyAt.store(-1);
+                    NotifyHostStatusDirty(ctx);
+                }
+                continue;
+            }
+            if (action == static_cast<int32_t>(proto::SystemActionId::PrepareLockPin))
+            {
+                const bool ready = CanUseLockPin(ctx) && HostSystemAgent::PrepareLockPin();
+                ctx->lockPinReadyAt.store(ready ? static_cast<int64_t>(NowMillis()) : -1);
+                NotifyHostStatusDirty(ctx);
+                continue;
             }
 
             int32_t keyboardStatus = Off;
@@ -3414,6 +3451,7 @@ namespace
                         const bool wasRestricted = ctx->sessionLocked || ctx->secureDesktopActive;
                         ctx->sessionLocked = curLocked;
                         ctx->secureDesktopActive = curSecure;
+                        if (!curLocked || !curSecure) ctx->lockPinReadyAt.store(0);
                         ApplyHostMouseModeLocked(ctx);
                         if (wasRestricted != (curLocked || curSecure))
                             ctx->desktopInputResetPending.store(true);
@@ -3916,6 +3954,25 @@ namespace
                 lastPeerRxMs = nowMs;
                 const auto* appHdr = reinterpret_cast<const proto::AppPacketHeader*>(plain.data());
                 auto type = static_cast<proto::AppPacketType>(plain[0]);
+                if (type == proto::AppPacketType::InputLockPin)
+                {
+                    if (plain.size() == sizeof(proto::InputLockPinPayload) && CanUseLockPin(ctx))
+                    {
+                        const auto& pin = *reinterpret_cast<const proto::InputLockPinPayload*>(plain.data());
+                        int64_t ready = ctx->lockPinReadyAt.load();
+                        if (ready > 0 && pin.readyAtMs == static_cast<uint64_t>(ready) &&
+                            NowMillis() - pin.readyAtMs <= proto::kLockPinLifetimeMs &&
+                            proto::ValidLockPin(pin.digits, pin.length) &&
+                            ctx->lockPinReadyAt.compare_exchange_strong(ready, 0))
+                        {
+                            std::lock_guard<std::mutex> lock(ctx->sysActionMutex);
+                            ctx->pendingLockPin = pin;
+                            ctx->sysActionCv.notify_one();
+                        }
+                    }
+                    SecureZeroMemory(plain.data(), plain.size());
+                    continue;
+                }
                 // AudioPing uses the same flag bit for telemetry and reserved for jitter.
                 if (type != proto::AppPacketType::Ping && type != proto::AppPacketType::Pong &&
                     type != proto::AppPacketType::AudioPing &&
@@ -4267,6 +4324,11 @@ namespace
                 {
                     if (ctx->isExtendedDisplay) continue;
                     const auto* p = reinterpret_cast<const proto::ControlSystemActionPayload*>(plain.data());
+                    if (p->action == static_cast<int32_t>(proto::SystemActionId::PrepareLockPin))
+                    {
+                        if (!CanUseLockPin(ctx) || ctx->lockPinRequested) continue;
+                        ctx->lockPinRequested = true;
+                    }
                     {
                         std::lock_guard<std::mutex> sl(ctx->sysActionMutex);
                         ctx->sysActionQueue.push_back(p->action);
@@ -7613,6 +7675,7 @@ OSMIUM_API void Osmium_StopHostSession(void* hostHandle)
         }
         safeJoin(ctx->statusThread);
         safeJoin(ctx->sysActionThread);
+        SecureZeroMemory(&ctx->pendingLockPin, sizeof(ctx->pendingLockPin));
 
         if (ctx->sessionVirtualDisplay)
             VirtualDisplayManager::Instance().UnplugDisplay(ctx->sessionVirtualDisplay->info.slotId);
@@ -8106,6 +8169,21 @@ OSMIUM_API int32_t Osmium_ClientGetMicState(void* clientHandle)
     auto* ctx = static_cast<EmbeddedClientContext*>(clientHandle);
     if (!ctx || ctx->micDeadlineMs.load() <= NowMillis()) return 0;
     return ctx->micCapture.IsRunning() ? 2 : 1;
+}
+
+OSMIUM_API int32_t Osmium_ClientSendLockPin(void* clientHandle, uint64_t readyAtMs, const uint8_t* digits, int32_t length)
+{
+    auto* ctx = static_cast<EmbeddedClientContext*>(clientHandle);
+    if (!ctx || ctx->viewOnly || ctx->stopFlag.load() || ctx->remoteEnded.load() || !ctx->transport ||
+        !ctx->transport->IsEncryptionEnabled() || !readyAtMs || !proto::ValidLockPin(digits, length))
+        return 0;
+    proto::InputLockPinPayload packet{};
+    packet.readyAtMs = readyAtMs;
+    packet.length = static_cast<uint8_t>(length);
+    memcpy(packet.digits, digits, length);
+    const bool sent = ctx->transport->SendEncrypted(proto::AppPacketType::InputLockPin, &packet, sizeof(packet));
+    SecureZeroMemory(&packet, sizeof(packet));
+    return sent ? 1 : 0;
 }
 
 OSMIUM_API void Osmium_ClientSendSystemAction(void* clientHandle, int32_t action)

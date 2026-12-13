@@ -16,11 +16,13 @@ import 'package:osmium_mobile/core/theme/osmium_motion.dart';
 import 'package:osmium_mobile/core/theme/osmium_theme.dart';
 import 'package:osmium_mobile/services/permissions/file_permission_service.dart';
 import 'package:osmium_mobile/services/session/aux_channel.dart';
+import 'package:osmium_mobile/services/session/lock_pin.dart';
 import 'package:osmium_mobile/services/session/remote_session_controller.dart';
 import 'package:osmium_mobile/ui/session/widgets/session_panel_widgets.dart';
 import 'package:osmium_mobile/ui/session/widgets/session_signals.dart';
 import 'package:osmium_mobile/ui/session/widgets/virtual_keyboard_overlay.dart';
 import 'package:osmium_mobile/ui/shared/osmium_ui_kit.dart';
+import 'package:osmium_mobile/ui/shared/miuix_dialogs.dart';
 
 /// Docked dark charcoal session control drawer flush beside [SessionRail].
 /// Supports two in-panel pages:
@@ -1064,6 +1066,46 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
     );
   }
 
+  Future<void> _configureLockPin() async {
+    final ctrl = widget.controller;
+    final store = ctrl.lockPinStore;
+    if (store == null || !ctrl.canConfigureLockPin) return;
+    ctrl.cancelLockPin();
+    final l10n = context.l10n;
+    try {
+      final saved = await store.hasPin();
+      final paused = saved && await store.isPaused();
+      if (!mounted || !ctrl.canConfigureLockPin) return;
+      final result = await showMiuixInputDialog(
+        context: context,
+        title: l10n.lockPin,
+        summary: paused
+            ? l10n.lockPinPaused
+            : saved
+            ? l10n.lockPinEnabled
+            : l10n.lockPinHint,
+        initialValue: '',
+        obscureText: true,
+        keyboardType: TextInputType.number,
+        confirmLabel: l10n.lockPinSave,
+        extraActionLabel: saved ? l10n.actionDelete : null,
+        hintText: l10n.lockPinDigits,
+        validator: (pin) => LockPinStore.valid(pin) ? null : l10n.lockPinDigits,
+      );
+      if (result == null || !mounted || !ctrl.canConfigureLockPin) return;
+      if (result.isEmpty) {
+        await store.remove();
+      } else {
+        await store.save(result);
+      }
+      if (mounted && store.current) {
+        ctrl.showToast(result.isEmpty ? l10n.lockPinRemoved : l10n.lockPinSaved);
+      }
+    } catch (_) {
+      if (mounted) ctrl.showToast(l10n.lockPinStorageError);
+    }
+  }
+
   /// "更多" sub-panel matching Image 7: `<` back + centered "更多" header +
   /// stacked charcoal rounded action cards.
   Widget _buildMorePage(bool isLandscape, EdgeInsets pad) {
@@ -1238,6 +1280,14 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
           if (!ctrl.viewOnlyLocked) SessionGroup(
             padding: const EdgeInsets.all(10),
             children: [
+              if (ctrl.canConfigureLockPin) ...[
+                SessionGroupButton(
+                  icon: Icons.pin_outlined,
+                  label: context.l10n.lockPin,
+                  onTap: _configureLockPin,
+                ),
+                const SizedBox(height: 8),
+              ],
               Row(
                 children: [
                   Expanded(

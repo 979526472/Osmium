@@ -332,6 +332,7 @@ public sealed partial class RemoteSessionWindow : Window
         if (_desktopPairPresenter is { } presenter) presenter.IsAlwaysOnTop = _isWindowFocused;
         if (!_isWindowFocused)
         {
+            if (_pinStage == LockPinStage.Preparing) _pinStage = LockPinStage.Done;
             if (wasFocused) RememberClipboardOnDeactivation();
             ReleaseCursorCapture(manualPause: false);
             SyncSessionKeyboardCapture();

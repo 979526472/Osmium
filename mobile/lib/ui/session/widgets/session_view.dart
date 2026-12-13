@@ -230,6 +230,7 @@ class _SessionViewState extends State<SessionView>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _appFocused = state == AppLifecycleState.resumed;
+    if (!_appFocused) widget.controller.cancelLockPin();
     _syncPhysicalKeyboard();
   }
 

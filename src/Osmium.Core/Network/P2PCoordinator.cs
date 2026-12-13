@@ -274,6 +274,12 @@ public sealed class HostSessionStatusDto
     [JsonPropertyName("secureDesktopActive")]
     public bool SecureDesktopActive { get; set; }
 
+    [JsonPropertyName("lockPinSupported")]
+    public bool LockPinSupported { get; set; }
+
+    [JsonPropertyName("lockPinReadyAt")]
+    public long LockPinReadyAt { get; set; }
+
     [JsonIgnore]
     public bool RequiresSecureDesktopInput => ScreenLocked || SecureDesktopActive;
 
@@ -410,6 +416,7 @@ public sealed class RemoteSessionLaunchArgs
 
     public bool Encrypted { get; init; }
     public bool IsLan { get; init; }
+    public string? LockPinOwner { get; init; }
     public bool ViewOnly { get; init; }
 
     public Action<IntPtr>? OnClientHandleReady
@@ -1354,6 +1361,8 @@ public sealed partial class P2PCoordinator : IDisposable
             try
             {
                 bool clientEncrypt = fileTransferOnly || _signaling.EncryptionRequired || _settings.Settings.EnableEncryption;
+                string? pinOwner = sameAccountConnect && clientEncrypt && _account.IsLoggedIn
+                    ? _account.CurrentUserId : null;
                 ReportStage(Tr("Conn_Requesting", "Connecting to {0}...",
                     DeviceIdentity.FormatDeviceId(normalizedTarget)));
 
@@ -2060,6 +2069,8 @@ public sealed partial class P2PCoordinator : IDisposable
                         ViewOnly = viewer,
                         KcpEnabled = effectiveKcp,
                         Encrypted = clientEncrypt,
+                        LockPinOwner = !viewer && !string.IsNullOrWhiteSpace(challenge.SameAccountAuthSecret)
+                            ? pinOwner : null,
                     };
 
                     lock (_clientLock)

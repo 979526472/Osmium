@@ -73,6 +73,7 @@ namespace osmium::proto
         HostCursorImage = 0x4C,
         ClientCursorImageState = 0x4D,
         ControlDesktopPair = 0x4E,
+        InputLockPin = 0x4F,
         KcpSegment = 0x50,
         P2pUpgradeControl = 0x51,
         P2pPathProbe = 0x52
@@ -155,7 +156,8 @@ namespace osmium::proto
         InstallVirtualDrivers = 4,
         UninstallVirtualDrivers = 5,
         EnablePrivacyScreen = 6,
-        DisablePrivacyScreen = 7
+        DisablePrivacyScreen = 7,
+        PrepareLockPin = 8
     };
 
 #pragma pack(push, 1)
@@ -504,6 +506,25 @@ namespace osmium::proto
     {
         AppPacketHeader hdr;
         int32_t action;
+    };
+
+    constexpr uint64_t kLockPinLifetimeMs = 5000;
+    constexpr int kMaxLockPinDigits = 127;
+
+    inline bool ValidLockPin(const uint8_t* digits, int length)
+    {
+        if (!digits || length < 4 || length > kMaxLockPinDigits) return false;
+        for (int i = 0; i < length; ++i)
+            if (digits[i] < '0' || digits[i] > '9') return false;
+        return true;
+    }
+
+    struct InputLockPinPayload
+    {
+        AppPacketHeader hdr;
+        uint64_t readyAtMs;
+        uint8_t length;
+        uint8_t digits[kMaxLockPinDigits];
     };
 
     struct ControlTextFocusPayload

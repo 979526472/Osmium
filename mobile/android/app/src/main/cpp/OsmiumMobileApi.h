@@ -382,6 +382,7 @@ OSMIUM_MOBILE_API void OsmiumMobile_SendSystemAction(
     int32_t action);
 
 OSMIUM_MOBILE_API void OsmiumMobile_RequestIdr(void* session);
+OSMIUM_MOBILE_API int32_t OsmiumMobile_SendLockPin(void* session, uint64_t readyAtMs, const uint8_t* digits, int32_t length);
 
 OSMIUM_MOBILE_API int32_t OsmiumMobile_SendAuxData(
     void* session,

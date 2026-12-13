@@ -97,6 +97,8 @@ class HostSessionStatusDto {
     this.micMode = HostMicMode.unknown,
     this.screenLocked = false,
     this.secureDesktopActive = false,
+    this.lockPinSupported = false,
+    this.lockPinReadyAt = 0,
     this.allowPrivacyScreen = false,
     this.privacyScreenActive = false,
     this.touchInput = false,
@@ -127,6 +129,8 @@ class HostSessionStatusDto {
   final HostMicMode micMode;
   final bool screenLocked;
   final bool secureDesktopActive;
+  final bool lockPinSupported;
+  final int lockPinReadyAt;
   bool get requiresSecureDesktopInput => screenLocked || secureDesktopActive;
   final bool allowPrivacyScreen;
   final bool privacyScreenActive;
@@ -184,6 +188,8 @@ class HostSessionStatusDto {
       },
       screenLocked: json['screenLocked'] == true,
       secureDesktopActive: json['secureDesktopActive'] == true,
+      lockPinSupported: json['lockPinSupported'] == true,
+      lockPinReadyAt: (json['lockPinReadyAt'] as num?)?.toInt() ?? 0,
       allowPrivacyScreen: json['allowPrivacyScreen'] == true,
       privacyScreenActive: json['privacyScreenActive'] == true,
       touchInput: json['touchInput'] == true,

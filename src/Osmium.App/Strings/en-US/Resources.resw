@@ -500,6 +500,18 @@
   <data name="Session_OsdDetailed" xml:space="preserve"><value>Detailed</value></data>
   <data name="Session_SysControlTitle" xml:space="preserve"><value>System Control</value></data>
   <data name="Session_ScreenLocked" xml:space="preserve"><value>Screen Locked</value></data>
+  <data name="Session_LockPin" xml:space="preserve"><value>Automatic PIN unlock</value></data>
+  <data name="Session_LockPinHint" xml:space="preserve"><value>Store this PC’s numeric Windows Hello PIN encrypted on this device only. On future connections, fill it once if the PC is locked and PIN sign-in is selected.</value></data>
+  <data name="Session_LockPinEnabled" xml:space="preserve"><value>Enabled. The PIN is encrypted on this device only. Enter a new PIN to replace it or delete it to turn off automatic unlock.</value></data>
+  <data name="Session_LockPinPaused" xml:space="preserve"><value>The last unlock was not confirmed. Autofill is paused. Check and save the PIN again, or delete it from this device.</value></data>
+  <data name="Session_LockPinDigits" xml:space="preserve"><value>Enter a 4–127 digit PIN</value></data>
+  <data name="Session_LockPinSave" xml:space="preserve"><value>Save and enable</value></data>
+  <data name="Session_LockPinDelete" xml:space="preserve"><value>Delete</value></data>
+  <data name="Session_LockPinManual" xml:space="preserve"><value>Automatic unlock was not confirmed. Sign in manually and check your PIN settings.</value></data>
+  <data name="Session_LockPinNotReady" xml:space="preserve"><value>No PIN field detected. Check that the PC’s system input service is running and PIN sign-in is selected.</value></data>
+  <data name="Session_LockPinStorageError" xml:space="preserve"><value>Could not access secure storage on this device. Check your PIN settings.</value></data>
+  <data name="Session_LockPinSaved" xml:space="preserve"><value>PIN saved securely on this device for future connections.</value></data>
+  <data name="Session_LockPinRemoved" xml:space="preserve"><value>PIN removed from this device.</value></data>
   <data name="Session_SecureDesktop" xml:space="preserve"><value>Secure desktop</value></data>
   <data name="Session_TaskManagerBtn" xml:space="preserve"><value>Task Manager</value></data>
   <data name="Session_WindowControlTitle" xml:space="preserve"><value>Session Window</value></data>

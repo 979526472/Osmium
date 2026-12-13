@@ -780,6 +780,39 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lock => '锁屏';
 
   @override
+  String get lockPin => '锁屏PIN自动解锁';
+
+  @override
+  String get lockPinHint => '仅在本机加密保存这台电脑的Windows Hello数字PIN。下次连接时，若电脑已锁屏且选中PIN登录，将自动填写一次。';
+
+  @override
+  String get lockPinEnabled => '已启用，PIN仅加密保存在本机。输入新PIN可替换，删除后停止自动解锁。';
+
+  @override
+  String get lockPinPaused => '上次未确认解锁成功，自动填写已暂停。请核对并重新保存PIN，或删除本机记录。';
+
+  @override
+  String get lockPinDigits => '请输入4至127位数字PIN';
+
+  @override
+  String get lockPinSave => '保存并启用';
+
+  @override
+  String get lockPinManual => '未能确认自动解锁，请手动登录并检查PIN设置。';
+
+  @override
+  String get lockPinNotReady => '未检测到PIN登录框。请确认被控端已启用系统输入服务并选择PIN登录。';
+
+  @override
+  String get lockPinStorageError => '无法访问本机加密存储，请检查PIN设置。';
+
+  @override
+  String get lockPinSaved => 'PIN已加密保存在本机，下次连接时生效。';
+
+  @override
+  String get lockPinRemoved => '已删除本机保存的PIN。';
+
+  @override
   String get restartHost => '重启主机';
 
   @override

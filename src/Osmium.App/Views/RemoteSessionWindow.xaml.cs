@@ -323,6 +323,7 @@ public sealed partial class RemoteSessionWindow : Window
         if (_isClosed || HasAttachedSession) throw new InvalidOperationException(nameof(AttachSession));
 
         _launchArgs = launchArgs;
+        InitializeLockPin();
         _videoParamsRoute = launchArgs.TransportRoute;
         bool reusingConnectionWindow = !ReferenceEquals(Content, RootSessionGrid);
         if (reusingConnectionWindow)
@@ -660,6 +661,7 @@ public sealed partial class RemoteSessionWindow : Window
             SyncPrivacyScreenMenu();
             HostLockedPill.Text = LocalizationService.GetString("Session_ScreenLocked");
             TaskManagerMenuItem.Text = LocalizationService.GetString("Session_TaskManagerBtn");
+            LockPinMenuItem.Text = LocalizationService.GetString("Session_LockPin");
             MenuSubDrivers.Text = LocalizationService.GetString("Session_DriversTitle");
             UpdateHostDriverStatusUi();
 
@@ -752,6 +754,7 @@ public sealed partial class RemoteSessionWindow : Window
         WaitingProgressRing.IsActive = false;
         WaitingProgressRing.Visibility = Visibility.Collapsed;
         WaitingVideoOverlay.Visibility = Visibility.Collapsed;
+        if (_hostStatus.LockPinSupported) UpdateLockPin();
         ShowWindowsFpsLimitNotice();
     }
 
@@ -940,6 +943,7 @@ public sealed partial class RemoteSessionWindow : Window
                                       previousVirtual?.Height != currentVirtual?.Height ||
                                       previousVirtual?.RefreshRate != currentVirtual?.RefreshRate;
             _hostStatus = dto;
+            UpdateLockPin();
             UpdateDesktopPair(displaysChanged: true);
             SyncSessionVirtualDisplayMenu();
             UpdateKeyboardStatus();

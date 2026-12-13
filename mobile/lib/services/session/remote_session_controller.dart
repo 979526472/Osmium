@@ -28,6 +28,7 @@ import 'package:osmium_mobile/services/engine/platform_bridge.dart';
 import 'package:osmium_mobile/services/signaling/signaling_client.dart';
 import 'package:osmium_mobile/services/session/aux_channel.dart';
 import 'package:osmium_mobile/services/session/community_relay_connection.dart';
+import 'package:osmium_mobile/services/session/lock_pin.dart';
 import 'package:osmium_mobile/services/session/port_mapping_client.dart';
 import 'package:osmium_mobile/services/storage/session_debug_log.dart';
 import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
@@ -243,6 +244,8 @@ class RemoteSessionController extends ChangeNotifier {
     this.refreshAuthToken,
     this.onDesktopWallpaperReceived,
     this.onDisconnectRequested,
+    this.lockPinStore,
+    this.isSessionForeground,
     OsmiumEngine Function()? isolateEngineFactory,
     TransportOpRunner? transportOpRunner,
     EngineOpRunner? engineOpRunner,
@@ -259,6 +262,16 @@ class RemoteSessionController extends ChangeNotifier {
   final ConnectCaptchaSolver? solveCaptcha;
   final Future<String?> Function()? refreshAuthToken;
   final Future<void> Function()? onDisconnectRequested;
+  final LockPinStore? lockPinStore;
+  final bool Function()? isSessionForeground;
+  LockPinAutofill? _pinAutofill;
+
+  bool get canConfigureLockPin =>
+      _pinAutofill != null && lockPinStore?.current == true &&
+      _phase == SessionPhase.streaming && !_cancelling && !_disposed &&
+      !_viewOnly && !isExtendedDisplay && _hostStatus.lockPinSupported;
+
+  void cancelLockPin() => _pinAutofill?.cancelPending();
   final void Function(String deviceId, Uint8List wallpaperBytes)?
   onDesktopWallpaperReceived;
   final OsmiumEngine Function() _isolateEngineFactory;
@@ -642,6 +655,8 @@ class RemoteSessionController extends ChangeNotifier {
     _profileRestored = false;
     _micGenerationAtConnect = _micGeneration;
     _hostStatus = const HostSessionStatusDto();
+    _pinAutofill?.stop();
+    _pinAutofill = null;
     _shownWindowsFpsLimit = null;
     _hostDisplayScale = null;
     _clearPendingHostDisplayScale();
@@ -946,6 +961,22 @@ class RemoteSessionController extends ChangeNotifier {
       // Step 4: Derive ECDH + HKDF-SHA256 AES key & HMAC auth tag
       _setPhase(SessionPhase.authenticating, OsmiumI18n.current.verifyingTheSecurityKey);
       final peerPubBytes = base64Decode(challenge.hostPublicKeyBase64);
+      final store = lockPinStore;
+      if (store != null && store.current && encrypted && req.sameAccount &&
+          req.targetDeviceId.isNotEmpty && store.deviceId == req.targetDeviceId &&
+          !req.extendedDisplay && !_viewOnly &&
+          (challenge.sameAccountAuthSecret?.isNotEmpty ?? false) &&
+          engine.supportsLockPin) {
+        _pinAutofill = LockPinAutofill(
+          store,
+          () => canConfigureLockPin && isSessionForeground?.call() == true,
+          () => sendSystemAction(8),
+          (readyAt, pin) => _hostStatus.lockPinReadyAt == readyAt &&
+              _hostStatus.screenLocked && _hostStatus.secureDesktopActive &&
+              engine.sendLockPin(_sessionHandle, readyAt, pin),
+          _emitToast,
+        );
+      }
       final nonceBytes = base64Decode(challenge.hostChallengeNonceBase64);
       final effectiveCode =
           (req.sameAccount &&
@@ -2234,6 +2265,7 @@ class RemoteSessionController extends ChangeNotifier {
                   next.bitrateCeilingKbps != prev.bitrateCeilingKbps ||
                   next.encoderBitrateKbps != prev.encoderBitrateKbps;
               _hostStatus = next;
+              if (_hasReceivedFirstFrame) _pinAutofill?.update(next);
               if (next.activeDisplayIndex != prev.activeDisplayIndex) {
                 _clearPendingHostDisplayScale();
               }
@@ -2650,6 +2682,7 @@ class RemoteSessionController extends ChangeNotifier {
 
   void _onFirstFrameRendered() {
     _hasReceivedFirstFrame = true;
+    if (_hostStatus.lockPinSupported) _pinAutofill?.update(_hostStatus);
     unawaited(platformBridge.setRemotePlayback(_sessionId, active: true));
     _sessionDebugLog?.record('first_frame_rendered');
     _confirmSessionAfterFirstFrame();
@@ -2883,6 +2916,7 @@ class RemoteSessionController extends ChangeNotifier {
 
   void sendKey(WinKeySpec key, bool isDown) {
     if (_viewOnly || _sessionHandle == null) return;
+    if (isDown) cancelLockPin();
     engine.sendKey(
       _sessionHandle,
       vk: key.vk,
@@ -2967,6 +3001,7 @@ class RemoteSessionController extends ChangeNotifier {
 
   void sendUnicodeText(String text) {
     if (_viewOnly || _sessionHandle == null || text.isEmpty) return;
+    cancelLockPin();
     engine.sendUnicodeText(_sessionHandle, text);
   }
 
@@ -3585,6 +3620,7 @@ class RemoteSessionController extends ChangeNotifier {
   }
 
   Future<void> _cleanupNative({required bool notifySignaling}) {
+    _pinAutofill?.stop();
     setPhysicalKeyboardActive(false);
     _stopRelayCountdown();
     if (notifySignaling) _sendSessionEnd('CLIENT_CLOSED', failed: false);

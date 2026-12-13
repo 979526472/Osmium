@@ -486,6 +486,7 @@ OSMIUM_API void Osmium_ClientSetVirtualAudio(
 // 0 = off, 1 = waiting for host or capture, 2 = capturing.
 OSMIUM_API int32_t Osmium_ClientGetMicState(void* clientHandle);
 OSMIUM_API void Osmium_ClientSendSystemAction(void* clientHandle, int32_t action);
+OSMIUM_API int32_t Osmium_ClientSendLockPin(void* clientHandle, uint64_t readyAtMs, const uint8_t* digits, int32_t length);
 OSMIUM_API void Osmium_ClientSendKey(void* clientHandle, uint16_t vkCode, uint16_t scanCode, int32_t isDown,
                                      int32_t isExtended);
 OSMIUM_API void Osmium_ClientSendKeyboardKey(void* clientHandle, uint16_t scanCode, uint16_t vkCode, int32_t edge, int32_t mapping);

@@ -500,6 +500,18 @@
   <data name="Session_OsdDetailed" xml:space="preserve"><value>详细</value></data>
   <data name="Session_SysControlTitle" xml:space="preserve"><value>系统控制</value></data>
   <data name="Session_ScreenLocked" xml:space="preserve"><value>当前已锁屏</value></data>
+  <data name="Session_LockPin" xml:space="preserve"><value>锁屏PIN自动解锁</value></data>
+  <data name="Session_LockPinHint" xml:space="preserve"><value>仅在本机加密保存这台电脑的Windows Hello数字PIN。下次连接时，若电脑已锁屏且选中PIN登录，将自动填写一次。</value></data>
+  <data name="Session_LockPinEnabled" xml:space="preserve"><value>已启用，PIN仅加密保存在本机。输入新PIN可替换，删除后停止自动解锁。</value></data>
+  <data name="Session_LockPinPaused" xml:space="preserve"><value>上次未确认解锁成功，自动填写已暂停。请核对并重新保存PIN，或删除本机记录。</value></data>
+  <data name="Session_LockPinDigits" xml:space="preserve"><value>请输入4至127位数字PIN</value></data>
+  <data name="Session_LockPinSave" xml:space="preserve"><value>保存并启用</value></data>
+  <data name="Session_LockPinDelete" xml:space="preserve"><value>删除</value></data>
+  <data name="Session_LockPinManual" xml:space="preserve"><value>未能确认自动解锁，请手动登录并检查PIN设置。</value></data>
+  <data name="Session_LockPinNotReady" xml:space="preserve"><value>未检测到PIN登录框。请确认被控端已启用系统输入服务并选择PIN登录。</value></data>
+  <data name="Session_LockPinStorageError" xml:space="preserve"><value>无法访问本机加密存储，请检查PIN设置。</value></data>
+  <data name="Session_LockPinSaved" xml:space="preserve"><value>PIN已加密保存在本机，下次连接时生效。</value></data>
+  <data name="Session_LockPinRemoved" xml:space="preserve"><value>已删除本机保存的PIN。</value></data>
   <data name="Session_SecureDesktop" xml:space="preserve"><value>安全桌面</value></data>
   <data name="Session_TaskManagerBtn" xml:space="preserve"><value>任务管理器</value></data>
   <data name="Session_WindowControlTitle" xml:space="preserve"><value>会话窗口控制</value></data>
