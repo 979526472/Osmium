@@ -125,24 +125,27 @@ public sealed partial class SettingsService
 
     private void NormalizeStreamPreferences()
     {
-        const int legacyHostFps = -1;
-        if (Settings.TargetWidth <= 0 || Settings.TargetHeight <= 0)
+        const int legacyControllerFps = -2;
+        static bool InvalidSize(int width, int height) =>
+            (width != 0 || height != 0) && (width <= 0 || height <= 0);
+
+        if (InvalidSize(Settings.TargetWidth, Settings.TargetHeight))
         {
             Settings.TargetWidth = OsmiumSettings.DefaultStreamWidth;
             Settings.TargetHeight = OsmiumSettings.DefaultStreamHeight;
         }
-        if (Settings.Fps == legacyHostFps) Settings.Fps = OsmiumSettings.LocalDisplayFps;
+        if (Settings.Fps == legacyControllerFps) Settings.Fps = OsmiumSettings.FollowHostFps;
 
         Settings.RemoteSessionProfiles ??= new(StringComparer.Ordinal);
         foreach (var profile in Settings.RemoteSessionProfiles.Values)
         {
             if (profile == null) continue;
-            if (profile.TargetWidth <= 0 || profile.TargetHeight <= 0)
+            if (InvalidSize(profile.TargetWidth, profile.TargetHeight))
             {
                 profile.TargetWidth = Settings.TargetWidth;
                 profile.TargetHeight = Settings.TargetHeight;
             }
-            if (profile.Fps == legacyHostFps) profile.Fps = OsmiumSettings.LocalDisplayFps;
+            if (profile.Fps == legacyControllerFps) profile.Fps = OsmiumSettings.FollowHostFps;
         }
     }
 

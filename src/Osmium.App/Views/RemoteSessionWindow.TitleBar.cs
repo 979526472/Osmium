@@ -672,7 +672,7 @@ public sealed partial class RemoteSessionWindow : Window
 
     private void PopulateFpsMenu()
     {
-        int[] options = [OsmiumSettings.LocalDisplayFps, .. OsmiumSettings.StreamFpsPresets];
+        int[] options = [OsmiumSettings.FollowHostFps, .. OsmiumSettings.StreamFpsPresets];
         MenuSubFps.Items.Clear();
         foreach (int fps in options.Append(_fpsPreference).Distinct())
         {
@@ -680,7 +680,7 @@ public sealed partial class RemoteSessionWindow : Window
             {
                 Text = fps switch
                 {
-                    OsmiumSettings.LocalDisplayFps => LocalizationService.GetString("Set_FpsLocalDisplay"),
+                    OsmiumSettings.FollowHostFps => LocalizationService.GetString("Set_FpsFollowHost"),
                     _ => LocalizationService.Format("Settings_FrameRateFmt", fps)
                 },
                 GroupName = "FpsGroup",
@@ -694,13 +694,14 @@ public sealed partial class RemoteSessionWindow : Window
 
     private sealed record ScaleOption(string Label, int Percent, int TargetW, int TargetH);
 
+    private bool FollowsHostResolution => _targetCustomWidth == 0 && _targetCustomHeight == 0;
+
     private static (int Width, int Height) ScaledVideoSize(int width, int height, double scale) =>
         (Math.Max(2, (int)Math.Round(width * scale) & ~1), Math.Max(2, (int)Math.Round(height * scale) & ~1));
 
     private static (int Width, int Height) FitVideoSize(int nativeW, int nativeH, int limitW, int limitH)
     {
-        if (limitW <= 0 || limitH <= 0)
-            (limitW, limitH) = (OsmiumSettings.DefaultStreamWidth, OsmiumSettings.DefaultStreamHeight);
+        if (limitW <= 0 || limitH <= 0) return (nativeW, nativeH);
         if (nativeW != nativeH && (limitW < limitH) != (nativeW < nativeH))
             (limitW, limitH) = (limitH, limitW);
         return ScaledVideoSize(nativeW, nativeH,
@@ -719,7 +720,10 @@ public sealed partial class RemoteSessionWindow : Window
             _lastScaleNativeH = nativeH;
             HostNativeResMenuItem.Text = LocalizationService.Format("Session_NativeResFmt", nativeW, nativeH);
 
-            var opts = new List<ScaleOption>();
+            var opts = new List<ScaleOption>
+            {
+                new(LocalizationService.GetString("Set_ResAutoHost"), 100, 0, 0)
+            };
             void AddFixedLimit(int width, int height)
             {
                 if (opts.Any(o => o.Percent == 0 && o.TargetW == width && o.TargetH == height)) return;
@@ -748,7 +752,8 @@ public sealed partial class RemoteSessionWindow : Window
                 if (rw < nativeW || rh < nativeH) AddFixedLimit(rw, rh);
             }
 
-            int selectedIdx = opts.FindIndex(o => o.Percent == _targetScalePercent);
+            int selectedIdx = FollowsHostResolution ? 0 :
+                opts.FindIndex(o => o.Percent < 100 && o.Percent == _targetScalePercent);
             if (selectedIdx < 0 && _targetCustomWidth > 0 && _targetCustomHeight > 0)
             {
                 AddFixedLimit(_targetCustomWidth, _targetCustomHeight);
@@ -820,6 +825,7 @@ public sealed partial class RemoteSessionWindow : Window
             ? _hostStatus.NativeHeight
             : _latestStats.NativeHeight > 0 ? _latestStats.NativeHeight : 1080;
         var (effW, effH) = FitVideoSize(nativeW, nativeH, _targetCustomWidth, _targetCustomHeight);
+        var (sendW, sendH) = FollowsHostResolution ? (0, 0) : (effW, effH);
 
         var virtualDisplay = GetViewedSessionVirtualDisplay(_hostStatus);
         int bitrate = _autoAdjustBitrate
@@ -833,12 +839,12 @@ public sealed partial class RemoteSessionWindow : Window
                 App.Engine.Signaling.RelayBitrateLimitKbps(_launchArgs.SessionId));
 
         App.Engine.Logging.Info(
-            $"Client SendUpdatedVideoParams: send={effW}x{effH} (native={nativeW}x{nativeH}), fps={_currentFps}, bitrate={_requestedBitrateKbps}kbps, hdr={(_hostStatus.HostHdrEnabled && _enableHdr ? 1 : 0)}, yuv444={(_enableYuv444 ? 1 : 0)}");
+            $"Client SendUpdatedVideoParams: send={sendW}x{sendH} (native={nativeW}x{nativeH}), fps={_currentFps}, bitrate={_requestedBitrateKbps}kbps, hdr={(_hostStatus.HostHdrEnabled && _enableHdr ? 1 : 0)}, yuv444={(_enableYuv444 ? 1 : 0)}");
 
         NativeMethods.Osmium_ClientUpdateVideoParams(
             _clientHandle,
-            effW,
-            effH,
+            sendW,
+            sendH,
             _currentFps,
             _requestedBitrateKbps,
             (_hostStatus.HostHdrEnabled && _enableHdr) ? 1 : 0,

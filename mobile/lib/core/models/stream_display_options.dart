@@ -28,8 +28,9 @@ StreamDisplayOptions<T> _displayOptions<T extends Object>(
   required bool extendedDisplay,
 }) => (
   choices: [
-    if (extendedDisplay) (source: StreamDisplaySource.host, fixedValue: null),
-    (source: StreamDisplaySource.controller, fixedValue: null),
+    (source: StreamDisplaySource.host, fixedValue: null),
+    if (extendedDisplay)
+      (source: StreamDisplaySource.controller, fixedValue: null),
     for (final preset in presets)
       (source: StreamDisplaySource.fixed, fixedValue: preset),
   ],
@@ -41,18 +42,16 @@ StreamDisplayOptions<T> _displayOptions<T extends Object>(
 
 extension StreamDisplaySettings on OsmiumSettings {
   OsmiumSettings forStreamSession({bool extendedDisplay = false}) {
-    final fallback = extendedDisplay
+    StreamDisplaySource normalize(StreamDisplaySource source) =>
+        !extendedDisplay && source == StreamDisplaySource.controller
         ? StreamDisplaySource.host
-        : StreamDisplaySource.controller;
+        : source;
     final resolution =
-        resolutionSource == StreamDisplaySource.host ||
-            (resolutionSource == StreamDisplaySource.fixed &&
-                (desiredWidth <= 0 || desiredHeight <= 0))
-        ? fallback
-        : resolutionSource;
-    final frameRate = frameRateSource == StreamDisplaySource.host
-        ? fallback
-        : frameRateSource;
+        resolutionSource == StreamDisplaySource.fixed &&
+            (desiredWidth <= 0 || desiredHeight <= 0)
+        ? StreamDisplaySource.host
+        : normalize(resolutionSource);
+    final frameRate = normalize(frameRateSource);
     if (resolution == resolutionSource && frameRate == frameRateSource) {
       return this;
     }

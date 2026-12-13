@@ -2270,8 +2270,7 @@ class RemoteSessionController extends ChangeNotifier {
                 _clearPendingHostDisplayScale();
               }
               if (_settings.frameRateSource != StreamDisplaySource.fixed ||
-                  (_extendedDisplaySpec != null &&
-                      _settings.resolutionSource == StreamDisplaySource.host)) {
+                  _settings.resolutionSource == StreamDisplaySource.host) {
                 _sendVideoParams(onRelay: _isVideoOnRelay);
               }
               if (sizeChanged ||
@@ -3023,20 +3022,32 @@ class RemoteSessionController extends ChangeNotifier {
                 host.height.clamp(320, OsmiumConstants.maxStreamHeight) & ~1,
               )
             : (extended.width, extended.height),
+      StreamDisplaySource.host => (0, 0),
       StreamDisplaySource.fixed =>
         (settings.desiredWidth, settings.desiredHeight),
-      _ => (local.width, local.height),
+      StreamDisplaySource.controller => (local.width, local.height),
     };
     final fps = switch (settings.frameRateSource) {
-      StreamDisplaySource.host when extended != null =>
-        hostHz > 0 ? hostHz : extended.refreshRate,
+      StreamDisplaySource.host =>
+        hostHz > 0 ? hostHz : (extended?.refreshRate ?? 60),
       StreamDisplaySource.fixed => settings.desiredFps,
-      _ => hostHz > 0 ? min(local.refreshRate, hostHz) : local.refreshRate,
+      StreamDisplaySource.controller =>
+        hostHz > 0 ? min(local.refreshRate, hostHz) : local.refreshRate,
     }.clamp(OsmiumConstants.minStreamFps, OsmiumConstants.maxStreamFps);
+    final nativeBudget = settings.autoBitrate && width == 0 && height == 0;
     return settings.copyWith(
       desiredWidth: width,
       desiredHeight: height,
       desiredFps: fps,
+      autoBitrate: nativeBudget ? false : null,
+      desiredBitrateKbps: nativeBudget
+          ? OsmiumSettings.recommendedBitrateKbps(
+              _hostStatus.nativeWidth,
+              _hostStatus.nativeHeight,
+              fps,
+              yuv444: settings.enableYuv444,
+            )
+          : null,
       enableHdr: !Platform.isAndroid && settings.enableHdr,
     );
   }

@@ -182,11 +182,12 @@
   <data name="Tray_TooltipControlling" xml:space="preserve"><value>Osmium - 正在被远程控制</value></data>
   <data name="Set_ResTitle" xml:space="preserve"><value>分辨率</value></data>
   <data name="Set_ResDesc" xml:space="preserve"><value>串流编码尺寸上限，超出时等比缩小，不会修改远端显示器分辨率</value></data>
+  <data name="Set_ResAutoHost" xml:space="preserve"><value>跟随被控端原生分辨率</value></data>
   <data name="Set_ResNativeLabel" xml:space="preserve"><value>显示器{0} - {1}×{2}</value></data>
   <data name="Set_ResCustomLabel" xml:space="preserve"><value>自定义 - {0}×{1}</value></data>
   <data name="Set_FpsTitle" xml:space="preserve"><value>帧率上限</value></data>
   <data name="Set_FpsNativeLabel" xml:space="preserve"><value>{0} FPS - 原生</value></data>
-  <data name="Set_FpsLocalDisplay" xml:space="preserve"><value>本机显示器刷新率上限</value></data>
+  <data name="Set_FpsFollowHost" xml:space="preserve"><value>跟随被控端刷新率</value></data>
   <data name="Session_TitlePacketLossFmt" xml:space="preserve"><value>{0:F2}% 丢包</value></data>
   <data name="Session_WeakNetworkNotice" xml:space="preserve"><value>网络连接质量不佳，音视频可能卡顿，操作可能延迟</value></data>
   <data name="Session_AutomaticRelayFallback" xml:space="preserve"><value>会话中自动切换中转</value></data>

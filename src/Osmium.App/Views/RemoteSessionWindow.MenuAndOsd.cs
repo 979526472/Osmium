@@ -1048,21 +1048,20 @@ public sealed partial class RemoteSessionWindow : Window
         {
             _hasSessionFpsOverride = true;
             _fpsPreference = fps;
-            UpdateEffectiveFps();
+            if (UpdateEffectiveFps()) SendUpdatedVideoParams();
             SaveSessionProfile();
         }
     }
 
-    private void UpdateEffectiveFps()
+    private bool UpdateEffectiveFps()
     {
-        int localHz = _fpsPreference == OsmiumSettings.LocalDisplayFps ? GetSessionMonitorRefreshRate() : 0;
         int hostHz = _hostStatus.Displays?.FirstOrDefault(display =>
             display.Index == _hostStatus.ActiveDisplayIndex)?.RefreshRate ?? 0;
-        int next = OsmiumSettings.ResolveStreamFps(_fpsPreference, localHz, hostHz);
-        if (next == _currentFps) return;
+        int next = OsmiumSettings.ResolveStreamFps(_fpsPreference, hostHz);
+        if (next == _currentFps) return false;
         _currentFps = next;
         RefreshTargetMouseSamplingHz();
-        SendUpdatedVideoParams();
+        return true;
     }
 
     private void HdrMenuItem_Click(object sender, RoutedEventArgs e)

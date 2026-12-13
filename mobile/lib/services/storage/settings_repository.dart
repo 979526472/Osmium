@@ -14,8 +14,8 @@ class SettingsRepository {
   static const _kDeviceName = 'osmium_device_name';
   static const _kSettings = 'osmium_settings_v1';
   static const _defaultSettings = OsmiumSettings(
-    resolutionSource: StreamDisplaySource.controller,
-    frameRateSource: StreamDisplaySource.controller,
+    resolutionSource: StreamDisplaySource.host,
+    frameRateSource: StreamDisplaySource.host,
   );
   static const _kHistory = 'osmium_conn_history_v1';
   static const _kSessionProfiles = 'osmium_session_profiles_v1';

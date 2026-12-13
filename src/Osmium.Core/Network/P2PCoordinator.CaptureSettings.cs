@@ -64,15 +64,7 @@ public sealed partial class P2PCoordinator
         var settings = _settings.Settings;
         var profile = _settings.GetSessionProfile(target);
         int fpsPreference = profile is { Fps: not 0 } ? profile.Fps : settings.Fps;
-        int localRefreshRate = 0;
-        if (fpsPreference == OsmiumSettings.LocalDisplayFps)
-        {
-            var displays = new OsmiumDisplayInfo[16];
-            NativeMethods.Osmium_EnumDisplays(displays, displays.Length);
-            localRefreshRate = Array.Find(displays, display => display.IsPrimary != 0).RefreshRate;
-        }
-
-        int fps = OsmiumSettings.ResolveStreamFps(fpsPreference, localRefreshRate);
+        int fps = OsmiumSettings.ResolveStreamFps(fpsPreference);
         int targetWidth = profile?.TargetWidth ?? settings.TargetWidth;
         int targetHeight = profile?.TargetHeight ?? settings.TargetHeight;
         bool enableYuv444 = profile?.EnableYuv444 ?? settings.EnableYuv444;

@@ -363,9 +363,10 @@ public sealed partial class RemoteSessionWindow : Window
         _virtualSpeakerEnabled = launchArgs.InitialConfig.EnableVirtualSpeaker != 0;
         _micState = launchArgs.InitialConfig.EnableVirtualMic != 0 ? OsmiumMicState.Pending : OsmiumMicState.Off;
         _selectedLocalMicId = launchArgs.InitialConfig.LocalMicDeviceId ?? string.Empty;
-        _targetScalePercent = Math.Clamp(_savedProfile?.ScalePercent ?? s.ClientScalePercent, 25, 100);
         _targetCustomWidth = launchArgs.InitialConfig.TargetWidth;
         _targetCustomHeight = launchArgs.InitialConfig.TargetHeight;
+        _targetScalePercent = FollowsHostResolution ? 100 :
+            Math.Clamp(_savedProfile?.ScalePercent ?? s.ClientScalePercent, 25, 100);
 
         InitializeOsdShadowLayer();
         InitializeChromeAndTheme();
@@ -462,9 +463,6 @@ public sealed partial class RemoteSessionWindow : Window
                     SyncKeyboardHookAndCursorCapture();
                 });
             }
-
-            if (a.DidPositionChange && _fpsPreference == OsmiumSettings.LocalDisplayFps)
-                UpdateEffectiveFps();
         };
 
         string hostTitle = string.IsNullOrWhiteSpace(_launchArgs.HostName)
@@ -907,8 +905,6 @@ public sealed partial class RemoteSessionWindow : Window
             NativeMethods.Osmium_ClientSetCursorImageCallback(handle, _cursorImageDel);
         }
         _launchArgs.OnClientHandleReady?.Invoke(handle);
-        if (_fpsPreference == OsmiumSettings.LocalDisplayFps)
-            UpdateEffectiveFps();
         if (!IsViewOnly && !_launchArgs.IsLan) StartAuxTransferAfterSessionReady();
         DispatcherQueue.TryEnqueue(UpdateVideoSwapChainSize);
         SyncKeyboardHookAndCursorCapture();
@@ -949,8 +945,7 @@ public sealed partial class RemoteSessionWindow : Window
             UpdateKeyboardStatus();
             UpdateSmartMouseStatus(dto);
             SyncHostDisplaySettingsMenu();
-            if (_fpsPreference == OsmiumSettings.LocalDisplayFps)
-                UpdateEffectiveFps();
+            bool fpsChanged = _fpsPreference == OsmiumSettings.FollowHostFps && UpdateEffectiveFps();
             RefreshVideoParamsForRoute();
             if (dto.StreamWidth > 0 && dto.StreamHeight > 0 && _cachedStreamWidth <= 0)
             {
@@ -977,7 +972,7 @@ public sealed partial class RemoteSessionWindow : Window
                         recenter: !_hasAdaptedToStreamAspect, markAdapted: true);
                 }
             }
-            else if (virtualModeChanged)
+            else if (virtualModeChanged || fpsChanged)
             {
                 SendUpdatedVideoParams();
             }

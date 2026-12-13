@@ -524,7 +524,7 @@ public sealed partial class SettingsPage : Page
         EnableEncryptionSwitch.IsOn = s.EnableEncryption;
 
         PopulateResolutionCombo(s.TargetWidth, s.TargetHeight);
-        if (s.Fps != OsmiumSettings.LocalDisplayFps)
+        if (s.Fps != OsmiumSettings.FollowHostFps)
             s.Fps = OsmiumSettings.ResolveStreamFps(s.Fps);
         PopulateFpsCombo(s.Fps);
 
@@ -1109,6 +1109,7 @@ public sealed partial class SettingsPage : Page
         }
 
         entries = entries.OrderBy(e => (long)e.w * e.h).ToList();
+        entries.Insert(0, (0, 0, LocalizationService.GetString("Set_ResAutoHost")));
 
         int matchedIdx = -1;
         for (int i = 0; i < entries.Count; i++)
@@ -1137,8 +1138,8 @@ public sealed partial class SettingsPage : Page
         ClientFpsCombo.Items.Clear();
         ClientFpsCombo.Items.Add(new ComboBoxItem
         {
-            Content = LocalizationService.GetString("Set_FpsLocalDisplay"),
-            Tag = OsmiumSettings.LocalDisplayFps.ToString()
+            Content = LocalizationService.GetString("Set_FpsFollowHost"),
+            Tag = OsmiumSettings.FollowHostFps.ToString()
         });
         var rates = new SortedSet<int>(OsmiumSettings.StreamFpsPresets);
         if (currentFps >= OsmiumSettings.MinStreamFps && currentFps <= OsmiumSettings.MaxStreamFps)
@@ -1269,8 +1270,7 @@ public sealed partial class SettingsPage : Page
 
     private static int GetRecommendedClientBitrate(OsmiumSettings settings)
     {
-        int primaryHz = App.Engine.Displays.FirstOrDefault(display => display.IsPrimary != 0).RefreshRate;
-        int fps = OsmiumSettings.ResolveStreamFps(settings.Fps, primaryHz);
+        int fps = OsmiumSettings.ResolveStreamFps(settings.Fps);
         return OsmiumSettings.GetDefaultBitrateKbps(settings.TargetWidth, settings.TargetHeight, fps, settings.EnableYuv444);
     }
 

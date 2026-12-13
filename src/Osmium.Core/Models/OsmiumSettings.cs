@@ -286,17 +286,13 @@ public sealed class OsmiumSettings
     public const int MaxStreamWidth = 8192;
     public const int MaxStreamHeight = 4320;
     public const int MaxStreamFps = 460;
-    public const int LocalDisplayFps = -2;
+    public const int FollowHostFps = -1;
     public static IReadOnlyList<int> StreamFpsPresets { get; } =
         Array.AsReadOnly<int>([30, 60, 90, 120, 144, 165, 180, 240, 360, MaxStreamFps]);
 
-    public static int ResolveStreamFps(int preference, int localHz = 0, int hostHz = 0)
+    public static int ResolveStreamFps(int preference, int hostHz = 0)
     {
-        int fps = preference switch
-        {
-            LocalDisplayFps => hostHz > 0 ? Math.Min(localHz > 0 ? localHz : 60, hostHz) : localHz,
-            _ => preference
-        };
+        int fps = preference == FollowHostFps ? hostHz : preference;
         return Math.Clamp(fps > 0 ? fps : 60, MinStreamFps, MaxStreamFps);
     }
 
