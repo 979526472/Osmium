@@ -381,6 +381,7 @@ String layoutExchangeError(
   final l10n = context.l10n;
   if (result.needsCaptcha) return l10n.securityCheckCancelled;
   return switch (result.code) {
+    OsmiumErrorCode.layoutButtonTextRejected => l10n.touchButtonTextRejected,
     OsmiumErrorCode.layoutShareDailyLimit => l10n.layoutExchangeShareLimit,
     OsmiumErrorCode.layoutMarketDailyLimit => l10n.layoutExchangeMarketLimit,
     OsmiumErrorCode.invalidEmail => l10n.layoutExchangeEmailInvalid,

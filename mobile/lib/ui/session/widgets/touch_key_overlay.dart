@@ -698,7 +698,7 @@ class _TouchKeyOverlayState extends State<TouchKeyOverlay>
         behavior: HitTestBehavior.opaque,
         onTap: () => _activateCommand(button.action),
         child: _ButtonFace(
-          label: visibility
+          label: visibility && !button.hasCustomLabel
               ? (_buttonsHidden ? l10n.showButtons : l10n.hideButtons)
               : button.label,
           opacity: button.opacity,
@@ -955,6 +955,7 @@ class _StickPadState extends State<_StickPad> {
     final active = _knob.distance > 0.5;
     final radius = widget.diameter / 2;
     final knobSize = widget.diameter * 0.38;
+    final showName = widget.button.hasCustomLabel;
 
     final face = Opacity(
       opacity: widget.opacity.clamp(0.2, 1.0).toDouble(),
@@ -973,15 +974,15 @@ class _StickPadState extends State<_StickPad> {
         child: Stack(
           alignment: Alignment.center,
           children: [
-            // Rest position of the stick.
-            Container(
-              width: 6,
-              height: 6,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.white.withValues(alpha: 0.3),
+            if (!showName)
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white.withValues(alpha: 0.3),
+                ),
               ),
-            ),
             Positioned(
               left: radius + _knob.dx - knobSize / 2,
               top: radius + _knob.dy - knobSize / 2,
@@ -1008,6 +1009,24 @@ class _StickPadState extends State<_StickPad> {
                 ),
               ),
             ),
+            if (showName)
+              IgnorePointer(
+                child: SizedBox(
+                  width: widget.diameter * 0.72,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      widget.button.label,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        shadows: [Shadow(blurRadius: 3, color: Colors.black)],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),

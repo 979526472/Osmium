@@ -2771,6 +2771,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get touchLayoutAimDrag => 'Aim while holding';
 
   @override
+  String get touchButtonName => 'Button name';
+
+  @override
+  String get touchButtonReset => 'Reset';
+
+  @override
+  String get touchRenamePreset => 'Rename layout';
+
+  @override
+  String get touchButtonTextRejected =>
+      'Button text failed review. Edit the text and try again.';
+
+  @override
   String get touchLayoutConfirmDelete => 'Delete this layout?';
 
   @override

@@ -5,11 +5,12 @@ import 'package:flutter/material.dart';
 
 import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 import 'package:osmium_mobile/core/models/touch_key_layout.dart';
-import 'package:osmium_mobile/core/theme/osmium_theme.dart';
 import 'package:osmium_mobile/services/engine/platform_bridge.dart';
 import 'package:osmium_mobile/ui/session/widgets/touch_key_overlay.dart';
 import 'package:osmium_mobile/ui/session/widgets/touch_layout_toolbar.dart';
 import 'package:osmium_mobile/ui/shared/miuix_dialogs.dart';
+
+enum _WorkspaceAction { rename, back }
 
 class TouchLayoutWorkspacePage extends StatefulWidget {
   const TouchLayoutWorkspacePage({
@@ -105,9 +106,56 @@ class _TouchLayoutWorkspacePageState extends State<TouchLayoutWorkspacePage> {
 
   void _select(String? id) => setState(() => _selectedId = id);
 
+  Widget _workspaceMenu() {
+    final l10n = context.l10n;
+    return PopupMenuButton<_WorkspaceAction>(
+      tooltip: l10n.more,
+      enabled: !_saving,
+      onSelected: (action) {
+        if (!mounted || _saving) return;
+        switch (action) {
+          case _WorkspaceAction.rename:
+            unawaited(_rename());
+          case _WorkspaceAction.back:
+            unawaited(Navigator.of(context).maybePop());
+        }
+      },
+      itemBuilder: (_) => [
+        PopupMenuItem<_WorkspaceAction>(
+          enabled: false,
+          child: Text(_draft.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
+        const PopupMenuDivider(),
+        PopupMenuItem(
+          value: _WorkspaceAction.rename,
+          child: Row(
+            children: [
+              const Icon(Icons.edit_outlined, size: 20),
+              const SizedBox(width: 12),
+              Text(l10n.touchRenamePreset),
+            ],
+          ),
+        ),
+        PopupMenuItem(
+          value: _WorkspaceAction.back,
+          child: Row(
+            children: [
+              const Icon(Icons.arrow_back_rounded, size: 20),
+              const SizedBox(width: 12),
+              Text(l10n.back),
+            ],
+          ),
+        ),
+      ],
+      child: const SizedBox.square(
+        dimension: 32,
+        child: Icon(Icons.more_horiz_rounded, color: Colors.white, size: 20),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final l10n = context.l10n;
     return PopScope<bool>(
       canPop: !_dirty && !_saving,
       onPopInvokedWithResult: (didPop, _) {
@@ -116,24 +164,7 @@ class _TouchLayoutWorkspacePageState extends State<TouchLayoutWorkspacePage> {
       child: Scaffold(
         backgroundColor: Colors.black,
         resizeToAvoidBottomInset: false,
-        appBar: AppBar(
-          title: Text(
-            _draft.name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          backgroundColor: OsmiumColors.sessionGlassFill,
-          foregroundColor: Colors.white,
-          actions: [
-            IconButton(
-              onPressed: _saving ? null : _rename,
-              icon: const Icon(Icons.edit_outlined),
-              tooltip: l10n.rename,
-            ),
-          ],
-        ),
         body: SafeArea(
-          top: false,
           child: Stack(
             fit: StackFit.expand,
             children: [
@@ -158,6 +189,7 @@ class _TouchLayoutWorkspacePageState extends State<TouchLayoutWorkspacePage> {
                 ),
               ),
               TouchLayoutToolbar(
+                workspaceMenu: _workspaceMenu(),
                 buttons: _draft.buttons,
                 selectedId: _selectedId,
                 onSelect: _select,

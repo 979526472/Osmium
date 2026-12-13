@@ -111,6 +111,7 @@ class OsmiumErrorCode {
   static const int touchLayoutLimitExceeded = 4027;
   static const int layoutShareDailyLimit = 4029;
   static const int layoutMarketDailyLimit = 4030;
+  static const int layoutButtonTextRejected = 4031;
   static const int smtpNotConfigured = 5004;
   static const int smtpSendFailed = 5005;
   static const int smtpTimeout = 5006;

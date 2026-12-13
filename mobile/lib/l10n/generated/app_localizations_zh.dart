@@ -2651,6 +2651,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get touchLayoutAimDrag => '按住时可拖动视角';
 
   @override
+  String get touchButtonName => '按键名称';
+
+  @override
+  String get touchButtonReset => '恢复默认';
+
+  @override
+  String get touchRenamePreset => '重命名方案';
+
+  @override
+  String get touchButtonTextRejected => '按键文本未通过审核，请修改后重试。';
+
+  @override
   String get touchLayoutConfirmDelete => '删除此方案？';
 
   @override

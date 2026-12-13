@@ -568,6 +568,8 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
             }
           } else {
             _showTouchNotice(switch (result.code) {
+              OsmiumErrorCode.layoutButtonTextRejected =>
+                context.l10n.touchButtonTextRejected,
               OsmiumErrorCode.touchLayoutLimitExceeded =>
                 context.l10n.touchLayoutLimit(
                   _touchCloudPaged ? TouchLayoutPreset.maxAccountSaved : TouchLayoutPreset.maxSaved,

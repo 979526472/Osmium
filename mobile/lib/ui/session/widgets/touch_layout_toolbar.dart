@@ -17,6 +17,7 @@ class TouchLayoutToolbar extends StatefulWidget {
     required this.onSelect,
     required this.onChanged,
     required this.onSave,
+    this.workspaceMenu,
     this.busy = false,
   });
 
@@ -25,6 +26,7 @@ class TouchLayoutToolbar extends StatefulWidget {
   final ValueChanged<String?> onSelect;
   final ValueChanged<List<TouchButtonSpec>> onChanged;
   final VoidCallback onSave;
+  final Widget? workspaceMenu;
   final bool busy;
 
   @override
@@ -77,7 +79,7 @@ class _TouchLayoutToolbarState extends State<TouchLayoutToolbar> {
     final button = binding.applyTo(
       TouchButtonSpec(
         id: 'button-${DateTime.now().microsecondsSinceEpoch}',
-        label: binding.label,
+        label: '',
         action: binding.action,
         x: position.dx,
         y: position.dy,
@@ -93,6 +95,16 @@ class _TouchLayoutToolbarState extends State<TouchLayoutToolbar> {
       for (final button in widget.buttons)
         if (button.id == updated.id) updated else button,
     ]);
+  }
+
+  Future<void> _renameButton(TouchButtonSpec button) async {
+    final name = await showTouchButtonNameDialog(context, button);
+    if (!mounted || name == null || widget.busy) return;
+    final current = _selection;
+    if (current == null || current.id != button.id || current.label == name) {
+      return;
+    }
+    _update(current.copyWith(label: name));
   }
 
   void _dockBall(Offset center, Size area) {
@@ -311,6 +323,7 @@ class _TouchLayoutToolbarState extends State<TouchLayoutToolbar> {
                       ),
                     ),
                   ),
+                  ?widget.workspaceMenu,
                   if (_changingBinding)
                     SessionIconButton(
                       icon: Icons.arrow_back_rounded,
@@ -379,6 +392,11 @@ class _TouchLayoutToolbarState extends State<TouchLayoutToolbar> {
     return ListView(
       padding: EdgeInsets.zero,
       children: [
+        SessionGroupButton(
+          icon: Icons.drive_file_rename_outline_rounded,
+          label: l10n.touchButtonName,
+          onTap: () => _renameButton(button),
+        ),
         SessionGroupButton(
           icon: Icons.keyboard_outlined,
           label: l10n.changeBinding,

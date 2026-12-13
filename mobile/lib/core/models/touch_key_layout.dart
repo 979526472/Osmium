@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:osmium_mobile/core/constants/osmium_strings.dart';
+import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 
 export 'package:osmium_mobile/core/models/touch_key_catalog.dart';
 
@@ -43,6 +44,22 @@ class TouchButtonSpec {
   static const double maxSize = 0.4;
   static const int maxLabelLength = 32;
   static const int maxComboKeys = 6;
+  static final _unsafeText = RegExp(
+    r'[\p{Cc}\p{Cs}\p{Bidi_Control}\p{Zl}\p{Zp}]',
+    unicode: true,
+  );
+  static final _visibleText = RegExp(
+    r'[^\s\p{Default_Ignorable_Code_Point}]',
+    unicode: true,
+  );
+  static final _languages = AppLocalizations.supportedLocales
+      .map(lookupAppLocalizations)
+      .toList(growable: false);
+
+  static bool validLabel(String text) =>
+      text.length <= maxLabelLength &&
+      _visibleText.hasMatch(text) &&
+      !_unsafeText.hasMatch(text);
 
   const TouchButtonSpec({
     required this.id,
@@ -68,6 +85,19 @@ class TouchButtonSpec {
   /// Text drawn on the button.
   final String label;
   final TouchButtonAction action;
+
+  String _defaultLabel(AppLocalizations strings) => touchBindingLabel(
+    strings,
+    action,
+    keyLabel: keyLabel,
+    comboLabels: comboLabels,
+    mouseButton: mouseButton,
+  );
+
+  String get defaultLabel => _defaultLabel(OsmiumI18n.current);
+  bool get hasCustomLabel =>
+      label.isNotEmpty &&
+      !_languages.any((strings) => label == _defaultLabel(strings));
 
   /// Key label for [TouchButtonAction.key].
   final String keyLabel;
@@ -162,9 +192,9 @@ class TouchButtonSpec {
     final keyLabel = (json['keyLabel'] ?? '').toString();
     final action = TouchButtonAction.decode(actionIndex, keyLabel);
     final aimDrag = json['aimDrag'];
-    return TouchButtonSpec(
+    final button = TouchButtonSpec(
       id: (json['id'] ?? '').toString(),
-      label: (json['label'] ?? '').toString(),
+      label: (json['label'] ?? '').toString().trim(),
       action: action,
       keyLabel: action.commandKey == null ? keyLabel : '',
       comboLabels: _stringList(json['comboLabels'], maxComboKeys),
@@ -183,6 +213,9 @@ class TouchButtonSpec {
           .clamp(0.2, 1.0)
           .toDouble(),
     );
+    return button.label.isEmpty
+        ? button.copyWith(label: button.defaultLabel)
+        : button;
   }
 
   static List<String> _stringList(dynamic raw, int limit) {
@@ -317,6 +350,44 @@ class TouchLayoutSnapshot {
 
 /// Default direction labels of a virtual stick.
 const List<String> touchStickPalette = <String>['W', 'A', 'S', 'D'];
+
+String touchBindingLabel(
+  AppLocalizations strings,
+  TouchButtonAction action, {
+  required String keyLabel,
+  required List<String> comboLabels,
+  required int mouseButton,
+}) {
+  switch (action) {
+    case TouchButtonAction.key:
+      return keyLabel.isEmpty ? strings.unbound : keyLabel;
+    case TouchButtonAction.combo:
+      if (comboLabels.isEmpty) return strings.unbound;
+      final text = comboLabels.join('+');
+      const limit = TouchButtonSpec.maxLabelLength;
+      if (text.length <= limit) return text;
+      var end = limit - 1;
+      if ((text.codeUnitAt(end - 1) & 0xfc00) == 0xd800) end--;
+      return '${text.substring(0, end)}…';
+    case TouchButtonAction.mouse:
+      return switch (mouseButton) {
+        1 => strings.shortMouseLeft,
+        2 => strings.shortMouseMiddle,
+        3 => strings.shortMouseRight,
+        4 => 'X1',
+        5 => 'X2',
+        _ => strings.unbound,
+      };
+    case TouchButtonAction.joystick:
+      return strings.joystick;
+    case TouchButtonAction.wheelUp:
+      return strings.touchWheelUp;
+    case TouchButtonAction.wheelDown:
+      return strings.touchWheelDown;
+    case TouchButtonAction.toggleVisibility:
+      return strings.touchToggleButtons;
+  }
+}
 
 /// Short description of a button, used by the layout editor.
 String describeTouchButton(TouchButtonSpec button) {

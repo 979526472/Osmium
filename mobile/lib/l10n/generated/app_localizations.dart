@@ -4547,6 +4547,14 @@ abstract class AppLocalizations {
   /// **'Aim while holding'**
   String get touchLayoutAimDrag;
 
+  String get touchButtonName;
+
+  String get touchButtonReset;
+
+  String get touchRenamePreset;
+
+  String get touchButtonTextRejected;
+
   /// No description provided for @touchLayoutConfirmDelete.
   ///
   /// In en, this message translates to:

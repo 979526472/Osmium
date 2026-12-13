@@ -2,11 +2,31 @@ import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import 'package:osmium_mobile/core/constants/osmium_constants.dart';
-import 'package:osmium_mobile/core/constants/osmium_strings.dart';
 import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 import 'package:osmium_mobile/core/models/touch_key_layout.dart';
+import 'package:osmium_mobile/ui/shared/miuix_dialogs.dart';
 import 'package:osmium_mobile/ui/shared/osmium_ui_kit.dart'
     show MobileOptionDropdown;
+
+Future<String?> showTouchButtonNameDialog(
+  BuildContext context,
+  TouchButtonSpec button,
+) {
+  final l10n = context.l10n;
+  return showMiuixInputDialog(
+    context: context,
+    title: l10n.touchButtonName,
+    summary: describeTouchButton(button),
+    initialValue: button.label,
+    hintText: button.defaultLabel,
+    confirmLabel: l10n.actionApply,
+    extraActionLabel: button.hasCustomLabel ? l10n.touchButtonReset : null,
+    extraActionResult: button.defaultLabel,
+    validator: (name) => TouchButtonSpec.validLabel(name)
+        ? null
+        : l10n.touchEditorNameLength(TouchButtonSpec.maxLabelLength),
+  );
+}
 
 class TouchBinding {
   const TouchBinding({
@@ -23,39 +43,19 @@ class TouchBinding {
   final int mouseButton;
   final List<String> stickLabels;
 
-  String get label {
-    switch (action) {
-      case TouchButtonAction.key:
-        return keyLabel;
-      case TouchButtonAction.combo:
-        final text = comboLabels.join('+');
-        final limit = TouchButtonSpec.maxLabelLength;
-        return text.length <= limit ? text : '${text.substring(0, limit - 1)}…';
-      case TouchButtonAction.mouse:
-        return switch (mouseButton) {
-          1 => OsmiumStrings.shortMouseLeft,
-          2 => OsmiumStrings.shortMouseMiddle,
-          3 => OsmiumStrings.shortMouseRight,
-          4 => 'X1',
-          5 => 'X2',
-          _ => OsmiumStrings.unbound,
-        };
-      case TouchButtonAction.joystick:
-        return OsmiumStrings.joystick;
-      case TouchButtonAction.wheelUp:
-        return OsmiumStrings.touchWheelUp;
-      case TouchButtonAction.wheelDown:
-        return OsmiumStrings.touchWheelDown;
-      case TouchButtonAction.toggleVisibility:
-        return OsmiumStrings.touchToggleButtons;
-    }
-  }
+  String get label => touchBindingLabel(
+    OsmiumI18n.current,
+    action,
+    keyLabel: keyLabel,
+    comboLabels: comboLabels,
+    mouseButton: mouseButton,
+  );
 
   TouchButtonSpec applyTo(TouchButtonSpec button) {
     final isStick = action == TouchButtonAction.joystick;
     final wasStick = button.action == TouchButtonAction.joystick;
     return button.copyWith(
-      label: label,
+      label: button.hasCustomLabel ? button.label : label,
       action: action,
       keyLabel: keyLabel,
       comboLabels: comboLabels,

@@ -484,6 +484,7 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
     if (!result.ok || saved == null) {
       if (result.code == OsmiumErrorCode.concurrentOperation && mounted) await _load();
       return switch (result.code) {
+        OsmiumErrorCode.layoutButtonTextRejected => l10n.touchButtonTextRejected,
         OsmiumErrorCode.concurrentOperation => l10n.touchLayoutsConflict,
         OsmiumErrorCode.touchLayoutLimitExceeded => l10n.touchLayoutLimit(
           _cloudQuota?.$2 ?? TouchLayoutPreset.maxAccountSaved,

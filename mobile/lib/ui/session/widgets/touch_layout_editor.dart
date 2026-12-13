@@ -260,6 +260,7 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
     TouchButtonSpec current,
     ValueChanged<TouchButtonSpec> apply,
   ) async {
+    final activeId = _activeId;
     final binding = await showMiuixModalSheet<TouchBinding>(
       context: context,
       backgroundColor: const Color(0xFF1B1E26),
@@ -267,8 +268,33 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
         child: _KeyPickerSheet(initialButton: current),
       ),
     );
-    if (binding == null || !mounted) return;
-    apply(binding.applyTo(current));
+    if (binding == null || !mounted || activeId != _activeId || widget.syncBusy) {
+      return;
+    }
+    final latest = _active.buttons.where((b) => b.id == current.id).firstOrNull;
+    if (latest != null && !_active.builtIn) apply(binding.applyTo(latest));
+  }
+
+  Future<void> _renameButton(TouchButtonSpec button) async {
+    if (_active.builtIn || widget.syncBusy) return;
+    final activeId = _activeId;
+    final name = await showTouchButtonNameDialog(context, button);
+    if (!mounted || name == null || _activeId != activeId || widget.syncBusy ||
+        _active.builtIn) {
+      return;
+    }
+    final current = _active.buttons.where((b) => b.id == button.id).firstOrNull;
+    if (current == null || current.label == name) return;
+    final updated = _active.copyWith(
+      buttons: [
+        for (final b in _active.buttons)
+          if (b.id == button.id) b.copyWith(label: name) else b,
+      ],
+    );
+    await _emit([
+      for (final preset in _presets)
+        if (preset.id == activeId) updated else preset,
+    ], activeId);
   }
 
   void _removeButton(String buttonId) {
@@ -1018,6 +1044,14 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
                   ],
                 ),
               ),
+              if (!readOnly)
+                SessionIconButton(
+                  size: 30,
+                  iconSize: 17,
+                  icon: Icons.drive_file_rename_outline_rounded,
+                  tooltip: context.l10n.touchButtonName,
+                  onTap: widget.syncBusy ? null : () => _renameButton(button),
+                ),
               SessionIconButton(
                 size: 30,
                 iconSize: 17,
@@ -1162,6 +1196,11 @@ class _TouchLayoutEditorSheetState extends State<TouchLayoutEditorSheet>
         children: [
           SessionGroup(
             children: [
+              SessionGroupButton(
+                icon: Icons.drive_file_rename_outline_rounded,
+                label: context.l10n.touchButtonName,
+                onTap: widget.syncBusy ? null : () => _renameButton(current),
+              ),
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: SessionGroupButton(
