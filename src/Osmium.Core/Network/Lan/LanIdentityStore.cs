@@ -20,7 +20,8 @@ internal sealed class LanIdentityStore(string directory) : IDisposable
     private Trust[]? _trust;
     private bool _disposed;
 
-    internal sealed record Trust(string Fingerprint, string Name, bool CanControlThisPc, string Address, int Port);
+    internal sealed record Trust(string Fingerprint, string Name, bool CanControlThisPc, string Address, int Port,
+        bool IsMobile = false);
 
     public X509Certificate2 GetIdentity()
     {

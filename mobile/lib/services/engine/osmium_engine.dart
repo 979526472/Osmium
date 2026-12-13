@@ -214,6 +214,29 @@ class OsmiumEngine {
     b.setTransportPunchHint(transport, punchDelayMs, samePublicNetwork ? 1 : 0);
   }
 
+  ({Pointer<Void> transport, int port}) createLanTransport(int localAddress) {
+    final port = calloc<Uint16>();
+    try {
+      final handle = _bindings!.createLanTransport(localAddress, port);
+      if (handle == nullptr) throw StateError('LAN socket unavailable');
+      return (transport: handle, port: port.value);
+    } finally {
+      calloc.free(port);
+    }
+  }
+
+  bool connectLanTransport(Pointer<Void> transport, int address, int port, Uint8List key) {
+    if (key.length != 32) return false;
+    final buffer = calloc<Uint8>(32);
+    try {
+      buffer.asTypedList(32).setAll(0, key);
+      return _bindings!.connectLanTransport(transport, address, port, buffer) == 1;
+    } finally {
+      buffer.asTypedList(32).fillRange(0, 32, 0);
+      calloc.free(buffer);
+    }
+  }
+
   TransportCreationResult? createLocalTransport() {
     final b = _bindings;
     if (b == null) return null;

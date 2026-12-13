@@ -288,6 +288,44 @@ namespace osmium::mobile
         m_ExtraV6Socks.clear();
     }
 
+    bool MobileTransport::InitializeLan(uint32_t localAddress, uint16_t& port)
+    {
+        if (natpunch::ClassifyIPv4(localAddress) != natpunch::IPv4Class::Lan || m_Sock4 >= 0) return false;
+        m_Sock4 = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        if (m_Sock4 < 0) return false;
+        ConfigureUdpBuffers(m_Sock4);
+        sockaddr_in local{};
+        local.sin_family = AF_INET;
+        local.sin_addr.s_addr = htonl(localAddress);
+        socklen_t size = sizeof(local);
+        if (::bind(m_Sock4, reinterpret_cast<sockaddr*>(&local), size) != 0 ||
+            ::getsockname(m_Sock4, reinterpret_cast<sockaddr*>(&local), &size) != 0) return false;
+        m_LanOnly = true;
+        port = m_LocalPort4 = ntohs(local.sin_port);
+        return port != 0;
+    }
+
+    bool MobileTransport::ConnectLanPeer(uint32_t peerAddress, uint16_t port, const uint8_t key[32])
+    {
+        if (!m_LanOnly || m_Sock4 < 0 || m_Connected.load() || !port || !key ||
+            natpunch::ClassifyIPv4(peerAddress) != natpunch::IPv4Class::Lan) return false;
+        sockaddr_in peer{};
+        peer.sin_family = AF_INET;
+        peer.sin_addr.s_addr = htonl(peerAddress);
+        peer.sin_port = htons(port);
+        const int flags = fcntl(m_Sock4, F_GETFL, 0);
+        if (flags < 0 || ::connect(m_Sock4, reinterpret_cast<sockaddr*>(&peer), sizeof(peer)) != 0 ||
+            fcntl(m_Sock4, F_SETFL, flags | O_NONBLOCK) != 0 || !SetSessionKey(key)) return false;
+        std::memcpy(&m_PeerAddr, &peer, sizeof(peer));
+        m_PeerAddrLen = sizeof(peer);
+        m_ActiveSock.store(m_Sock4);
+        m_UdpConnected.store(true);
+        m_LastAuthRxMs.store(NowMillis());
+        m_Route.store(static_cast<int32_t>(TransportRoute::LanIPv4));
+        m_Connected.store(true);
+        return true;
+    }
+
     bool MobileTransport::InitializeAndProbeStun(
         const char* stunHost,
         uint16_t stunPort,
@@ -2873,6 +2911,7 @@ namespace osmium::mobile
 
     void MobileTransport::OpenPathForMigrationIfSilent(int sock, uint64_t nowMs)
     {
+        if (m_LanOnly) return;
         constexpr uint64_t kMigrationSilenceMs = 1500;
         if (!m_EncryptionEnabled.load(std::memory_order_acquire) ||
             !m_UdpConnected.load(std::memory_order_acquire)) return;
@@ -2891,7 +2930,7 @@ namespace osmium::mobile
 
     void MobileTransport::AdoptPeerAddress(int sock, const sockaddr_storage& from, socklen_t fromLen, bool allowChange)
     {
-        if (fromLen == 0) return;
+        if (m_LanOnly || fromLen == 0) return;
         bool changed = false;
         std::string oldEp;
         std::string newEp;

@@ -19,6 +19,7 @@ public sealed partial class MainWindow
     {
         var engine = App.Engine;
         engine.LanRemote.DevicesChanged += OnLanDevicesChanged;
+        engine.Coordinator.RemoteSessionStateChanged += OnLanDevicesChanged;
         engine.LanRemote.ApprovePairingAsync = ConfirmLanPairingOnUiAsync;
         engine.Coordinator.ConfirmLanConnectionAsync = ConfirmLanAccessOnUiAsync;
         var settings = engine.SettingsService.Settings;
@@ -48,6 +49,7 @@ public sealed partial class MainWindow
         _lanScanTimer = null;
         _lanNavigationLifetime.Cancel();
         App.Engine.LanRemote.DevicesChanged -= OnLanDevicesChanged;
+        App.Engine.Coordinator.RemoteSessionStateChanged -= OnLanDevicesChanged;
         App.Engine.LanRemote.ApprovePairingAsync = null;
         App.Engine.Coordinator.ConfirmLanConnectionAsync = null;
         _lanNavigationLifetime.Dispose();
@@ -72,7 +74,7 @@ public sealed partial class MainWindow
         var shown = peers.Select(peer => peer.Fingerprint).ToHashSet(StringComparer.Ordinal);
         foreach (var key in _lanNavItems.Keys.Where(key => !shown.Contains(key)).ToArray())
         {
-            if (NavView.SelectedItem == _lanNavItems[key]) NavView.SelectedItem = NavLanItem;
+            if (ReferenceEquals(NavView.SelectedItem, _lanNavItems[key])) NavView.SelectedItem = NavLanItem;
             NavView.MenuItems.Remove(_lanNavItems[key]);
             _lanNavItems.Remove(key);
         }
@@ -92,22 +94,29 @@ public sealed partial class MainWindow
                 var label = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap };
                 if (Application.Current.Resources.TryGetValue("AppGlobalFont", out var appFont) && appFont is FontFamily family)
                     label.FontFamily = family;
-                item = new NavigationViewItem { Tag = "LanDevice:" + peer.Fingerprint, Icon = icon, Content = label };
+                item = new NavigationViewItem
+                {
+                    Tag = "LanDevice:" + peer.Fingerprint,
+                    Icon = peer.IsMobile ? new FontIcon { Glyph = "\uE8EA" } : icon,
+                    Content = label
+                };
                 _lanNavItems.Add(peer.Fingerprint, item);
                 NavView.MenuItems.Add(item);
             }
 
             ((TextBlock)item.Content).Text = peer.Name;
-            item.Opacity = peer.IsOnline ? 1 : 0.55;
-            string state = LocalizationService.GetString(peer.IsPaired ? "Lan_Paired" : "Lan_Unpaired");
-            ToolTipService.SetToolTip(item, $"{peer.Name} - {state} - {peer.Address}:{peer.Port}");
+            item.Opacity = peer.IsOnline || peer.ControllerOnly ? 1 : 0.55;
+            string state = LocalizationService.GetString(peer.IsMobile ? "Lan_MobileController" :
+                peer.ControllerOnly ? "Lan_ControllerOnly" : peer.IsPaired ? "Lan_Paired" : "Lan_Unpaired");
+            string address = peer.ControllerOnly ? peer.Address : $"{peer.Address}:{peer.Port}";
+            ToolTipService.SetToolTip(item, $"{peer.Name} - {state} - {address}");
         }
     }
 
     internal void NavigateToLanPeer(LanPeer peer)
     {
         SyncLanNavigation();
-        if (_lanNavItems.TryGetValue(peer.Fingerprint, out var item) && NavView.SelectedItem != item)
+        if (_lanNavItems.TryGetValue(peer.Fingerprint, out var item) && !ReferenceEquals(NavView.SelectedItem, item))
             NavView.SelectedItem = item;
         else
             NavigateSidebarPage(item ?? NavLanItem, typeof(LanDevicesPage), peer);

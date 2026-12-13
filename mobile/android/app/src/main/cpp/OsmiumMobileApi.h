@@ -128,6 +128,13 @@ OSMIUM_MOBILE_API int32_t OsmiumMobile_CreateTransport(
     char* outCandidatesJson,
     int32_t jsonCap);
 
+OSMIUM_MOBILE_API int32_t OsmiumMobile_LanInterfaces(uint8_t* output, int32_t capacity);
+OSMIUM_MOBILE_API int32_t OsmiumMobile_GenerateLanIdentity(uint8_t* output, int32_t capacity);
+OSMIUM_MOBILE_API int32_t OsmiumMobile_CheckLanCertificate(const uint8_t* der, int32_t length);
+OSMIUM_MOBILE_API void* OsmiumMobile_CreateLanTransport(uint32_t address, uint16_t* port);
+OSMIUM_MOBILE_API int32_t OsmiumMobile_ConnectLanTransport(void* transport, uint32_t address, uint16_t port,
+                                                          const uint8_t* key);
+
 OSMIUM_MOBILE_API int32_t OsmiumMobile_CreateLocalTransport(
     void** outTransport,
     char* outCandidatesJson,

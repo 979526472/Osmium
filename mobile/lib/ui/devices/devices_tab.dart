@@ -15,6 +15,7 @@ import 'package:osmium_mobile/ui/auth/login_page.dart';
 import 'package:osmium_mobile/ui/auth/qr_scanner_page.dart';
 import 'package:osmium_mobile/ui/devices/device_detail_page.dart';
 import 'package:osmium_mobile/ui/devices/device_annotations.dart';
+import 'package:osmium_mobile/ui/devices/lan_devices_page.dart';
 import 'package:osmium_mobile/ui/shared/home_widgets.dart';
 import 'package:osmium_mobile/ui/shared/miuix_dialogs.dart';
 import 'package:osmium_mobile/ui/shared/osmium_ui_kit.dart';
@@ -302,6 +303,13 @@ class _DevicesTabState extends ConsumerState<DevicesTab> {
                           ),
                   ),
 
+                  if (!_searchVisible || !app.isLoggedIn) ...[
+                    LanDevicesEntry(
+                      localName: app.identity.deviceName,
+                      onConnect: widget.onConnect,
+                    ),
+                    const SizedBox(height: 14),
+                  ],
                   if (_searchVisible && app.isLoggedIn) ...[
                     Container(
                       height: 42,

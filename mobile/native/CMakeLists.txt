@@ -41,6 +41,7 @@ add_subdirectory("${REPO}/native/deps/opus" opus EXCLUDE_FROM_ALL)
 add_library(osmium_ios_engine STATIC
     "${APPLE}/AppleVideoDecoder.mm"
     "${MOBILE}/MobileCrypto.cpp"
+    "${MOBILE}/MobileLan.cpp"
     "${MOBILE}/MobileTransport.cpp"
     "${MOBILE}/VideoReassembler.cpp"
     "${MOBILE}/AndroidAudioEngine.cpp"
@@ -53,4 +54,4 @@ target_compile_definitions(osmium_ios_engine PRIVATE
 set_target_properties(osmium_ios_engine PROPERTIES CXX_VISIBILITY_PRESET hidden OBJCXX_VISIBILITY_PRESET hidden)
 target_include_directories(osmium_ios_engine PRIVATE "${APPLE}" "${APPLE}/compat" "${MOBILE}"
     "${REPO}/native/osmium-engine/include")
-target_link_libraries(osmium_ios_engine PRIVATE opus mbedcrypto)
+target_link_libraries(osmium_ios_engine PRIVATE opus mbedx509 mbedcrypto)

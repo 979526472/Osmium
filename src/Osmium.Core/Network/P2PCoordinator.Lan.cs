@@ -360,6 +360,14 @@ public sealed partial class P2PCoordinator
         return host;
     }
 
+    internal string? ActiveLanController
+    {
+        get
+        {
+            lock (_hostLock) return _hostSessionEstablished ? _lanHostSession?.Fingerprint : null;
+        }
+    }
+
     internal void DisconnectLanController(string fingerprint)
     {
         string? sessionId;

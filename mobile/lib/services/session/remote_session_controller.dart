@@ -8,6 +8,7 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' show Offset;
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show PhysicalKeyboardKey;
 import 'package:osmium_clipboard/clipboard_source.dart';
@@ -25,6 +26,9 @@ import 'package:osmium_mobile/core/models/remote_session_profile.dart';
 import 'package:osmium_mobile/core/models/stream_display_options.dart';
 import 'package:osmium_mobile/services/engine/osmium_engine.dart';
 import 'package:osmium_mobile/services/engine/platform_bridge.dart';
+import 'package:osmium_mobile/services/network/lan_channel.dart';
+import 'package:osmium_mobile/services/network/lan_client.dart';
+import 'package:osmium_mobile/services/network/lan_network.dart';
 import 'package:osmium_mobile/services/signaling/signaling_client.dart';
 import 'package:osmium_mobile/services/session/aux_channel.dart';
 import 'package:osmium_mobile/services/session/community_relay_connection.dart';
@@ -55,6 +59,7 @@ class SessionConnectRequest {
   const SessionConnectRequest({
     required this.targetDeviceId,
     required this.targetDeviceName,
+    this.lanPeer,
     this.accessCode = '',
     this.sameAccount = false,
     this.viewOnly = false,
@@ -69,6 +74,7 @@ class SessionConnectRequest {
 
   final String targetDeviceId;
   final String targetDeviceName;
+  final LanPeer? lanPeer;
   final String accessCode;
   final bool sameAccount;
   final bool viewOnly;
@@ -364,6 +370,7 @@ class RemoteSessionController extends ChangeNotifier {
   }
 
   String _sessionId = '';
+  LanChannel? _lanChannel;
   String _hostName = '';
   String get hostName =>
       _hostName.isNotEmpty ? _hostName : (_request?.targetDeviceName ?? '');
@@ -684,6 +691,11 @@ class RemoteSessionController extends ChangeNotifier {
 
     if (!engine.isAvailable) {
       _fail(OsmiumI18n.current.failedToLoadTheNativeEngineLibraryOnlyAndroidDev);
+      return;
+    }
+
+    if (req.lanPeer case final peer?) {
+      await _connectLan(epoch, req, peer, clipboardSource);
       return;
     }
 
@@ -1409,71 +1421,11 @@ class RemoteSessionController extends ChangeNotifier {
       // Step 12: Claim the prepared texture and start native streaming.
       final surface = await preSurfaceFuture;
       preSurfaceFuture = null;
-      if (surface == null || surface.textureId < 0 || aborted()) {
-        if (surface != null) {
-          unawaited(platformBridge.destroySurface(surface.textureId));
-        }
-        if (!aborted()) _fail(OsmiumI18n.current.failedToInitializeTheVideoCanvas);
-        return;
-      }
-
-      _textureId = surface.textureId;
-      _surfaceHandleId = surface.surfaceHandleId;
-
-      _sessionHandle = engine.startSession(
-        transport: _transportHandle!,
-        surfaceHandleId: _surfaceHandleId,
-        settings: effectiveSettings,
-      );
-      if (_sessionHandle == null) {
-        _fail(OsmiumI18n.current.failedToStartTheDecoder);
-        return;
-      }
-      if (aborted()) return;
-      _nativeAudioEnabled = effectiveSettings.enableAudio;
-      engine.setAudioMute(_sessionHandle, audioMuted);
-      engine.setAudioVolume(_sessionHandle, audioVolume);
-      final debugLog = _sessionDebugLog;
-      if (debugLog != null) {
-        debugLog.record('transport_started', {'startedOnRelay': usedRelay});
-        _recordDebugSample(debugLog, engine.getStats(_sessionHandle));
-      }
-      _sessionRelayToken = sessionToken;
-      _relayPreferred = relayOnly;
-      final overrideDisplayParams = req.extendedDisplay &&
-          (effectiveSettings.desiredWidth != extWidth ||
-              effectiveSettings.desiredHeight != extHeight ||
-              effectiveSettings.desiredFps != extRefreshHz);
-      _applyDisplayFrameRate(surface.textureId, effectiveSettings.desiredFps);
-      if (overrideDisplayParams) {
-        _sendVideoParams(onRelay: usedRelay);
-      } else {
-        _lastVideoParams = _videoParams(effectiveSettings);
-        if (effectiveSettings.enableYuv444) {
-          _sendVideoParams(onRelay: usedRelay, keepSizeAndFps: true);
-        }
-      }
-      if (usedRelay) _watchVideoRoute(epoch, _transportHandle!);
-
-
-      // Step 13: Wire Aux / events / stats / native inputs. `session_confirm`
-      // is sent from the first-frame callback (red line: the host must not
-      // consider the session agreed before it has pushed real video).
-      final source = await clipboardSource;
-      if (aborted()) return;
-      _setupRuntimePipelines(
-        allowAutomaticVideoRecovery: automaticVideoRecovery,
-        clipboardSource: source,
-      );
-
-      unawaited(
-        _applyStreamOrientation(
-          req.extendedDisplay ? (extHeight > extWidth ? 1 : 2) : _orientationMode,
-        ),
-      );
-      _setPhase(
-        SessionPhase.streaming,
-        req.extendedDisplay ? OsmiumI18n.current.wirelessExtendedDisplayConnected : OsmiumI18n.current.connected,
+      await _startStream(
+        epoch: epoch, req: req, surface: surface, effectiveSettings: effectiveSettings,
+        clipboardSource: clipboardSource, automaticVideoRecovery: automaticVideoRecovery,
+        sessionToken: sessionToken, relayOnly: relayOnly, usedRelay: usedRelay,
+        extWidth: extWidth, extHeight: extHeight, extRefreshHz: extRefreshHz,
       );
     } catch (e) {
       if (!aborted()) {
@@ -1507,6 +1459,170 @@ class RemoteSessionController extends ChangeNotifier {
       for (final s in subs) {
         await s.cancel();
       }
+    }
+  }
+
+  Future<void> _startStream({
+    required int epoch,
+    required SessionConnectRequest req,
+    required NativeSurfaceInfo? surface,
+    required OsmiumSettings effectiveSettings,
+    required Future<Uint8List?> clipboardSource,
+    bool automaticVideoRecovery = false,
+    Uint8List? sessionToken,
+    bool relayOnly = false,
+    bool usedRelay = false,
+    int extWidth = 0,
+    int extHeight = 0,
+    int extRefreshHz = 0,
+  }) async {
+    bool aborted() => _isStale(epoch);
+    if (surface == null || surface.textureId < 0 || aborted()) {
+      if (surface != null) {
+        unawaited(platformBridge.destroySurface(surface.textureId));
+      }
+      if (!aborted()) _fail(OsmiumI18n.current.failedToInitializeTheVideoCanvas);
+      return;
+    }
+
+    _textureId = surface.textureId;
+    _surfaceHandleId = surface.surfaceHandleId;
+
+    _sessionHandle = engine.startSession(
+      transport: _transportHandle!,
+      surfaceHandleId: _surfaceHandleId,
+      settings: effectiveSettings,
+    );
+    if (_sessionHandle == null) {
+      _fail(OsmiumI18n.current.failedToStartTheDecoder);
+      return;
+    }
+    if (aborted()) return;
+    _nativeAudioEnabled = effectiveSettings.enableAudio;
+    engine.setAudioMute(_sessionHandle, audioMuted);
+    engine.setAudioVolume(_sessionHandle, audioVolume);
+    final debugLog = _sessionDebugLog;
+    if (debugLog != null) {
+      debugLog.record('transport_started', {'startedOnRelay': usedRelay});
+      _recordDebugSample(debugLog, engine.getStats(_sessionHandle));
+    }
+    _sessionRelayToken = sessionToken;
+    _relayPreferred = relayOnly;
+    final overrideDisplayParams = req.extendedDisplay &&
+        (effectiveSettings.desiredWidth != extWidth ||
+            effectiveSettings.desiredHeight != extHeight ||
+            effectiveSettings.desiredFps != extRefreshHz);
+    _applyDisplayFrameRate(surface.textureId, effectiveSettings.desiredFps);
+    if (overrideDisplayParams) {
+      _sendVideoParams(onRelay: usedRelay);
+    } else {
+      _lastVideoParams = _videoParams(effectiveSettings);
+      if (effectiveSettings.enableYuv444) {
+        _sendVideoParams(onRelay: usedRelay, keepSizeAndFps: true);
+      }
+    }
+    if (usedRelay) _watchVideoRoute(epoch, _transportHandle!);
+
+    final source = await clipboardSource;
+    if (aborted()) return;
+    _setupRuntimePipelines(
+      allowAutomaticVideoRecovery: automaticVideoRecovery,
+      clipboardSource: source,
+    );
+
+    unawaited(
+      _applyStreamOrientation(
+        req.extendedDisplay ? (extHeight > extWidth ? 1 : 2) : _orientationMode,
+      ),
+    );
+    _setPhase(
+      SessionPhase.streaming,
+      req.extendedDisplay ? OsmiumI18n.current.wirelessExtendedDisplayConnected : OsmiumI18n.current.connected,
+    );
+  }
+
+  Future<void> _connectLan(int epoch, SessionConnectRequest req, LanPeer peer,
+      Future<Uint8List?> clipboardSource) async {
+    bool aborted() => _isStale(epoch);
+    try {
+      unawaited(WakelockPlus.enable().catchError((_) {}));
+      unawaited(platformBridge.setImmersiveMode(true));
+      _sessionId = LanNetwork.hex(LanNetwork.randomBytes(16));
+      _setPhase(SessionPhase.requesting, OsmiumI18n.current.contactingTheHost);
+      final display = await resolveNativeExtendedDisplaySpec(platformBridge);
+      if (aborted()) return;
+      _controllerDisplay = display;
+      final settings = _resolveVideoSettings().copyWith(enableEncryption: true);
+      final channel = await LanClient.instance.openSession(peer);
+      if (aborted()) {
+        channel.close();
+        return;
+      }
+
+      _lanChannel = channel;
+      _setPhase(SessionPhase.negotiatingTransport, OsmiumI18n.current.establishingADirectConnection);
+      final local = engine.createLanTransport(channel.localIp);
+      _transportHandle = local.transport;
+      await channel.send(LanMessage.connect, [local.port >> 8, local.port & 255]);
+      final offer = await channel.expect(LanMessage.mediaOffer, size: 34, seconds: 45);
+      final tag = Uint8List(32);
+      try {
+        if (aborted()) return;
+        final key = Uint8List.sublistView(offer, 2);
+        final port = ByteData.sublistView(offer).getUint16(0);
+        if (port == 0 || !engine.connectLanTransport(local.transport, channel.remoteIp, port, key)) {
+          throw LanError.media;
+        }
+        tag.setAll(0, Hmac(sha256, key).convert(ascii.encode('Osmium LAN encrypted media v1')).bytes);
+        offer.fillRange(0, offer.length, 0);
+        _setPhase(SessionPhase.authenticating, OsmiumI18n.current.verifyingTheSecurityKey);
+        final auth = await _runTransportOp(local.transport.address, _authenticateOp(
+          _isolateEngineFactory, local.transport.address, tag, settings, 4000,
+        ));
+        if (aborted()) return;
+        if (auth.$1 != 1) throw LanError.media;
+      } finally {
+        offer.fillRange(0, offer.length, 0);
+        tag.fillRange(0, tag.length, 0);
+      }
+
+      _setPhase(SessionPhase.startingStream, OsmiumI18n.current.startingHardwareLowLatencyDecoding);
+      final surface = await platformBridge.createSurface(
+        width: settings.desiredWidth > 0 ? settings.desiredWidth : 1920,
+        height: settings.desiredHeight > 0 ? settings.desiredHeight : 1080,
+      );
+      await _startStream(epoch: epoch, req: req, surface: surface, effectiveSettings: settings,
+          clipboardSource: clipboardSource);
+      if (aborted() || _lanChannel != channel) return;
+      await channel.expect(LanMessage.established, seconds: 45);
+      if (aborted()) return;
+      _sessionEstablished = true;
+      notifyListeners();
+      try {
+        await LanClient.instance.rememberAddress(LanPeer(peer.fingerprint, peer.name,
+            LanNetwork.addressOf(channel.remoteIp).address, channel.remotePort));
+      } on LanError catch (error) {
+        if (error != LanError.storage) rethrow;
+        if (!aborted()) _emitToast(lanErrorText(error));
+      }
+      if (aborted()) return;
+      await channel.waitForClose();
+      if (!aborted()) _handleRemoteEnded(OsmiumI18n.current.connectionLost);
+    } catch (error) {
+      if (aborted()) return;
+      if (_sessionEstablished) {
+        _handleRemoteEnded(OsmiumI18n.current.connectionLost);
+      } else {
+        _fail(lanErrorText(error));
+      }
+    }
+  }
+
+  Future<void> _sendLanReady(LanChannel channel) async {
+    try {
+      await channel.send(LanMessage.ready);
+    } catch (_) {
+      if (_lanChannel == channel) _handleRemoteEnded(OsmiumI18n.current.connectionLost);
     }
   }
 
@@ -2229,14 +2345,14 @@ class RemoteSessionController extends ChangeNotifier {
     _nativeInputSub = platformBridge.events.listen(_handleNativeInput);
 
     unawaited(_relayBitrateSub?.cancel());
-    _relayBitrateSub = signaling.relayBitrateStream.listen((id) {
+    _relayBitrateSub = _lanChannel != null ? null : signaling.relayBitrateStream.listen((id) {
       if (_sessionId.toUpperCase() == id && _isVideoOnRelay) {
         _sendVideoParams(onRelay: true, keepSizeAndFps: true);
       }
     });
 
     _sessionEstablishedSub?.cancel();
-    _sessionEstablishedSub = signaling.sessionEstablishedStream.listen((sid) {
+    _sessionEstablishedSub = _lanChannel != null ? null : signaling.sessionEstablishedStream.listen((sid) {
       if (sid == _sessionId) {
         _sessionEstablished = true;
         notifyListeners();
@@ -2263,6 +2379,12 @@ class RemoteSessionController extends ChangeNotifier {
               final map =
                   jsonDecode(utf8.decode(ev.payload)) as Map<String, dynamic>;
               final next = HostSessionStatusDto.fromJson(map);
+              if (map['keyboard'] case {'inputAllowed': false}
+                  when _lanChannel != null && !_viewOnlyLocked) {
+                _viewOnly = _viewOnlyLocked = true;
+                _portMapping?.dispose();
+                _portMapping = null;
+              }
               final prev = _hostStatus;
               final actionChanged = next.lastAction.isNotEmpty &&
                   ((next.lastActionSeq > 0 &&
@@ -2724,6 +2846,10 @@ class RemoteSessionController extends ChangeNotifier {
     final sid = _sessionId;
     if (sid.isEmpty) return;
     _sessionConfirmed = true;
+    if (_request?.lanPeer != null) {
+      if (_lanChannel case final channel?) unawaited(_sendLanReady(channel));
+      return;
+    }
     signaling.sendSessionConfirm(sessionId: sid);
 
     // The signaling socket may still be reconnecting at that moment, so try
@@ -3704,6 +3830,8 @@ class RemoteSessionController extends ChangeNotifier {
   }
 
   Future<void> _releaseNative() async {
+    _lanChannel?.close();
+    _lanChannel = null;
     _stopMic();
     _clipboardWatch?.cancel();
     _clipboardWatch = null;

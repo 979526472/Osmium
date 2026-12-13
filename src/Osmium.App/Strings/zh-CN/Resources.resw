@@ -1399,6 +1399,10 @@
   <data name="Lan_Unpaired" xml:space="preserve"><value>未配对</value></data>
   <data name="Lan_Connect" xml:space="preserve"><value>连接</value></data>
   <data name="Lan_ConnectHint" xml:space="preserve"><value>连接时会验证已保存的设备身份</value></data>
+  <data name="Lan_MobileController" xml:space="preserve"><value>已配对手机（仅主控）</value></data>
+  <data name="Lan_ControllerOnly" xml:space="preserve"><value>已授权的主控设备</value></data>
+  <data name="Lan_ControllerOnlyHint" xml:space="preserve"><value>此设备已获准控制本机，未提供反向控制。</value></data>
+  <data name="Lan_HostUnavailable" xml:space="preserve"><value>设备离线或已关闭局域网控制。</value></data>
   <data name="Lan_Pair" xml:space="preserve"><value>配对</value></data>
   <data name="Lan_PairHint" xml:space="preserve"><value>在被控电脑上开启局域网接入并允许新设备配对，然后在两台电脑上核对配对码</value></data>
   <data name="Lan_Forget" xml:space="preserve"><value>取消配对</value></data>
@@ -1406,8 +1410,8 @@
   <data name="Lan_ForgetPromptFmt" xml:space="preserve"><value>确定删除与{0}的配对？下次连接需要重新配对。</value></data>
   <data name="Lan_PairTitle" xml:space="preserve"><value>局域网设备配对</value></data>
   <data name="Lan_MatchingCodes" xml:space="preserve"><value>配对码一致</value></data>
-  <data name="Lan_PairIncomingFmt" xml:space="preserve"><value>{0}（{1}）请求控制这台电脑。确认前，请在两台电脑上核对配对码。&#10;&#10;配对码 {2}</value></data>
-  <data name="Lan_PairOutgoingFmt" xml:space="preserve"><value>正在与{0}（{1}）配对。确认前，请在两台电脑上核对配对码。&#10;&#10;配对码 {2}</value></data>
+  <data name="Lan_PairIncomingFmt" xml:space="preserve"><value>{0}（{1}）请求控制这台电脑。确认前，请在两台设备上核对配对码。&#10;&#10;配对码 {2}</value></data>
+  <data name="Lan_PairOutgoingFmt" xml:space="preserve"><value>正在与{0}（{1}）配对。确认前，请在两台设备上核对配对码。&#10;&#10;配对码 {2}</value></data>
   <data name="Lan_AccessPromptFmt" xml:space="preserve"><value>允许已配对的设备{0}（{1}）通过局域网控制本机？</value></data>
   <data name="Lan_ErrorAddress" xml:space="preserve"><value>请输入本机所在局域网内的IPv4地址和有效端口</value></data>
   <data name="Lan_ErrorBusy" xml:space="preserve"><value>当前有会话或配对请求正在处理，请稍后重试</value></data>

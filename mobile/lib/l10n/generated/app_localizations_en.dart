@@ -3206,6 +3206,102 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appBackgroundAccentHint => 'Update the accent color when the background changes.';
 
   @override
+  String get lanDevices => 'LAN devices';
+
+  @override
+  String get lanEntryHint => 'Find and connect to computers on this network without signing in';
+
+  @override
+  String get lanIntro => 'This phone can only control other devices. For a first connection, allow new pairings under LAN devices on the computer.';
+
+  @override
+  String get lanSearch => 'Scan again';
+
+  @override
+  String get lanScanning => 'Looking for computers…';
+
+  @override
+  String get lanNearby => 'Nearby computers';
+
+  @override
+  String get lanSaved => 'Paired';
+
+  @override
+  String get lanOffline => 'Offline or LAN control disabled';
+
+  @override
+  String get lanNoPeers => 'No computers found. Check that both devices are on the same network or enter an address below.';
+
+  @override
+  String get lanManual => 'Add manually';
+
+  @override
+  String get lanAddress => 'Computer’s local IPv4 address';
+
+  @override
+  String get lanPort => 'Port';
+
+  @override
+  String get lanProbe => 'Find';
+
+  @override
+  String get lanPair => 'Pair';
+
+  @override
+  String get lanVerify => 'Verify pairing code';
+
+  @override
+  String get lanVerifyHint => 'Confirm only if the codes on both devices match.';
+
+  @override
+  String get lanAccept => 'Codes match';
+
+  @override
+  String get lanReject => 'Reject';
+
+  @override
+  String get lanForget => 'Forget';
+
+  @override
+  String get lanForgetHint => 'You will need to pair again. To revoke this phone’s access on the computer, remove it from authorized controllers there.';
+
+  @override
+  String get lanControl => 'Connect';
+
+  @override
+  String get lanUnavailable => 'No response. Check the network, local network permission and the computer’s LAN settings.';
+
+  @override
+  String get lanInvalidAddress => 'Use another device’s private IPv4 address on this network and a port from 1024 to 65535.';
+
+  @override
+  String get lanIdentityMismatch => 'The device certificate does not match. Verify the computer before pairing again.';
+
+  @override
+  String get lanPairClosed => 'Allow new pairings on the computer, then start pairing within 90 seconds.';
+
+  @override
+  String get lanDenied => 'The request was declined or pairing was canceled.';
+
+  @override
+  String get lanRevoked => 'Access was revoked. Forget the old pairing and pair again.';
+
+  @override
+  String get lanBusy => 'The device is busy. Try again later.';
+
+  @override
+  String get lanFull => 'The pairing list is full. Remove an unused device first.';
+
+  @override
+  String get lanStorage => 'Unable to read or save pairing information on this device.';
+
+  @override
+  String get lanMedia => 'Could not establish an encrypted media connection on the LAN.';
+
+  @override
+  String get lanTimeout => 'The LAN connection timed out. Try again.';
+
+  @override
   String get appBackgroundNeutral => 'No distinct color found. Your previous accent is still in use.';
 
   @override

@@ -54,6 +54,9 @@ namespace osmium::mobile
         MobileTransport(const MobileTransport&) = delete;
         MobileTransport& operator=(const MobileTransport&) = delete;
 
+        bool InitializeLan(uint32_t localAddress, uint16_t& port);
+        bool ConnectLanPeer(uint32_t peerAddress, uint16_t port, const uint8_t key[32]);
+
         bool InitializeAndProbeStun(
             const char* stunHost,
             uint16_t stunPort,
@@ -216,6 +219,7 @@ namespace osmium::mobile
         bool IsOnLinkIPv6Peer(const sockaddr_storage& addr) const;
 
         int m_Sock4 = -1;
+        bool m_LanOnly = false;
         int m_Sock6 = -1;
         std::atomic<int> m_ActiveSock{-1};
         std::atomic<bool> m_UdpConnected{false};

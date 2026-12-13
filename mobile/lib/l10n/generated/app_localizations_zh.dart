@@ -3076,6 +3076,102 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appBackgroundAccentHint => '更换背景图时自动调整主题色。';
 
   @override
+  String get lanDevices => '局域网设备';
+
+  @override
+  String get lanEntryHint => '无需登录，发现并连接同一网络的电脑';
+
+  @override
+  String get lanIntro => '手机仅作为主控端。首次配对前，请在电脑的“局域网设备”中开启“允许新设备配对”。';
+
+  @override
+  String get lanSearch => '重新探测';
+
+  @override
+  String get lanScanning => '正在查找附近的电脑…';
+
+  @override
+  String get lanNearby => '附近的电脑';
+
+  @override
+  String get lanSaved => '已配对';
+
+  @override
+  String get lanOffline => '离线或未开启局域网控制';
+
+  @override
+  String get lanNoPeers => '未发现电脑。请确认两台设备已接入同一局域网，或手动输入电脑地址。';
+
+  @override
+  String get lanManual => '手动添加';
+
+  @override
+  String get lanAddress => '电脑的局域网IPv4地址';
+
+  @override
+  String get lanPort => '端口';
+
+  @override
+  String get lanProbe => '探测';
+
+  @override
+  String get lanPair => '配对';
+
+  @override
+  String get lanVerify => '核对配对码';
+
+  @override
+  String get lanVerifyHint => '仅当两台设备上的配对码一致时才确认。';
+
+  @override
+  String get lanAccept => '配对码一致';
+
+  @override
+  String get lanReject => '拒绝';
+
+  @override
+  String get lanForget => '取消配对';
+
+  @override
+  String get lanForgetHint => '移除本机保存的配对信息后，再次连接需要重新配对。如需撤销手机权限，请在电脑端移除授权。';
+
+  @override
+  String get lanControl => '远程控制';
+
+  @override
+  String get lanUnavailable => '电脑未响应，请检查局域网连接、本地网络权限和电脑端的局域网设置。';
+
+  @override
+  String get lanInvalidAddress => '请使用同一局域网内其他设备的IPv4地址，端口范围为1024至65535。';
+
+  @override
+  String get lanIdentityMismatch => '设备证书不匹配，已停止连接。请核实电脑身份后重新配对。';
+
+  @override
+  String get lanPairClosed => '请先在电脑端允许新设备配对，并在90秒内发起配对。';
+
+  @override
+  String get lanDenied => '对方已拒绝或配对已取消。';
+
+  @override
+  String get lanRevoked => '授权已撤销，请取消旧配对后重新配对。';
+
+  @override
+  String get lanBusy => '设备正在使用中，请稍后重试。';
+
+  @override
+  String get lanFull => '配对列表已满，请先移除不再使用的设备。';
+
+  @override
+  String get lanStorage => '无法读取或保存本机配对信息。';
+
+  @override
+  String get lanMedia => '无法建立加密局域网媒体连接。';
+
+  @override
+  String get lanTimeout => '局域网连接超时，请重试。';
+
+  @override
   String get appBackgroundNeutral => '未提取到明显的颜色，继续使用原主题色。';
 
   @override

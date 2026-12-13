@@ -61,6 +61,8 @@ internal sealed class LanChannel : IDisposable
     public IPEndPoint Local { get; }
     public IPEndPoint Remote { get; }
     public string PeerFingerprint { get; }
+    public bool IsMobileController => _stream.RemoteCertificate is X509Certificate2 peer &&
+        peer.GetNameInfo(X509NameType.SimpleName, false) == "Osmium Mobile LAN";
 
     public static async Task<LanChannel> ConnectAsync(IPEndPoint target, X509Certificate2 identity,
         string? expectedFingerprint, CancellationToken cancellation)

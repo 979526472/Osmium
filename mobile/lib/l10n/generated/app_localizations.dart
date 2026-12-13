@@ -4951,6 +4951,70 @@ abstract class AppLocalizations {
 
   String get appBackgroundAccentHint;
 
+  String get lanDevices;
+
+  String get lanEntryHint;
+
+  String get lanIntro;
+
+  String get lanSearch;
+
+  String get lanScanning;
+
+  String get lanNearby;
+
+  String get lanSaved;
+
+  String get lanOffline;
+
+  String get lanNoPeers;
+
+  String get lanManual;
+
+  String get lanAddress;
+
+  String get lanPort;
+
+  String get lanProbe;
+
+  String get lanPair;
+
+  String get lanVerify;
+
+  String get lanVerifyHint;
+
+  String get lanAccept;
+
+  String get lanReject;
+
+  String get lanForget;
+
+  String get lanForgetHint;
+
+  String get lanControl;
+
+  String get lanUnavailable;
+
+  String get lanInvalidAddress;
+
+  String get lanIdentityMismatch;
+
+  String get lanPairClosed;
+
+  String get lanDenied;
+
+  String get lanRevoked;
+
+  String get lanBusy;
+
+  String get lanFull;
+
+  String get lanStorage;
+
+  String get lanMedia;
+
+  String get lanTimeout;
+
   String get appBackgroundNeutral;
 
   String get vpnConnectionWarning;

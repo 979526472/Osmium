@@ -77,7 +77,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     super.initState();
     final app = _appController = ref.read(appControllerProvider);
     _touchAccountService = app.accountService;
-    _touchAccountScope = _touchAccountService.requestScope;
+    _touchAccountScope = widget.request.lanPeer == null ? _touchAccountService.requestScope : null;
     final deviceId = widget.request.targetDeviceId;
     final profile = app.sessionProfileFor(deviceId);
     final initialSettings = profile.apply(
@@ -93,7 +93,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
           ? initialSettings.copyWith(displayMode: _defaultExtendedDisplayMode(profile))
           : initialSettings,
       profile: profile,
-      lockPinStore: LockPinStore(app.accountService, deviceId),
+      lockPinStore: widget.request.lanPeer == null ? LockPinStore(app.accountService, deviceId) : null,
       isSessionForeground: () => mounted && !_closing && !_panelOpen &&
           WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
           ModalRoute.of(context)?.isCurrent == true,
@@ -101,7 +101,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       solveCaptcha: _solveCaptcha,
       refreshAuthToken: app.refreshLtokenForRemoteConnect,
       onDisconnectRequested: () => _exitSession(closeDialogs: true),
-      onDesktopWallpaperReceived: (deviceId, bytes) {
+      onDesktopWallpaperReceived: widget.request.lanPeer != null ? null : (deviceId, bytes) {
         app.saveDeviceWallpaper(deviceId, bytes);
       },
     );
@@ -116,6 +116,10 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     if (!mounted || _closing) return;
     final app = ref.read(appControllerProvider);
     app.setRemoteSessionActive(true);
+    if (_connectRequest.lanPeer != null) {
+      await _session.connect(_connectRequest, ltoken: '');
+      return;
+    }
     app.recordConnectionHistory(
       deviceId: widget.request.targetDeviceId,
       deviceName: widget.request.targetDeviceName,

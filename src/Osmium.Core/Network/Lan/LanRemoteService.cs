@@ -9,7 +9,11 @@ using Osmium.Core.Services;
 
 namespace Osmium.Core.Network;
 
-public sealed record LanPeer(string Fingerprint, string Name, string Address, int Port, bool IsPaired, bool IsOnline);
+public sealed record LanPeer(string Fingerprint, string Name, string Address, int Port, bool IsPaired, bool IsOnline,
+    bool ControllerOnly = false, bool IsMobile = false)
+{
+    public bool CanControl => IsOnline && !ControllerOnly && !IsMobile;
+}
 
 public sealed record LanPairingPrompt(string PeerName, string PeerAddress, string Code, bool Incoming);
 
@@ -21,7 +25,7 @@ public sealed class LanRemoteService : IDisposable
     private const int HandshakeTimeoutMs = 4000;
     private const int MaxInboundConnections = 6;
     private const int MinimumListenPort = 1024;
-    private const long DiscoveryLifetimeMs = 18_000;
+    private const long DiscoveryLifetimeMs = 9_000;
 
     private readonly SettingsService _settings;
     private readonly P2PCoordinator _coordinator;
@@ -137,12 +141,16 @@ public sealed class LanRemoteService : IDisposable
     public IReadOnlyList<LanPeer> GetDevices()
     {
         var paired = _store.GetPeers(controllers: false).OrderBy(peer => peer.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+        var controllers = _store.GetPeers(controllers: true);
+        var active = _coordinator.ActiveLanController;
         lock (_gate)
         {
             long now = Environment.TickCount64;
             var devices = new List<LanPeer>(paired.Length + _detected.Count);
+            var phones = controllers.Where(peer => peer.IsMobile).Select(peer => peer.Fingerprint).ToHashSet(StringComparer.Ordinal);
             foreach (var trust in paired)
             {
+                if (phones.Contains(trust.Fingerprint)) continue;
                 if (_detected.TryGetValue(trust.Fingerprint, out var discovered) && now - discovered.SeenAt < DiscoveryLifetimeMs)
                     devices.Add(discovered.Peer with { Name = trust.Name, IsPaired = true });
                 else
@@ -153,7 +161,14 @@ public sealed class LanRemoteService : IDisposable
                          .OrderBy(item => item.Peer.Name, StringComparer.CurrentCultureIgnoreCase))
             {
                 if (devices.Count == MaxDiscoveredPeers) break;
-                if (!paired.Any(trust => trust.Fingerprint == found.Peer.Fingerprint)) devices.Add(found.Peer);
+                if (!phones.Contains(found.Peer.Fingerprint) &&
+                    !paired.Any(trust => trust.Fingerprint == found.Peer.Fingerprint)) devices.Add(found.Peer);
+            }
+
+            foreach (var controller in controllers.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase))
+            {
+                if (devices.Any(peer => peer.Fingerprint == controller.Fingerprint)) continue;
+                devices.Add(FromTrust(controller) with { IsOnline = active == controller.Fingerprint });
             }
             return devices;
         }
@@ -177,6 +192,7 @@ public sealed class LanRemoteService : IDisposable
 
     public async Task<LanPeer> PairAsync(LanPeer peer, CancellationToken cancellation)
     {
+        if (!peer.CanControl) throw new LanRemoteException("Lan_ErrorUnavailable");
         var identity = _store.GetIdentity();
         if (!_store.HasCapacity(peer.Fingerprint, controller: false)) throw new LanRemoteException("Lan_ErrorTrustFull");
         using var phase = CreateTimeout(cancellation, HandshakeTimeoutMs);
@@ -200,6 +216,7 @@ public sealed class LanRemoteService : IDisposable
     public async Task ConnectAsync(LanPeer peer, Action? openingWindow, CancellationToken cancellation,
         ClientConnectUiSink? uiSink = null)
     {
+        if (!peer.CanControl) throw new LanRemoteException("Lan_ErrorUnavailable");
         var trust = _store.Find(peer.Fingerprint, controller: false) ?? throw new LanRemoteException("Lan_ErrorNotPaired");
         IPEndPoint target = ParseEndpoint(peer.Address, peer.Port);
         using var channel = await OpenTrustedHostAsync(target, trust, cancellation).ConfigureAwait(false);
@@ -427,7 +444,7 @@ public sealed class LanRemoteService : IDisposable
             }
 
             if (!_store.TrySave(new LanIdentityStore.Trust(channel.PeerFingerprint, peerName, true,
-                    channel.Remote.Address.ToString(), channel.Remote.Port)))
+                    channel.Remote.Address.ToString(), channel.Remote.Port, channel.IsMobileController)))
             {
                 await channel.RejectAsync(LanRejection.TrustListFull, phase.Token).ConfigureAwait(false);
                 return;
@@ -498,7 +515,8 @@ public sealed class LanRemoteService : IDisposable
     }
 
     private static LanPeer FromTrust(LanIdentityStore.Trust peer) =>
-        new(peer.Fingerprint, peer.Name, peer.Address, peer.Port, IsPaired: true, IsOnline: false);
+        new(peer.Fingerprint, peer.Name, peer.Address, peer.Port, IsPaired: true, IsOnline: false,
+            ControllerOnly: peer.CanControlThisPc, IsMobile: peer.IsMobile);
 
     private static IPEndPoint ParseEndpoint(string address, int port)
     {

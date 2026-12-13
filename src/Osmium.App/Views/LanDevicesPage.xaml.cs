@@ -71,7 +71,7 @@ public sealed partial class LanDevicesPage : Page
 
     private void OnDevicesChanged() => DispatcherQueue.TryEnqueue(RefreshDevices);
 
-    private void OnHostStateChanged() => DispatcherQueue.TryEnqueue(RefreshHostingControls);
+    private void OnHostStateChanged() => DispatcherQueue.TryEnqueue(RefreshDevices);
 
     private void ApplyLocalization()
     {
@@ -110,9 +110,13 @@ public sealed partial class LanDevicesPage : Page
                 _selectedPeer = peer;
                 PageTitle.Text = peer?.Name ?? LocalizationService.GetString("Lan_Title");
                 PeerDetails.Text = peer == null ? LocalizationService.GetString("Status_Offline") :
+                    peer.ControllerOnly ? LocalizationService.GetString(peer.IsMobile ? "Lan_MobileController" : "Lan_ControllerOnly") :
                     $"{peer.Address}:{peer.Port} - {LocalizationService.GetString(peer.IsPaired ? "Lan_Paired" : "Lan_Unpaired")}";
-                PeerHint.Text = LocalizationService.GetString(peer?.IsPaired == true ? "Lan_ConnectHint" : "Lan_PairHint");
+                PeerHint.Text = LocalizationService.GetString(peer?.ControllerOnly == true ? "Lan_ControllerOnlyHint" :
+                    peer?.IsOnline != true ? "Lan_HostUnavailable" : peer.IsPaired ? "Lan_ConnectHint" : "Lan_PairHint");
+                PeerActionButton.Visibility = peer?.CanControl == true ? Visibility.Visible : Visibility.Collapsed;
                 PeerActionButton.Content = LocalizationService.GetString(peer?.IsPaired == true ? "Lan_Connect" : "Lan_Pair");
+                ForgetPeerButton.Content = LocalizationService.GetString(peer?.ControllerOnly == true ? "Lan_Revoke" : "Lan_Forget");
                 ForgetPeerButton.Visibility = peer?.IsPaired == true ? Visibility.Visible : Visibility.Collapsed;
             }
         }
@@ -138,7 +142,7 @@ public sealed partial class LanDevicesPage : Page
         {
             var label = new TextBlock
             {
-                Text = controller.Name,
+                Text = controller.IsMobile ? $"{controller.Name} - {LocalizationService.GetString("Lan_MobileController")}" : controller.Name,
                 TextWrapping = TextWrapping.Wrap,
                 VerticalAlignment = VerticalAlignment.Center
             };
@@ -175,7 +179,7 @@ public sealed partial class LanDevicesPage : Page
             Service.AcceptingNewPairs ? LocalizationService.GetString("Lan_PairingWindowOpen") : string.Empty;
         bool busy = _operation != null;
         ProbeButton.IsEnabled = !busy;
-        PeerActionButton.IsEnabled = !busy && _selectedPeer != null && (_selectedPeer.IsPaired || !beingControlled);
+        PeerActionButton.IsEnabled = !busy && _selectedPeer is { CanControl: true } && (_selectedPeer.IsPaired || !beingControlled);
         ForgetPeerButton.IsEnabled = !busy && !beingControlled;
         bool showProgress = busy && _showOperationInPage;
         CancelButton.Visibility = showProgress ? Visibility.Visible : Visibility.Collapsed;
@@ -245,7 +249,7 @@ public sealed partial class LanDevicesPage : Page
 
     private async void PeerActionButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_selectedPeer is not { } peer) return;
+        if (_selectedPeer is not { CanControl: true } peer) return;
         if (peer.IsPaired)
         {
             if (App.CurrentApp is not { } app) return;
@@ -328,7 +332,7 @@ public sealed partial class LanDevicesPage : Page
 
     private async void ForgetPeerButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_selectedPeer is { } peer) await ForgetAsync(peer, controller: false);
+        if (_selectedPeer is { } peer) await ForgetAsync(peer, peer.ControllerOnly);
     }
 
     private async Task ForgetAsync(LanPeer peer, bool controller)

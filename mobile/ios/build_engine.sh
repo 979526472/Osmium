@@ -18,4 +18,4 @@ cmake -S "$SRCROOT/../native" -B "$build" -G "Unix Makefiles" \
     -DCMAKE_OSX_DEPLOYMENT_TARGET="$IPHONEOS_DEPLOYMENT_TARGET"
 cmake --build "$build" --target osmium_ios_engine --parallel
 xcrun libtool -static -o "$SCRIPT_OUTPUT_FILE_0" \
-    "$build/lib/libosmium_ios_engine.a" "$build/lib/libmbedcrypto.a" "$build/lib/libopus.a"
+    "$build/lib/libosmium_ios_engine.a" "$build/lib/libmbedx509.a" "$build/lib/libmbedcrypto.a" "$build/lib/libopus.a"
