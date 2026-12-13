@@ -89,7 +89,7 @@ export struct BottomDock {
   }
 
   private accent(): string {
-    return this.isDark ? C.brand : C.onBrand;
+    return this.isDark ? C.brandLight : C.onBrand;
   }
 
   private idle(): string {

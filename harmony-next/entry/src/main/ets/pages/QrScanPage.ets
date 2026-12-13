@@ -531,7 +531,7 @@ struct QrScanPage {
 
         Text(this.tr('扫描电脑端 Osmium 显示的设备二维码'))
           .fontSize(13)
-          .fontColor(C.cream)
+          .fontColor(C.text(true))
           .margin({ top: 26 })
 
         Text(this.tr('自动完成设备发现与安全配对'))

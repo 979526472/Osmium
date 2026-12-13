@@ -63,6 +63,7 @@ class ThemeColorCard extends StatelessWidget {
     final matched = _matchedPreset;
     final isCustom = matched == null;
     final isDefault = selectedArgb == OsmiumColors.defaultBrandArgb;
+    final isTiffany = selectedArgb == OsmiumAccentPalette.tiffanyArgb;
     final hex = OsmiumColors.formatHex(selectedArgb);
     final label = matched == null
         ? context.l10n.themeColorCustom
@@ -98,7 +99,7 @@ class ThemeColorCard extends StatelessWidget {
                           height: 10,
                           decoration: BoxDecoration(
                             color: Color(selectedArgb),
-                            gradient: isDefault ? OsmiumAccentPalette.swatch : null,
+                            gradient: isTiffany ? OsmiumAccentPalette.swatch : null,
                             shape: BoxShape.circle,
                             border: Border.all(
                               color: isDark
@@ -150,8 +151,8 @@ class ThemeColorCard extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           _TiffanyCreamTile(
-            selected: isDefault,
-            onTap: () => onChanged(OsmiumColors.defaultBrandArgb),
+            selected: isTiffany,
+            onTap: () => onChanged(OsmiumAccentPalette.tiffanyArgb),
           ),
           const SizedBox(height: 14),
           LayoutBuilder(
@@ -164,7 +165,7 @@ class ThemeColorCard extends StatelessWidget {
 
               final items = <Widget>[
                 for (final preset in OsmiumColors.themePresets.where(
-                  (preset) => preset.argb != OsmiumColors.defaultBrandArgb,
+                  (preset) => preset.argb != OsmiumAccentPalette.tiffanyArgb,
                 ))
                   SizedBox(
                     width: tileWidth,
@@ -206,7 +207,7 @@ class _TiffanyCreamTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const palette = OsmiumAccentPalette.defaultPalette;
+    const palette = OsmiumAccentPalette.tiffanyCream;
     const cream = OsmiumAccentPalette.cream;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return Semantics(

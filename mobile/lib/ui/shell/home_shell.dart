@@ -474,6 +474,9 @@ class _HomeShellState extends ConsumerState<HomeShell>
                           filter: OsmiumGlass.filter(24),
                           child: DecoratedBox(
                             decoration: BoxDecoration(
+                              color: useTiffanyPill
+                                  ? colors.surfaceContainer.withValues(alpha: 0.78)
+                                  : null,
                               borderRadius: BorderRadius.circular(
                                 _dockHeight / 2,
                               ),

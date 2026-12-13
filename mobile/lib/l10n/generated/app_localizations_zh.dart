@@ -2930,10 +2930,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get themeColorReset => '恢复默认';
 
   @override
-  String get themeColorHexHint => '十六进制颜色（如#81D8CF）';
+  String get themeColorHexHint => '十六进制颜色（如#64748B）';
 
   @override
-  String get themeColorInvalidHex => '请输入6位十六进制颜色，例如#81D8CF。';
+  String get themeColorInvalidHex => '请输入6位十六进制颜色，例如#64748B。';
 
   @override
   String get themeColorPreview => '效果预览';

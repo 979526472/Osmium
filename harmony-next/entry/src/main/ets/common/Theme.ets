@@ -1,10 +1,10 @@
 export class C {
-  static brand: string = '#81D8CF';
-  static cream: string = '#F8F5D6';
-  static onBrand: string = '#103C39';
-  static brandPressed: string = '#63C6BD';
-  static brandDeep: string = '#15645E';
-  static brandLight: string = '#ACE8DF';
+  static brand: string = '#64748B';
+  static cream: string = '#FBF8E4';
+  static onBrand: string = '#FFFFFF';
+  static brandPressed: string = '#536175';
+  static brandDeep: string = '#475569';
+  static brandLight: string = '#B6C5D7';
   static cyan: string = '#00C8FF';
   static purple: string = '#7B61FF';
   static pink: string = '#FF5C93';
@@ -16,11 +16,11 @@ export class C {
 
   // Surfaces.
   static bg(isDark: boolean): string {
-    return isDark ? '#101C1D' : C.cream;
+    return isDark ? '#101C1D' : '#FFFEF6';
   }
 
   static bgAlt(isDark: boolean): string {
-    return isDark ? '#142223' : '#FFFEF6';
+    return isDark ? '#142223' : C.cream;
   }
 
   /** App bar / navigation band behind the status bar. */
@@ -29,7 +29,7 @@ export class C {
   }
 
   static card(isDark: boolean): string {
-    return isDark ? '#1B2B2C' : '#FFFEF6';
+    return isDark ? '#1B2B2C' : C.cream;
   }
 
   /** Inputs, chips and pressed rows. */
@@ -38,12 +38,12 @@ export class C {
   }
 
   static cardGlass(isDark: boolean): string {
-    return isDark ? '#F21B2B2C' : '#F2FFFEF6';
+    return isDark ? '#F21B2B2C' : '#F2FBF8E4';
   }
 
   // Dock material.
   static glass(isDark: boolean): string {
-    return isDark ? '#FA1B2B2C' : '#FAFFFEF6';
+    return isDark ? '#FA1B2B2C' : '#FAFBF8E4';
   }
 
   static glassStroke(isDark: boolean): string {
@@ -64,7 +64,7 @@ export class C {
 
   // Text hierarchy.
   static text(isDark: boolean): string {
-    return isDark ? C.cream : '#183A38';
+    return isDark ? '#F8F5D6' : '#183A38';
   }
 
   static text2(isDark: boolean): string {
@@ -88,11 +88,11 @@ export class C {
   }
 
   static brandText(isDark: boolean): string {
-    return isDark ? C.brand : C.brandDeep;
+    return isDark ? C.brandLight : C.brandDeep;
   }
 
   static brandSoft(isDark: boolean): string {
-    return isDark ? '#1B4542' : '#DAF4EF';
+    return isDark ? '#293548' : '#E6E9EC';
   }
 
   static greenSoft(isDark: boolean): string {

@@ -548,7 +548,7 @@ struct Index {
           angle: 180,
           colors: this.isDark
             ? [[C.bg(true), 0], [C.card(true), 55], [C.bg(true), 100]]
-            : [[C.cream, 0], [C.card(false), 55], [C.brandSoft(false), 100]]
+            : [[C.bg(false), 0], [C.card(false), 55], [C.brandSoft(false), 100]]
         })
 
       Scroll() {

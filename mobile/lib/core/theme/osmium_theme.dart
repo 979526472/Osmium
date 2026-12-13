@@ -46,15 +46,15 @@ class OsmiumAccentPalette {
   final Color brandSoftDisabledLight;
   final Color brandSoftDisabledDark;
 
-  static const int defaultSeedArgb = OsmiumSettings.defaultThemeColorArgb;
-  static const tiffany = Color(defaultSeedArgb);
-  static const cream = Color(0xFFF8F5D6);
+  static const int tiffanyArgb = 0xFF81D8CF;
+  static const tiffany = Color(tiffanyArgb);
+  static const cream = Color(0xFFFBF8E4);
   static const swatch = LinearGradient(
     colors: [tiffany, tiffany, cream, cream],
     stops: [0, 0.5, 0.5, 1],
   );
-  static const defaultPalette = OsmiumAccentPalette(
-    seedArgb: defaultSeedArgb,
+  static const tiffanyCream = OsmiumAccentPalette(
+    seedArgb: tiffanyArgb,
     brandLight: tiffany,
     brandDark: tiffany,
     onBrand: Color(0xFF103C39),
@@ -91,7 +91,7 @@ class OsmiumAccentPalette {
 
   factory OsmiumAccentPalette.fromArgb(int rawArgb) {
     final argb = 0xFF000000 | (rawArgb & 0x00FFFFFF);
-    if (argb == defaultSeedArgb) return defaultPalette;
+    if (argb == tiffanyArgb) return tiffanyCream;
     if (argb == _mintPalette.seedArgb) return _mintPalette;
 
     final seed = Color(argb);
@@ -161,10 +161,14 @@ class OsmiumAccentPalette {
 class OsmiumColors {
   OsmiumColors._();
 
-  static const int defaultBrandArgb = OsmiumAccentPalette.defaultSeedArgb;
+  static const int defaultBrandArgb = OsmiumSettings.defaultThemeColorArgb;
 
   static const List<OsmiumThemeColorPreset> themePresets = [
-    OsmiumThemeColorPreset(id: 'tiffanyCream', argb: defaultBrandArgb),
+    OsmiumThemeColorPreset(id: 'slate', argb: OsmiumSettings.slateArgb),
+    OsmiumThemeColorPreset(
+      id: 'tiffanyCream',
+      argb: OsmiumAccentPalette.tiffanyArgb,
+    ),
     OsmiumThemeColorPreset(id: 'mint', argb: 0xFF3FDEB8),
     OsmiumThemeColorPreset(id: 'skyBlue', argb: OsmiumSettings.skyBlueArgb),
     OsmiumThemeColorPreset(id: 'indigo', argb: 0xFF5B6CFF),
@@ -173,13 +177,15 @@ class OsmiumColors {
     OsmiumThemeColorPreset(id: 'coral', argb: 0xFFEF5350),
     OsmiumThemeColorPreset(id: 'amber', argb: 0xFFF59E0B),
     OsmiumThemeColorPreset(id: 'emerald', argb: 0xFF10B981),
-    OsmiumThemeColorPreset(id: 'slate', argb: 0xFF64748B),
   ];
 
-  static OsmiumAccentPalette _accent = OsmiumAccentPalette.defaultPalette;
+  static OsmiumAccentPalette _accent = OsmiumAccentPalette.fromArgb(
+    defaultBrandArgb,
+  );
 
   static OsmiumAccentPalette get accent => _accent;
-  static bool get usesTiffanyCream => _accent.seedArgb == defaultBrandArgb;
+  static bool get usesTiffanyCream =>
+      _accent.seedArgb == OsmiumAccentPalette.tiffanyArgb;
 
   static void applyAccentArgb(int argb) {
     final normalized = 0xFF000000 | (argb & 0x00FFFFFF);
@@ -203,11 +209,11 @@ class OsmiumColors {
 
   // Page & card surfaces
   static Color get pageBgLight =>
-      usesTiffanyCream ? OsmiumAccentPalette.cream : const Color(0xFFF4F6FA);
+      usesTiffanyCream ? const Color(0xFFFFFEF6) : const Color(0xFFF4F6FA);
   static Color get pageBgDark =>
       usesTiffanyCream ? const Color(0xFF101C1D) : const Color(0xFF101218);
   static Color get cardBgLight =>
-      usesTiffanyCream ? const Color(0xFFFFFEF6) : Colors.white;
+      usesTiffanyCream ? OsmiumAccentPalette.cream : Colors.white;
   static Color get cardBgDark =>
       usesTiffanyCream ? const Color(0xFF1B2B2C) : const Color(0xFF1B1E26);
   static Color get cardSubtleBgLight =>
@@ -236,7 +242,7 @@ class OsmiumColors {
   static Color get textPrimaryLight =>
       usesTiffanyCream ? const Color(0xFF183A38) : const Color(0xFF1A1D26);
   static Color get textPrimaryDark =>
-      usesTiffanyCream ? OsmiumAccentPalette.cream : const Color(0xFFF2F4F8);
+      usesTiffanyCream ? const Color(0xFFF8F5D6) : const Color(0xFFF2F4F8);
   static Color get textSecondaryLight =>
       usesTiffanyCream ? const Color(0xFF466360) : const Color(0xFF6E7480);
   static Color get textSecondaryDark =>
@@ -397,14 +403,14 @@ class OsmiumColors {
       isDark ? cardShadowDark : cardShadowLight;
   static Color frostedOverlay(bool isDark) {
     if (usesTiffanyCream) {
-      return isDark ? const Color(0x881B2B2C) : const Color(0x98FFFEF6);
+      return isDark ? const Color(0x881B2B2C) : pageBgLight.withAlpha(0x98);
     }
     return isDark ? frostedOverlayDark : frostedOverlayLight;
   }
 
   static Color frostedOverlayBottom(bool isDark) {
     if (usesTiffanyCream) {
-      return isDark ? const Color(0xB4101C1D) : const Color(0xC2F8F5D6);
+      return isDark ? const Color(0xB4101C1D) : cardBgLight.withAlpha(0xC2);
     }
     return isDark ? frostedOverlayBottomDark : frostedOverlayBottomLight;
   }

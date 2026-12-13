@@ -3059,10 +3059,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get themeColorReset => 'Reset';
 
   @override
-  String get themeColorHexHint => 'Hex color (e.g. #81D8CF)';
+  String get themeColorHexHint => 'Hex color (e.g. #64748B)';
 
   @override
-  String get themeColorInvalidHex => 'Enter a 6-digit hex color such as #81D8CF.';
+  String get themeColorInvalidHex => 'Enter a 6-digit hex color such as #64748B.';
 
   @override
   String get themeColorPreview => 'Preview';

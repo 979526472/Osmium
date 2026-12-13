@@ -152,7 +152,8 @@ class OsmiumSettings {
   final bool unlockBitrate;
   final VideoCodecPref codecPref;
 
-  static const int defaultThemeColorArgb = 0xFF81D8CF;
+  static const int slateArgb = 0xFF64748B;
+  static const int defaultThemeColorArgb = slateArgb;
   static const int skyBlueArgb = 0xFF2F80ED;
   static const int defaultMaxBitrateKbps = 150000;
   static const int unlockedMaxBitrateKbps = 500000;
