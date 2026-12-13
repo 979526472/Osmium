@@ -156,8 +156,7 @@ class _MeTabState extends ConsumerState<MeTab> {
                     : context.l10n.osmiumUser))
         : (isZh ? '登录 Osmium' : context.l10n.signIn2);
 
-    return Container(
-      color: OsmiumColors.pageBg(isDark),
+    return SizedBox.expand(
       child: MobilePullToRefresh(
         topInset: topPad,
         onRefresh: () async {
@@ -323,7 +322,7 @@ class _MeTabState extends ConsumerState<MeTab> {
                           width: 14,
                           height: 14,
                           decoration: BoxDecoration(
-                            color: Color(app.settings.themeColorArgb),
+                            color: Color(OsmiumColors.accent.seedArgb),
                             gradient: OsmiumColors.usesTiffanyCream
                                 ? OsmiumAccentPalette.swatch
                                 : null,

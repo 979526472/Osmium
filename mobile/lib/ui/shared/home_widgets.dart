@@ -5,6 +5,7 @@ import 'package:flutter_miuix/miuix.dart';
 
 import 'package:osmium_mobile/core/theme/osmium_motion.dart';
 import 'package:osmium_mobile/core/theme/osmium_theme.dart';
+import 'package:osmium_mobile/ui/shared/app_background.dart';
 
 /// Computes horizontal padding that centers a [maxWidth] column inside a
 /// full-width scrollable viewport so blank side gutters on wide/tablet
@@ -181,7 +182,7 @@ class OsmiumSurfaceCard extends StatelessWidget {
     final theme = MiuixTheme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final radius = BorderRadius.circular(cornerRadius);
-    final surface = color ?? OsmiumColors.cardBg(isDark);
+    final surface = color ?? AppBackgroundStack.cardColor(context, isDark);
 
     Widget content = Padding(padding: padding, child: child);
     if (onPressed != null || onLongPress != null) {

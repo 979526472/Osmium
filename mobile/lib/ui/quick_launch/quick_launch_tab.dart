@@ -146,8 +146,7 @@ class _QuickLaunchTabState extends ConsumerState<QuickLaunchTab> {
     final topPad = MediaQuery.paddingOf(context).top;
     final apps = app.quickLaunchApps;
 
-    return Container(
-      color: OsmiumColors.pageBg(isDark),
+    return SizedBox.expand(
       child: Stack(
         children: [
           MobilePullToRefresh(

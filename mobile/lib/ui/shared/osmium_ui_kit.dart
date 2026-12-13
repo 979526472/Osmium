@@ -8,6 +8,7 @@ import 'package:osmium_mobile/core/models/osmium_settings.dart';
 import 'package:osmium_mobile/core/models/stream_display_options.dart';
 import 'package:osmium_mobile/core/theme/osmium_motion.dart';
 import 'package:osmium_mobile/core/theme/osmium_theme.dart';
+import 'package:osmium_mobile/ui/shared/app_background.dart';
 
 class MobilePullToRefresh extends StatefulWidget {
   const MobilePullToRefresh({
@@ -101,7 +102,7 @@ class MobileCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bg = color ?? OsmiumColors.cardBg(isDark);
+    final bg = color ?? AppBackgroundStack.cardColor(context, isDark);
     final br = BorderRadius.circular(radius);
 
     Widget body = Padding(padding: padding, child: child);
@@ -235,7 +236,10 @@ class MobileTopBar extends StatelessWidget {
     final fg = OsmiumColors.textPrimary(isDark);
 
     return Container(
-      color: backgroundColor ?? OsmiumColors.pageBg(isDark),
+      color: backgroundColor ??
+          (AppBackgroundStack.visible(context)
+              ? Colors.transparent
+              : OsmiumColors.pageBg(isDark)),
       padding: EdgeInsets.only(top: topPad),
       child: SizedBox(
         height: barHeight,

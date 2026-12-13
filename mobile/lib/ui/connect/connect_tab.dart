@@ -258,8 +258,7 @@ class _ConnectTabState extends ConsumerState<ConnectTab> {
     ).isEmpty;
     final sameAccount = matched != null && accessCodeEmpty;
 
-    return Container(
-      color: OsmiumColors.pageBg(isDark),
+    return SizedBox.expand(
       child: Padding(
         padding: EdgeInsets.only(bottom: keyboardInset),
         child: LayoutBuilder(

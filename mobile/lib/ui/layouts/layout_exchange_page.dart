@@ -10,6 +10,7 @@ import 'package:osmium_mobile/core/models/layout_exchange.dart';
 import 'package:osmium_mobile/core/models/touch_key_layout.dart';
 import 'package:osmium_mobile/core/theme/osmium_motion.dart';
 import 'package:osmium_mobile/core/theme/osmium_theme.dart';
+import 'package:osmium_mobile/ui/shared/app_background.dart';
 import 'package:osmium_mobile/services/account/account_service.dart';
 import 'package:osmium_mobile/services/storage/touch_layout_store.dart';
 import 'package:osmium_mobile/ui/layouts/layout_details_page.dart';
@@ -726,7 +727,7 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
     ];
     final selectedTabIndex = tabViews.indexOf(view).clamp(0, tabViews.length - 1);
 
-    return Scaffold(
+    return AppBackgroundScaffold(
       backgroundColor: OsmiumColors.pageBg(isDark),
       body: Column(
         children: [

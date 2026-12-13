@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import 'package:osmium_mobile/core/theme/osmium_motion.dart';
 import 'package:osmium_mobile/core/theme/osmium_theme.dart';
+import 'package:osmium_mobile/ui/shared/app_background.dart';
 import 'package:osmium_mobile/ui/widgets/osmium_logo_animation.dart';
 
 class MobileLaunchScreen extends StatefulWidget {
@@ -82,7 +83,13 @@ class _MobileLaunchScreenState extends State<MobileLaunchScreen> {
       fit: StackFit.expand,
       children: [
         if (_app case final app?)
-          ExcludeSemantics(excluding: _splashVisible, child: app),
+          ExcludeSemantics(
+            excluding: _splashVisible,
+            child: BackgroundReveal(
+              ready: !_splashVisible || _dismissing,
+              child: app,
+            ),
+          ),
         if (_splashVisible)
           AnimatedOpacity(
             opacity: _dismissing ? 0 : 1,

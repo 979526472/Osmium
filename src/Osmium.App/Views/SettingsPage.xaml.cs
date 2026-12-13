@@ -41,6 +41,7 @@ public sealed partial class SettingsPage : Page
     public SettingsPage()
     {
         InitializeComponent();
+        AccentPicker.ColorCommitted += AccentPicker_ColorCommitted;
         SponsorQrImage.Source = QrCodeBitmap.Create(SponsorLink.NavigateUri.AbsoluteUri, targetPixels: 224);
         Loaded += SettingsPage_Loaded;
         Unloaded += SettingsPage_Unloaded;
@@ -96,6 +97,11 @@ public sealed partial class SettingsPage : Page
 
     private void SettingsPage_Loaded(object sender, RoutedEventArgs e)
     {
+        if (App.MainWindowInstance is { } window)
+        {
+            window.BackgroundChanged -= RefreshBackgroundSettings;
+            window.BackgroundChanged += RefreshBackgroundSettings;
+        }
         App.Engine.AccountService.SessionChanged -= OnAccountSessionChanged;
         App.Engine.AccountService.SessionChanged += OnAccountSessionChanged;
         App.Engine.AccountService.SameAccountDevicesChanged -= OnSameAccountDevicesChanged;
@@ -130,6 +136,8 @@ public sealed partial class SettingsPage : Page
 
     private void SettingsPage_Unloaded(object sender, RoutedEventArgs e)
     {
+        if (App.MainWindowInstance is { } window)
+            window.BackgroundChanged -= RefreshBackgroundSettings;
         App.Engine.AccountService.SessionChanged -= OnAccountSessionChanged;
         App.Engine.AccountService.SameAccountDevicesChanged -= OnSameAccountDevicesChanged;
         SystemServiceHelper.StatusChanged -= OnSystemServiceStatusChanged;
@@ -613,6 +621,7 @@ public sealed partial class SettingsPage : Page
 
         RowLanguage.Title = LocalizationService.GetString("Set_Language");
         RowTheme.Title = LocalizationService.GetString("Set_Theme");
+        LocalizeBackgroundSettings();
         RowUiDisplayMode.Title = LocalizationService.GetString("Set_UiMode");
         RowKeepAwake.Title = LocalizationService.GetString("Set_KeepAwake");
         RowKeepAwake.Description = LocalizationService.GetString("Set_KeepAwakeDesc");

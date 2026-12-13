@@ -67,7 +67,11 @@ public sealed partial class MainWindow : Window
         };
         SizeChanged += (_, _) => ImmersiveWindowHelper.SyncContentBridges(this);
         RootShellGrid.ActualThemeChanged += (_, _) =>
+        {
             ImmersiveWindowHelper.ApplyImmersiveFrame(this, RootShellGrid.ActualTheme == ElementTheme.Dark);
+            if (_background != null) ShellBackgroundImage.Opacity = BackgroundOpacity();
+        };
+        RootShellGrid.Loaded += RestoreBackground;
         RootShellGrid.AddHandler(
             UIElement.PointerPressedEvent,
             new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => _taskbarFlasher?.Clear(_hwnd)),
@@ -106,6 +110,7 @@ public sealed partial class MainWindow : Window
         });
         Closed += (_, _) =>
         {
+            ReleaseBackground();
             (LaunchSplashHost.Child as LaunchSplashControl)?.Dismiss();
             StopSidebarTransition();
             StopLanNavigation();
@@ -137,6 +142,7 @@ public sealed partial class MainWindow : Window
         {
             splash.Completed -= LaunchSplash_Completed;
             LaunchSplashHost.Child = null;
+            if (_background != null) RenderBackground();
         }
     }
 

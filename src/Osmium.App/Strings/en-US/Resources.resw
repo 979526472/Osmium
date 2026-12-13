@@ -163,6 +163,24 @@
   <data name="Set_ThemeLight" xml:space="preserve"><value>Light</value></data>
   <data name="Set_ThemeDark" xml:space="preserve"><value>Dark</value></data>
   <data name="Set_ThemeSystem" xml:space="preserve"><value>System Default</value></data>
+  <data name="Set_MainBackground" xml:space="preserve"><value>Main window background</value></data>
+  <data name="Set_MainBackgroundHint" xml:space="preserve"><value>Osmium saves a local copy. Removing the background deletes only that copy.</value></data>
+  <data name="Set_ChooseBackground" xml:space="preserve"><value>Choose image</value></data>
+  <data name="Set_ChangeBackground" xml:space="preserve"><value>Change image</value></data>
+  <data name="Set_BackgroundFile" xml:space="preserve"><value>Choose a local image</value></data>
+  <data name="Set_BackgroundUrl" xml:space="preserve"><value>Use an image URL</value></data>
+  <data name="Set_BackgroundUrlHint" xml:space="preserve"><value>Enter a direct image URL starting with https:// or http://</value></data>
+  <data name="Set_BackgroundRemove" xml:space="preserve"><value>Remove</value></data>
+  <data name="Set_BackgroundError" xml:space="preserve"><value>Couldn’t load the background. Check the file or link and use an image no larger than 64 MB.</value></data>
+  <data name="Set_BackgroundDeleteError" xml:space="preserve"><value>Couldn’t delete the background copy. Check file permissions and try again.</value></data>
+  <data name="Set_BackgroundAccent" xml:space="preserve"><value>Match the background color</value></data>
+  <data name="Set_BackgroundAccentHint" xml:space="preserve"><value>Update the accent color when the background changes.</value></data>
+  <data name="Set_BackgroundAccentNeutral" xml:space="preserve"><value>No distinct color found. Your previous accent is still in use.</value></data>
+  <data name="Set_AccentColor" xml:space="preserve"><value>Accent color</value></data>
+  <data name="Set_AccentReset" xml:space="preserve"><value>Reset</value></data>
+  <data name="Set_AccentPresets" xml:space="preserve"><value>Presets</value></data>
+  <data name="Set_AccentHex" xml:space="preserve"><value>Hex color</value></data>
+  <data name="Set_AccentRgbFmt" xml:space="preserve"><value>RGB({0}, {1}, {2})</value></data>
   <data name="Set_UiMode" xml:space="preserve"><value>Startup Window Mode</value></data>
   <data name="Set_UiWindowed" xml:space="preserve"><value>Windowed</value></data>
   <data name="Set_UiMaximized" xml:space="preserve"><value>Maximized</value></data>

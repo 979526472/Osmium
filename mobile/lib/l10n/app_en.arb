@@ -1016,5 +1016,15 @@
   "messageCenterEmpty": "No messages",
   "messageCenterLoadFailed": "Could not load messages. Try again.",
   "messageCenterMore": "Load more",
-  "messageCenterMarkAllRead": "Mark all as read"
+  "messageCenterMarkAllRead": "Mark all as read",
+  "appBackground": "Background image",
+  "appBackgroundHint": "Osmium saves a local copy. Removing it keeps the original.",
+  "appBackgroundFile": "Choose a local image",
+  "appBackgroundUrl": "Use an image URL",
+  "appBackgroundUrlHint": "Enter a direct image URL. HTTPS is recommended.",
+  "appBackgroundImportError": "Could not load the background. Check the file or link and use an image up to 64 MB.",
+  "appBackgroundRemoveError": "Could not delete the background copy. Please try again.",
+  "appBackgroundAccent": "Match the background color",
+  "appBackgroundAccentHint": "Update the accent color when the background changes.",
+  "appBackgroundNeutral": "No distinct color found. Your previous accent is still in use."
 }

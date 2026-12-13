@@ -1015,5 +1015,15 @@
   "messageCenterEmpty": "暂无消息",
   "messageCenterLoadFailed": "消息加载失败，请重试。",
   "messageCenterMore": "加载更多",
-  "messageCenterMarkAllRead": "一键已读"
+  "messageCenterMarkAllRead": "一键已读",
+  "appBackground": "背景图",
+  "appBackgroundHint": "自动保存本地副本，移除时保留原图。",
+  "appBackgroundFile": "选择本地图片",
+  "appBackgroundUrl": "使用图片链接",
+  "appBackgroundUrlHint": "请输入有效的图片直链，建议使用HTTPS。",
+  "appBackgroundImportError": "无法载入背景图，请检查图片或链接。文件不能超过64MB。",
+  "appBackgroundRemoveError": "无法删除背景图副本，请稍后重试。",
+  "appBackgroundAccent": "从背景图自动取色",
+  "appBackgroundAccentHint": "更换背景图时自动调整主题色。",
+  "appBackgroundNeutral": "未提取到明显的颜色，继续使用原主题色。"
 }

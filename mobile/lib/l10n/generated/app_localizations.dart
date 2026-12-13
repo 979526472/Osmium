@@ -4924,6 +4924,26 @@ abstract class AppLocalizations {
   String get messageCenterMore;
 
   String get messageCenterMarkAllRead;
+
+  String get appBackground;
+
+  String get appBackgroundHint;
+
+  String get appBackgroundFile;
+
+  String get appBackgroundUrl;
+
+  String get appBackgroundUrlHint;
+
+  String get appBackgroundImportError;
+
+  String get appBackgroundRemoveError;
+
+  String get appBackgroundAccent;
+
+  String get appBackgroundAccentHint;
+
+  String get appBackgroundNeutral;
 }
 
 class _AppLocalizationsDelegate

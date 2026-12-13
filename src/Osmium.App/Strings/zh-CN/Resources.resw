@@ -163,6 +163,24 @@
   <data name="Set_ThemeLight" xml:space="preserve"><value>浅色</value></data>
   <data name="Set_ThemeDark" xml:space="preserve"><value>深色</value></data>
   <data name="Set_ThemeSystem" xml:space="preserve"><value>跟随系统</value></data>
+  <data name="Set_MainBackground" xml:space="preserve"><value>主窗口背景图</value></data>
+  <data name="Set_MainBackgroundHint" xml:space="preserve"><value>图片会保存为本地副本，移除时仅删除副本。</value></data>
+  <data name="Set_ChooseBackground" xml:space="preserve"><value>选择图片</value></data>
+  <data name="Set_ChangeBackground" xml:space="preserve"><value>更换图片</value></data>
+  <data name="Set_BackgroundFile" xml:space="preserve"><value>选择本地图片</value></data>
+  <data name="Set_BackgroundUrl" xml:space="preserve"><value>使用图片链接</value></data>
+  <data name="Set_BackgroundUrlHint" xml:space="preserve"><value>输入以https://或http://开头的图片直链</value></data>
+  <data name="Set_BackgroundRemove" xml:space="preserve"><value>移除</value></data>
+  <data name="Set_BackgroundError" xml:space="preserve"><value>无法载入背景图。请检查图片或链接，文件大小不能超过64MB。</value></data>
+  <data name="Set_BackgroundDeleteError" xml:space="preserve"><value>无法删除背景图副本，请检查文件权限后重试。</value></data>
+  <data name="Set_BackgroundAccent" xml:space="preserve"><value>从背景图自动取色</value></data>
+  <data name="Set_BackgroundAccentHint" xml:space="preserve"><value>更换背景图时自动调整主题色。</value></data>
+  <data name="Set_BackgroundAccentNeutral" xml:space="preserve"><value>未提取到明显的颜色，继续使用原主题色。</value></data>
+  <data name="Set_AccentColor" xml:space="preserve"><value>主题色</value></data>
+  <data name="Set_AccentReset" xml:space="preserve"><value>恢复默认</value></data>
+  <data name="Set_AccentPresets" xml:space="preserve"><value>预设颜色</value></data>
+  <data name="Set_AccentHex" xml:space="preserve"><value>十六进制色值</value></data>
+  <data name="Set_AccentRgbFmt" xml:space="preserve"><value>RGB({0}, {1}, {2})</value></data>
   <data name="Set_UiMode" xml:space="preserve"><value>启动窗口模式</value></data>
   <data name="Set_UiWindowed" xml:space="preserve"><value>标准窗口</value></data>
   <data name="Set_UiMaximized" xml:space="preserve"><value>最大化</value></data>

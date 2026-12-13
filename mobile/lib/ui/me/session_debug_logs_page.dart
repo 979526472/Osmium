@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 import 'package:osmium_mobile/core/theme/osmium_theme.dart';
+import 'package:osmium_mobile/ui/shared/app_background.dart';
 import 'package:osmium_mobile/services/engine/platform_bridge.dart';
 import 'package:osmium_mobile/services/storage/session_debug_log.dart';
 import 'package:osmium_mobile/ui/shared/miuix_dialogs.dart';
@@ -64,7 +65,7 @@ class _SessionDebugLogsPageState extends State<SessionDebugLogsPage> {
   Widget build(BuildContext context) {
     final localizations = MaterialLocalizations.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Scaffold(
+    return AppBackgroundScaffold(
       backgroundColor: OsmiumColors.pageBg(isDark),
       body: Column(
         children: [

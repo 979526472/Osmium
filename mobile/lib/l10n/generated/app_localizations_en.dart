@@ -3164,4 +3164,34 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get messageCenterMarkAllRead => 'Mark all as read';
+
+  @override
+  String get appBackground => 'Background image';
+
+  @override
+  String get appBackgroundHint => 'Osmium saves a local copy. Removing it keeps the original.';
+
+  @override
+  String get appBackgroundFile => 'Choose a local image';
+
+  @override
+  String get appBackgroundUrl => 'Use an image URL';
+
+  @override
+  String get appBackgroundUrlHint => 'Enter a direct image URL. HTTPS is recommended.';
+
+  @override
+  String get appBackgroundImportError => 'Could not load the background. Check the file or link and use an image up to 64 MB.';
+
+  @override
+  String get appBackgroundRemoveError => 'Could not delete the background copy. Please try again.';
+
+  @override
+  String get appBackgroundAccent => 'Match the background color';
+
+  @override
+  String get appBackgroundAccentHint => 'Update the accent color when the background changes.';
+
+  @override
+  String get appBackgroundNeutral => 'No distinct color found. Your previous accent is still in use.';
 }

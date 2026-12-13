@@ -8,6 +8,7 @@ import 'package:osmium_mobile/core/models/account_models.dart';
 import 'package:osmium_mobile/core/models/osmium_settings.dart';
 import 'package:osmium_mobile/core/theme/osmium_motion.dart';
 import 'package:osmium_mobile/core/theme/osmium_theme.dart';
+import 'package:osmium_mobile/state/app_background.dart';
 import 'package:osmium_mobile/state/app_controller.dart';
 import 'package:osmium_mobile/ui/auth/captcha_webview_page.dart';
 import 'package:osmium_mobile/ui/shell/home_shell.dart';
@@ -91,10 +92,11 @@ class _OsmiumAppState extends ConsumerState<OsmiumApp> {
     final pref = ref.watch(
       appControllerProvider.select((c) => c.settings.themePreference),
     );
-    final themeColorArgb = ref.watch(
-      appControllerProvider.select((c) => c.settings.themeColorArgb),
+    final themeColorArgb = ref.watch(effectiveAccentProvider);
+    final hasBackground = ref.watch(
+      appBackgroundProvider.select((state) => state.picture != null),
     );
-    OsmiumColors.applyAccentArgb(themeColorArgb);
+    OsmiumColors.applyAccentArgb(themeColorArgb, overImage: hasBackground);
     final themeMode = _resolveThemeMode(pref);
     final language = ref.watch(
       appControllerProvider.select((c) => c.settings.languagePreference),

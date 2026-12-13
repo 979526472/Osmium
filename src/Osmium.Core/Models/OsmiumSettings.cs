@@ -771,6 +771,10 @@ public sealed class OsmiumSettings
         set;
     } = AppThemePreference.Light;
 
+    public uint? ThemeAccentArgb { get; set; }
+
+    public bool UseBackgroundAccent { get; set; } = true;
+
     public bool KeepAwake
     {
         get;

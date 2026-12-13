@@ -11,6 +11,7 @@ import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 import 'package:osmium_mobile/core/models/account_models.dart';
 import 'package:osmium_mobile/core/theme/osmium_motion.dart';
 import 'package:osmium_mobile/core/theme/osmium_theme.dart';
+import 'package:osmium_mobile/ui/shared/app_background.dart';
 import 'package:osmium_mobile/services/permissions/file_permission_service.dart';
 import 'package:osmium_mobile/state/app_controller.dart';
 import 'package:osmium_mobile/ui/auth/captcha_webview_page.dart';
@@ -1221,7 +1222,7 @@ class _AccountManagePageState extends ConsumerState<AccountManagePage> {
     final bottomPad = MediaQuery.paddingOf(context).bottom;
 
     if (!app.isLoggedIn || acct == null) {
-      return Scaffold(
+      return AppBackgroundScaffold(
         backgroundColor: OsmiumColors.pageBg(isDark),
         body: Column(
           children: [
@@ -1248,7 +1249,7 @@ class _AccountManagePageState extends ConsumerState<AccountManagePage> {
     final canSetPassword = acct.hasEmail && !acct.hasPassword;
     final oauthBindings = app.oauthBindings;
 
-    final page = Scaffold(
+    final page = AppBackgroundScaffold(
       backgroundColor: OsmiumColors.pageBg(isDark),
       body: Stack(
         children: [

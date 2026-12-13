@@ -81,15 +81,21 @@ class OsmiumAccentPalette {
     brandSoftDisabledDark: Color(0xFF24453C),
   );
 
-  static Color _foregroundFor(Color surface, HSLColor hsl) {
-    if (surface.computeLuminance() < 0.36) return Colors.white;
-    return hsl
+  static Color _foregroundFor(Color surface, HSLColor hsl, bool overImage) {
+    final luminance = surface.computeLuminance();
+    if (luminance < (overImage ? 0.18 : 0.36)) return Colors.white;
+    final ink = hsl
         .withLightness(0.11)
         .withSaturation((hsl.saturation * 0.72).clamp(0.0, 0.75))
         .toColor();
+    if (overImage &&
+        (luminance + 0.05) / (ink.computeLuminance() + 0.05) < 4.5) {
+      return Colors.black;
+    }
+    return ink;
   }
 
-  factory OsmiumAccentPalette.fromArgb(int rawArgb) {
+  factory OsmiumAccentPalette.fromArgb(int rawArgb, {bool overImage = false}) {
     final argb = 0xFF000000 | (rawArgb & 0x00FFFFFF);
     if (argb == tiffanyArgb) return tiffanyCream;
     if (argb == _mintPalette.seedArgb) return _mintPalette;
@@ -121,7 +127,7 @@ class OsmiumAccentPalette {
     // Darken bright/yellow-green accents when rendered as text on white cards.
     final bool brightHue = fillHsl.hue >= 40 && fillHsl.hue <= 175;
     final double maxTextL = brightHue ? 0.32 : 0.44;
-    final brandTextLight = brandFill.computeLuminance() > 0.20
+    var brandTextLight = brandFill.computeLuminance() > 0.20
         ? fillHsl
               .withLightness(
                 fillHsl.lightness > maxTextL ? maxTextL : fillHsl.lightness,
@@ -129,6 +135,12 @@ class OsmiumAccentPalette {
               .withSaturation((fillHsl.saturation * 0.95).clamp(0.0, 0.92))
               .toColor()
         : brandFill;
+
+    if (overImage) {
+      for (var i = 0; i < 16 && brandTextLight.computeLuminance() > 0.15; i++) {
+        brandTextLight = Color.lerp(brandTextLight, Colors.black, 0.06)!;
+      }
+    }
 
     final brandVariant = fillHsl
         .withLightness((fillHsl.lightness - 0.08).clamp(0.12, 0.82))
@@ -138,8 +150,8 @@ class OsmiumAccentPalette {
       seedArgb: argb,
       brandLight: brandFill,
       brandDark: brandDark,
-      onBrand: _foregroundFor(brandFill, fillHsl),
-      onBrandDark: _foregroundFor(brandDark, darkHsl),
+      onBrand: _foregroundFor(brandFill, fillHsl, overImage),
+      onBrandDark: _foregroundFor(brandDark, darkHsl, overImage),
       brandTextLight: brandTextLight,
       brandVariant: brandVariant,
       primaryContainerLight: Color.lerp(Colors.white, brandFill, 0.16)!,
@@ -187,10 +199,13 @@ class OsmiumColors {
   static bool get usesTiffanyCream =>
       _accent.seedArgb == OsmiumAccentPalette.tiffanyArgb;
 
-  static void applyAccentArgb(int argb) {
+  static bool _overImage = false;
+
+  static void applyAccentArgb(int argb, {bool overImage = false}) {
     final normalized = 0xFF000000 | (argb & 0x00FFFFFF);
-    if (_accent.seedArgb == normalized) return;
-    _accent = OsmiumAccentPalette.fromArgb(normalized);
+    if (_accent.seedArgb == normalized && _overImage == overImage) return;
+    _overImage = overImage;
+    _accent = OsmiumAccentPalette.fromArgb(normalized, overImage: overImage);
   }
 
   static String formatHex(int argb) =>
@@ -243,10 +258,12 @@ class OsmiumColors {
       usesTiffanyCream ? const Color(0xFF183A38) : const Color(0xFF1A1D26);
   static Color get textPrimaryDark =>
       usesTiffanyCream ? const Color(0xFFF8F5D6) : const Color(0xFFF2F4F8);
-  static Color get textSecondaryLight =>
-      usesTiffanyCream ? const Color(0xFF466360) : const Color(0xFF6E7480);
-  static Color get textSecondaryDark =>
-      usesTiffanyCream ? const Color(0xFFB1C7C3) : const Color(0xFF9AA1B0);
+  static Color get textSecondaryLight => _overImage
+      ? const Color(0xFF424854)
+      : usesTiffanyCream ? const Color(0xFF466360) : const Color(0xFF6E7480);
+  static Color get textSecondaryDark => _overImage
+      ? const Color(0xFFD2D8E2)
+      : usesTiffanyCream ? const Color(0xFFB1C7C3) : const Color(0xFF9AA1B0);
   static Color get textMutedLight =>
       usesTiffanyCream ? const Color(0xFF586D69) : const Color(0xFF9EA4B2);
   static Color get textMutedDark =>

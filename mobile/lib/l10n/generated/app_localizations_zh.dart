@@ -3035,4 +3035,34 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get messageCenterMarkAllRead => '一键已读';
+
+  @override
+  String get appBackground => '背景图';
+
+  @override
+  String get appBackgroundHint => '自动保存本地副本，移除时保留原图。';
+
+  @override
+  String get appBackgroundFile => '选择本地图片';
+
+  @override
+  String get appBackgroundUrl => '使用图片链接';
+
+  @override
+  String get appBackgroundUrlHint => '请输入有效的图片直链，建议使用HTTPS。';
+
+  @override
+  String get appBackgroundImportError => '无法载入背景图，请检查图片或链接。文件不能超过64MB。';
+
+  @override
+  String get appBackgroundRemoveError => '无法删除背景图副本，请稍后重试。';
+
+  @override
+  String get appBackgroundAccent => '从背景图自动取色';
+
+  @override
+  String get appBackgroundAccentHint => '更换背景图时自动调整主题色。';
+
+  @override
+  String get appBackgroundNeutral => '未提取到明显的颜色，继续使用原主题色。';
 }

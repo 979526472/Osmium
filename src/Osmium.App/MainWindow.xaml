@@ -11,6 +11,11 @@
         </Grid.RowDefinitions>
 
 
+        <Grid Grid.RowSpan="2" IsHitTestVisible="False">
+            <Image x:Name="ShellBackgroundPrevious" Stretch="UniformToFill" Opacity="0" />
+            <Image x:Name="ShellBackgroundImage" Stretch="UniformToFill" Opacity="0" />
+        </Grid>
+
         <Grid x:Name="AppTitleBar"
               Grid.Row="0"
               Background="Transparent"
@@ -49,18 +54,18 @@
                             <SolidColorBrush x:Key="NavigationViewExpandedPaneBackground" Color="Transparent" />
                             <SolidColorBrush x:Key="NavigationViewContentBackground" Color="#55FFFFFF" />
                             <SolidColorBrush x:Key="NavigationViewContentGridBorderBrush" Color="#10000000" />
-                            <SolidColorBrush x:Key="NavigationViewSelectionIndicatorForeground" Color="#0067C0" />
-                            <SolidColorBrush x:Key="NavigationViewItemBackgroundSelected" Color="#100067C0" />
-                            <SolidColorBrush x:Key="NavigationViewItemBackgroundSelectedPointerOver" Color="#180067C0" />
+                            <SolidColorBrush x:Key="NavigationViewSelectionIndicatorForeground" Color="{ThemeResource OsmiumSidebarAccentColor}" />
+                            <SolidColorBrush x:Key="NavigationViewItemBackgroundSelected" Color="{ThemeResource OsmiumSidebarAccentColor}" Opacity="0.063" />
+                            <SolidColorBrush x:Key="NavigationViewItemBackgroundSelectedPointerOver" Color="{ThemeResource OsmiumSidebarAccentColor}" Opacity="0.094" />
                         </ResourceDictionary>
                         <ResourceDictionary x:Key="Dark">
                             <SolidColorBrush x:Key="NavigationViewDefaultPaneBackground" Color="Transparent" />
                             <SolidColorBrush x:Key="NavigationViewExpandedPaneBackground" Color="Transparent" />
                             <SolidColorBrush x:Key="NavigationViewContentBackground" Color="#08FFFFFF" />
                             <SolidColorBrush x:Key="NavigationViewContentGridBorderBrush" Color="#18FFFFFF" />
-                            <SolidColorBrush x:Key="NavigationViewSelectionIndicatorForeground" Color="#FFFFFF" />
-                            <SolidColorBrush x:Key="NavigationViewItemBackgroundSelected" Color="#18FFFFFF" />
-                            <SolidColorBrush x:Key="NavigationViewItemBackgroundSelectedPointerOver" Color="#24FFFFFF" />
+                            <SolidColorBrush x:Key="NavigationViewSelectionIndicatorForeground" Color="{ThemeResource OsmiumSidebarAccentColor}" />
+                            <SolidColorBrush x:Key="NavigationViewItemBackgroundSelected" Color="{ThemeResource OsmiumSidebarAccentColor}" Opacity="0.094" />
+                            <SolidColorBrush x:Key="NavigationViewItemBackgroundSelectedPointerOver" Color="{ThemeResource OsmiumSidebarAccentColor}" Opacity="0.141" />
                         </ResourceDictionary>
                     </ResourceDictionary.ThemeDictionaries>
 

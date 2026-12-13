@@ -90,8 +90,53 @@
                                     <ComboBox x:Name="ThemeCombo" Style="{StaticResource OsmiumRowComboBoxStyle}"
                                               SelectionChanged="ThemeCombo_SelectionChanged" />
                                 </controls:SettingsRowCard>
+
+                                <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+
+                                <controls:SettingsRowCard x:Name="RowMainBackground" IsGrouped="True" ShowIcon="False">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <ProgressRing x:Name="BackgroundImportProgress" Width="20" Height="20"
+                                                      IsActive="False" Visibility="Collapsed" />
+                                        <DropDownButton x:Name="ChooseBackgroundButton">
+                                            <DropDownButton.Flyout>
+                                                <MenuFlyout>
+                                                    <MenuFlyoutItem x:Name="LocalBackgroundItem" Click="LocalBackground_Click">
+                                                        <MenuFlyoutItem.Icon>
+                                                            <SymbolIcon Symbol="Pictures" />
+                                                        </MenuFlyoutItem.Icon>
+                                                    </MenuFlyoutItem>
+                                                    <MenuFlyoutItem x:Name="UrlBackgroundItem" Click="UrlBackground_Click">
+                                                        <MenuFlyoutItem.Icon>
+                                                            <SymbolIcon Symbol="Link" />
+                                                        </MenuFlyoutItem.Icon>
+                                                    </MenuFlyoutItem>
+                                                </MenuFlyout>
+                                            </DropDownButton.Flyout>
+                                        </DropDownButton>
+                                        <Button x:Name="RemoveBackgroundButton" Click="RemoveBackground_Click"
+                                                Visibility="Collapsed" />
+                                    </StackPanel>
+                                </controls:SettingsRowCard>
+
+                                <Border x:Name="BackgroundAccentDivider" Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+
+                                <controls:SettingsRowCard x:Name="RowBackgroundAccent" IsGrouped="True" ShowIcon="False">
+                                    <ToggleSwitch x:Name="BackgroundAccentSwitch" Style="{StaticResource OsmiumCompactToggleStyle}"
+                                                  Toggled="BackgroundAccent_Toggled" />
+                                </controls:SettingsRowCard>
+
+                                <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+
+                                <controls:SettingsRowCard x:Name="RowAccentColor" IsGrouped="True" ShowIcon="False">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <controls:ColorPickerButton x:Name="AccentPicker" />
+                                        <Button x:Name="ResetAccentButton" Click="ResetAccent_Click" />
+                                    </StackPanel>
+                                </controls:SettingsRowCard>
                             </StackPanel>
                         </Border>
+
+                        <InfoBar x:Name="BackgroundErrorBar" IsOpen="False" Severity="Error" IsClosable="True" />
 
                         <controls:SettingsRowCard x:Name="RowUiDisplayMode" Glyph="&#xEE5E;">
                             <ComboBox x:Name="UiDisplayModeCombo" Style="{StaticResource OsmiumRowComboBoxStyle}"

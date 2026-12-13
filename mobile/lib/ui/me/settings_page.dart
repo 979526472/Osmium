@@ -11,11 +11,14 @@ import 'package:osmium_mobile/core/models/osmium_settings.dart';
 import 'package:osmium_mobile/core/models/stream_display_options.dart';
 import 'package:osmium_mobile/core/theme/osmium_motion.dart';
 import 'package:osmium_mobile/core/theme/osmium_theme.dart';
+import 'package:osmium_mobile/ui/shared/app_background.dart';
 import 'package:osmium_mobile/services/engine/platform_bridge.dart';
 import 'package:osmium_mobile/services/signaling/signaling_client.dart';
+import 'package:osmium_mobile/state/app_background.dart';
 import 'package:osmium_mobile/state/app_controller.dart';
 import 'package:osmium_mobile/ui/auth/login_page.dart';
 import 'package:osmium_mobile/ui/me/about_page.dart';
+import 'package:osmium_mobile/ui/me/background_settings_card.dart';
 import 'package:osmium_mobile/ui/me/session_debug_logs_page.dart';
 import 'package:osmium_mobile/ui/me/theme_color_picker.dart';
 import 'package:osmium_mobile/ui/shared/home_widgets.dart';
@@ -99,7 +102,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final bottomPad = MediaQuery.paddingOf(context).bottom;
 
-    return Scaffold(
+    return AppBackgroundScaffold(
       backgroundColor: OsmiumColors.pageBg(isDark),
       body: Column(
         children: [
@@ -294,7 +297,7 @@ class ControlSettingsPage extends ConsumerWidget {
       ref.read(appControllerProvider).updateSettings(next);
     }
 
-    return Scaffold(
+    return AppBackgroundScaffold(
       backgroundColor: OsmiumColors.pageBg(isDark),
       body: Column(
         children: [
@@ -443,7 +446,7 @@ class VideoSettingsPage extends ConsumerWidget {
         ? bitrateOptions
         : ([...bitrateOptions, clampedBitrate]..sort());
 
-    return Scaffold(
+    return AppBackgroundScaffold(
       backgroundColor: OsmiumColors.pageBg(isDark),
       body: Column(
         children: [
@@ -584,7 +587,7 @@ class AudioTransferSettingsPage extends ConsumerWidget {
       ref.read(appControllerProvider).updateSettings(next);
     }
 
-    return Scaffold(
+    return AppBackgroundScaffold(
       backgroundColor: OsmiumColors.pageBg(isDark),
       body: Column(
         children: [
@@ -691,6 +694,7 @@ class AppearanceSettingsPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(appControllerProvider.select((c) => c.settings));
+    final accent = ref.watch(effectiveAccentProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bottomPad = MediaQuery.paddingOf(context).bottom;
 
@@ -716,7 +720,7 @@ class AppearanceSettingsPage extends ConsumerWidget {
       context.l10n.dark,
     ];
 
-    return Scaffold(
+    return AppBackgroundScaffold(
       backgroundColor: OsmiumColors.pageBg(isDark),
       body: Column(
         children: [
@@ -774,10 +778,20 @@ class AppearanceSettingsPage extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(height: 14),
+                    const BackgroundSettingsCard(),
+                    const SizedBox(height: 14),
                     ThemeColorCard(
-                      selectedArgb: s.themeColorArgb,
-                      onChanged: (argb) =>
-                          update(s.copyWith(themeColorArgb: argb)),
+                      selectedArgb: accent,
+                      onChanged: (argb) {
+                        final current = ref.read(appControllerProvider).settings;
+                        final hasCopy = ref.read(appBackgroundProvider).hasCopy;
+                        update(
+                          current.copyWith(
+                            themeColorArgb: argb,
+                            useBackgroundAccent: !hasCopy && current.useBackgroundAccent,
+                          ),
+                        );
+                      },
                     ),
                   ],
                 );

@@ -7,6 +7,7 @@ import 'package:osmium_mobile/core/models/account_models.dart';
 import 'package:osmium_mobile/core/models/device_identity.dart';
 import 'package:osmium_mobile/core/theme/osmium_motion.dart';
 import 'package:osmium_mobile/core/theme/osmium_theme.dart';
+import 'package:osmium_mobile/ui/shared/app_background.dart';
 import 'package:osmium_mobile/services/session/remote_session_controller.dart';
 import 'package:osmium_mobile/state/app_controller.dart';
 import 'package:osmium_mobile/ui/shared/extended_display_invite_dialog.dart';
@@ -236,7 +237,7 @@ class _DeviceMoreToolsPageState extends ConsumerState<DeviceMoreToolsPage> {
     final bottomPad = MediaQuery.paddingOf(context).bottom;
 
     if (device == null) {
-      return Scaffold(
+      return AppBackgroundScaffold(
         backgroundColor: OsmiumColors.pageBg(isDark),
         body: Column(
           children: [
@@ -280,7 +281,7 @@ class _DeviceMoreToolsPageState extends ConsumerState<DeviceMoreToolsPage> {
         app.isProfileComplete &&
         device.allowRemotePower;
 
-    return Scaffold(
+    return AppBackgroundScaffold(
       backgroundColor: OsmiumColors.pageBg(isDark),
       body: Column(
         children: [

@@ -11,6 +11,7 @@ import 'package:osmium_mobile/core/models/account_models.dart';
 import 'package:osmium_mobile/core/models/device_identity.dart';
 import 'package:osmium_mobile/core/theme/osmium_motion.dart';
 import 'package:osmium_mobile/core/theme/osmium_theme.dart';
+import 'package:osmium_mobile/ui/shared/app_background.dart';
 import 'package:osmium_mobile/services/session/remote_session_controller.dart';
 import 'package:osmium_mobile/state/app_controller.dart';
 import 'package:osmium_mobile/ui/devices/device_annotations.dart';
@@ -292,7 +293,7 @@ class _DeviceDetailPageState extends ConsumerState<DeviceDetailPage> {
     final bottomPad = MediaQuery.paddingOf(context).bottom;
 
     if (device == null) {
-      return Scaffold(
+      return AppBackgroundScaffold(
         backgroundColor: OsmiumColors.pageBg(isDark),
         body: Column(
           children: [
@@ -387,7 +388,7 @@ class _DeviceDetailPageState extends ConsumerState<DeviceDetailPage> {
       );
     }
 
-    return Scaffold(
+    return AppBackgroundScaffold(
       backgroundColor: OsmiumColors.pageBg(isDark),
       body: Stack(
         children: [

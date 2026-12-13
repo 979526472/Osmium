@@ -114,6 +114,7 @@ class OsmiumSettings {
     this.networkOsdSize = NetworkOsdSize.medium,
     this.themePreference = ThemePreference.system,
     this.themeColorArgb = defaultThemeColorArgb,
+    this.useBackgroundAccent = true,
     this.languagePreference = AppLanguage.system,
     this.sharedClipboardEnabled = true,
     this.clipboardInlineMb = 5,
@@ -247,6 +248,7 @@ class OsmiumSettings {
 
   /// User-selected ARGB accent color (opaque `0xFFRRGGBB`).
   final int themeColorArgb;
+  final bool useBackgroundAccent;
 
   /// Language used by the UI; [AppLanguage.system] follows the OS.
   final AppLanguage languagePreference;
@@ -298,6 +300,7 @@ class OsmiumSettings {
     NetworkOsdSize? networkOsdSize,
     ThemePreference? themePreference,
     int? themeColorArgb,
+    bool? useBackgroundAccent,
     AppLanguage? languagePreference,
     bool? sharedClipboardEnabled,
     int? clipboardInlineMb,
@@ -353,6 +356,7 @@ class OsmiumSettings {
       themeColorArgb: themeColorArgb != null
           ? normalizeThemeColorArgb(themeColorArgb)
           : this.themeColorArgb,
+      useBackgroundAccent: useBackgroundAccent ?? this.useBackgroundAccent,
       languagePreference: languagePreference ?? this.languagePreference,
       sharedClipboardEnabled:
           sharedClipboardEnabled ?? this.sharedClipboardEnabled,
@@ -404,6 +408,7 @@ class OsmiumSettings {
     'networkOsdSize': networkOsdSize.index,
     'themePreference': themePreference.index,
     'themeColorArgb': themeColorArgb,
+    'useBackgroundAccent': useBackgroundAccent,
     'useDefaultThemeColor': themeColorArgb == defaultThemeColorArgb,
     'languagePreference': languagePreference.name,
     'sharedClipboardEnabled': sharedClipboardEnabled,
@@ -544,6 +549,7 @@ class OsmiumSettings {
         ThemePreference.system,
       ),
       themeColorArgb: _themeColorArgbFromJson(json),
+      useBackgroundAccent: json['useBackgroundAccent'] != false,
       languagePreference: _languagePreferenceFromJson(json),
       sharedClipboardEnabled: json['sharedClipboardEnabled'] != false,
       clipboardInlineMb:

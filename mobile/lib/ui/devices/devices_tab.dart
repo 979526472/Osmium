@@ -245,8 +245,7 @@ class _DevicesTabState extends ConsumerState<DevicesTab> {
     final onlineDevices = visibleDevices.where((d) => d.isOnline).toList();
     final offlineDevices = visibleDevices.where((d) => !d.isOnline).toList();
 
-    return Container(
-      color: OsmiumColors.pageBg(isDark),
+    return SizedBox.expand(
       child: Padding(
         padding: EdgeInsets.only(bottom: keyboardInset),
         child: MobilePullToRefresh(

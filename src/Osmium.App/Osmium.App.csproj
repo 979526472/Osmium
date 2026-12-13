@@ -60,6 +60,9 @@
 
     <ItemGroup>
         <Content Include="Assets\Shell\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+        <Content Include="..\..\assets\licenses\FufuLauncher-LICENSE.txt"
+                 Link="licenses\FufuLauncher-LICENSE.txt"
+                 CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
         <Content Include="..\..\assets\launch\osmium-launch-atlas.png"
                  Link="Assets\launch\osmium-launch-atlas.png"
                  CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

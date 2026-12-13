@@ -11,6 +11,7 @@ import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 import 'package:osmium_mobile/core/models/account_models.dart';
 import 'package:osmium_mobile/core/theme/osmium_motion.dart';
 import 'package:osmium_mobile/core/theme/osmium_theme.dart';
+import 'package:osmium_mobile/ui/shared/app_background.dart';
 import 'package:osmium_mobile/core/constants/osmium_constants.dart';
 import 'package:osmium_mobile/services/session/remote_session_controller.dart';
 import 'package:osmium_mobile/services/signaling/signaling_client.dart';
@@ -375,8 +376,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
     return MiuixScaffold(
       content: (_) => OsmiumDockScope(
         hidden: _dockHidden,
-        child: Stack(
-          fit: StackFit.expand,
+        child: AppBackgroundStack(
           children: [
             Positioned.fill(
               left: tabletNavigation
