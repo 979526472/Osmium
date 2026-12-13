@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
+import 'package:osmium_mobile/core/models/osmium_settings.dart';
 
 class OsmiumThemeColorPreset {
   const OsmiumThemeColorPreset({
@@ -45,10 +46,11 @@ class OsmiumAccentPalette {
   final Color brandSoftDisabledLight;
   final Color brandSoftDisabledDark;
 
-  static const int defaultSeedArgb = 0xFF3FDEB8;
+  static const int defaultSeedArgb = OsmiumSettings.defaultThemeColorArgb;
+  static final defaultPalette = OsmiumAccentPalette.fromArgb(defaultSeedArgb);
 
-  static const OsmiumAccentPalette defaultPalette = OsmiumAccentPalette(
-    seedArgb: defaultSeedArgb,
+  static const _mintPalette = OsmiumAccentPalette(
+    seedArgb: 0xFF3FDEB8,
     brandLight: Color(0xFF3FDEB8),
     brandDark: Color(0xFF3FDEB8),
     onBrand: Color(0xFF092C23),
@@ -71,7 +73,7 @@ class OsmiumAccentPalette {
 
   factory OsmiumAccentPalette.fromArgb(int rawArgb) {
     final argb = 0xFF000000 | (rawArgb & 0x00FFFFFF);
-    if (argb == defaultSeedArgb) return defaultPalette;
+    if (argb == _mintPalette.seedArgb) return _mintPalette;
 
     final seed = Color(argb);
     final hsl = HSLColor.fromColor(seed);
