@@ -2310,7 +2310,9 @@ namespace
         int32_t previousRoute = ctx->transport->GetTransportRoute();
         uint32_t previousMigration = ctx->transport->GetPathMigrationCount();
         bool pipelineInitialized = false;
-        HostDisplayMirror mirror(ctx->capture, ctx->privacyScreen.ActiveFlag(), ctx->stopFlag);
+        std::optional<HostDisplayMirror> mirror;
+        if (ctx->allowMirroring)
+            mirror.emplace(ctx->capture, ctx->privacyScreen.ActiveFlag(), ctx->stopFlag);
         HostVideoPipeline pipeline(ctx);
         const std::function<void()> beforeBlockingAcquire = [&pipeline] { pipeline.WaitForEncoder(); };
         uint64_t pipelineGeneration = 0;
@@ -2401,13 +2403,13 @@ namespace
                 ApplyHostMouseModeLocked(ctx);
                 capCursor = ShouldCaptureHostCursor(ctx);
             }
-            if (ctx->allowMirroring && !desktopPairRequested && !sessionVirtualSelected && !mirror.Failed())
+            if (mirror && ctx->allowMirroring && !desktopPairRequested && !sessionVirtualSelected && !mirror->Failed())
             {
                 const int previous = dispIdx;
-                if (mirror.Configure(ctx->config, settings.width, settings.height, settings.fps, dispIdx, targetDeviceName))
+                if (mirror->Configure(ctx->config, settings.width, settings.height, settings.fps, dispIdx, targetDeviceName))
                 {
                     std::lock_guard lock(ctx->cfgMutex);
-                    ctx->mirroredIndex = mirror.Active() ? dispIdx : -1;
+                    ctx->mirroredIndex = mirror->Active() ? dispIdx : -1;
                     if (ctx->activeDisplayIndex != previous || ctx->stopFlag || !ctx->allowMirroring)
                         return false;
                     ctx->sessionDisplayName = targetDeviceName;
@@ -2415,9 +2417,9 @@ namespace
                     ctx->captureFpsLimit = 0;
                     forceInitCapture = true;
                 }
-                if (mirror.Selected(dispIdx))
+                if (mirror->Selected(dispIdx))
                 {
-                    targetDeviceName = mirror.Source();
+                    targetDeviceName = mirror->Source();
                     std::lock_guard lock(ctx->cfgMutex);
                     if (ctx->activeDisplayIndex == dispIdx) ctx->sessionDisplayName = targetDeviceName;
                 }
@@ -2438,7 +2440,7 @@ namespace
                 const bool paired = desktopPairRequested && ctx->capture.InitializeDesktopPair(dispIdx);
                 if (!paired && !ctx->capture.Initialize(dispIdx, capCursor, targetDeviceName))
                 {
-                    if (!mirror.Selected(dispIdx) && !sessionVirtualSelected && !ctx->isExtendedDisplay &&
+                    if ((!mirror || !mirror->Selected(dispIdx)) && !sessionVirtualSelected && !ctx->isExtendedDisplay &&
                         (ctx->targetDisplayDeviceName.empty() || targetDeviceName != ctx->targetDisplayDeviceName) &&
                         (dispIdx != 0 || !targetDeviceName.empty()) && ctx->capture.Initialize(0, capCursor))
                     {
@@ -2480,7 +2482,7 @@ namespace
                 ctx->textFocus.SetDisplayRect(ctx->capture.GetDesktopRect());
             }
             attemptedDesktopPair = ctx->capture.IsDesktopPair();
-            if (mirror.Selected(dispIdx) && !ctx->capture.HasDesktopDuplication())
+            if (mirror && mirror->Selected(dispIdx) && !ctx->capture.HasDesktopDuplication())
             {
                 pipelineFailReason = "HOST_CAPTURE_INIT_FAILED";
                 return false;
@@ -2679,6 +2681,7 @@ namespace
             requestedFps = std::min(settings.fps, refreshLimit.value_or(settings.fps));
             lastRequestedEncoderFps = outFps;
             activeFps = mode.fps;
+            if (mirror && mirror->Active()) mirror->SetStreamRate(activeFps);
             configuredBitrateKbps = settings.bitrateKbps;
             effectiveBitrateKbps = openBitrateKbps;
             ctx->encoderBitrateKbps.store(ctx->encoder.GetActiveBitrateKbps(), std::memory_order_relaxed);
@@ -2716,7 +2719,8 @@ namespace
             ctx->capture.Shutdown();
             int index = -1;
             std::wstring name;
-            mirror.Restore(index, name);
+            mirror->Restore(index, name);
+            mirror.reset();
             std::lock_guard lock(ctx->cfgMutex);
             ctx->sessionDisplayName.clear();
             ctx->activeDisplayIndex = index;
@@ -2726,7 +2730,7 @@ namespace
                                              bool allowProfileIncrease = false)
         {
             if (openPipeline(forceInitCapture, bitrateOverrideKbps, allowProfileIncrease)) return true;
-            if (!mirror.Active() || ctx->stopFlag) return false;
+            if (!mirror || !mirror->Active() || ctx->stopFlag) return false;
             OSM_LOG_WARN("Mirror pipeline failed, retrying on physical display");
             restoreMirror();
             return openPipeline(true, bitrateOverrideKbps, false);
@@ -2860,6 +2864,7 @@ namespace
 
         NotifyHostStatusDirty(ctx, true, true);
         uint64_t nextFrameDeadlineUs = NowMicros();
+        bool capturePriorityRaised = false;
 
         auto finishEncoding = [&]() -> bool
         {
@@ -2978,12 +2983,18 @@ namespace
         {
             uint64_t loopStartUs = NowMicros();
 
-            if (mirror.Active() && (mirror.Failed() || !ctx->allowMirroring || mirror.Expired()))
+            if (mirror)
             {
-                restoreMirror();
-                ctx->reconfigNeeded.store(true);
+                if (mirror->Active() && (mirror->Failed() || !ctx->allowMirroring || mirror->Expired()))
+                {
+                    restoreMirror();
+                    ctx->reconfigNeeded.store(true);
+                }
+                else if (mirror->TakePendingChange() && ctx->allowMirroring)
+                {
+                    ctx->reconfigNeeded.store(true);
+                }
             }
-            if (mirror.TakePendingChange() && ctx->allowMirroring) ctx->reconfigNeeded.store(true);
 
             bool wantVirtMouse = false;
             {
@@ -3561,11 +3572,12 @@ namespace
             }
 
             const bool privacyActive = ctx->privacyScreen.IsActive();
-            if (mirror.Active())
+            bool mirrorVisible = false;
+            if (mirror && mirror->Active())
             {
                 std::lock_guard lock(ctx->cfgMutex);
-                mirror.UpdateVisibility(privacyActive || ctx->sessionLocked || ctx->secureDesktopActive ||
-                    !mirror.Selected(ctx->activeDisplayIndex) || ctx->desktopPairRequested);
+                mirrorVisible = mirror->UpdateVisibility(privacyActive || ctx->sessionLocked || ctx->secureDesktopActive ||
+                    !mirror->Selected(ctx->activeDisplayIndex) || ctx->desktopPairRequested || !ctx->allowMirroring);
             }
             if (privacyActive != lastPrivacyActivity)
             {
@@ -3585,12 +3597,20 @@ namespace
             }
             const uint64_t frameIntervalUs = 1000000ULL / static_cast<uint64_t>(activeFps);
             const bool wantPqCapture = ctx->encoder.IsPqHdrActive();
+            const bool fixedFrameRate = ctx->fixedFrameRate.load(std::memory_order_relaxed);
+            const bool highRefreshMirror = mirrorVisible && activeFps >= HostDisplayMirror::HighRefreshFps &&
+                !fixedFrameRate && activeFps == ctx->capture.GetRefreshRate() && pipeline.Parallel() &&
+                ctx->encoder.IsHardwareEncoder();
+            if (highRefreshMirror != capturePriorityRaised)
+            {
+                const int priority = highRefreshMirror ? THREAD_PRIORITY_HIGHEST : THREAD_PRIORITY_ABOVE_NORMAL;
+                if (SetThreadPriority(GetCurrentThread(), priority)) capturePriorityRaised = highRefreshMirror;
+            }
 
             // Cover one full frame interval plus scheduling jitter so AcquireNextFrame does not
             // time out just before DWM's VSync Present (e.g. 60Hz = 16.67ms needs >= 19ms).
             const int initialCaptureWaitMs = std::clamp<int>(
                 static_cast<int>((frameIntervalUs + 999ULL) / 1000ULL) + 2, 5, 36);
-            const bool fixedFrameRate = ctx->fixedFrameRate.load(std::memory_order_relaxed);
             const int cachedFrameWaitMs = fixedFrameRate ? std::clamp(initialCaptureWaitMs / 4, 1, 6) : -1;
 
             const int previousDisplay = ctx->capture.GetDisplayIndex();
@@ -3750,7 +3770,7 @@ namespace
                     pipeline.Submit(std::move(job), capFrame, inputFormat);
                     if (!pipeline.Parallel() && !finishEncoding()) return;
                 }
-                if (mirror.Active() && !privacyActive && !secureDesktop)
+                if (mirrorVisible && !secureDesktop)
                     ctx->capture.PresentMirror(nextFrameDeadlineUs + frameIntervalUs);
             }
 

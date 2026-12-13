@@ -137,7 +137,6 @@ namespace osmium
         index = display.displayIndex;
         m_LastChangeMs = NowMillis();
         m_ShowByMs = m_LastChangeMs + 6000;
-        m_PresentIntervalUs = 1000000ULL / std::clamp(m_Original.refreshRate, 30, 60);
         m_Capture.SetMirror(this);
         OSM_LOG_INFO("Mirror active: %dx%d@%d -> %dx%d@%d", width, height, refresh,
                      m_Original.width, m_Original.height, m_Original.refreshRate);
@@ -303,19 +302,27 @@ namespace osmium
         m_Presents = m_Busy = m_PresentUs = 0;
     }
 
-    void HostDisplayMirror::UpdateVisibility(bool restricted)
+    void HostDisplayMirror::SetStreamRate(int fps)
+    {
+        const int previewLimit = fps >= HighRefreshFps ? 30 : 60;
+        m_PresentIntervalUs = 1000000ULL / std::clamp(m_Original.refreshRate, 30, previewLimit);
+    }
+
+    bool HostDisplayMirror::UpdateVisibility(bool restricted)
     {
         if (m_Restricted && !restricted) m_ShowByMs = NowMillis() + 6000;
         m_Restricted = restricted;
         const bool suspended = restricted || !m_Capture.HasDesktopDuplication();
-        if (m_Window && m_Suspended.exchange(suspended) != suspended)
+        if (m_Window && m_Suspended.load(std::memory_order_relaxed) != suspended)
         {
+            m_Suspended.store(suspended, std::memory_order_release);
             m_Show = false;
             m_ShowByMs = NowMillis() + 6000;
             m_LastRevision = 0;
             m_LastProgressUs = 0;
             PostMessageW(m_Window, PreviewUpdate, 0, 0);
         }
+        return !suspended && !m_Failed;
     }
 
     void HostDisplayMirror::ReleaseSurface()
@@ -403,7 +410,11 @@ namespace osmium
             m_Failed = true;
             return;
         }
-        if (!m_Show.exchange(true)) PostMessageW(m_Window, PreviewUpdate, 0, 0);
+        if (!m_Show.load(std::memory_order_relaxed))
+        {
+            m_Show.store(true, std::memory_order_release);
+            PostMessageW(m_Window, PreviewUpdate, 0, 0);
+        }
         m_LastRevision = revision;
         m_LastProgressUs = 0;
         const auto cost = NowMicros() - submitStart;

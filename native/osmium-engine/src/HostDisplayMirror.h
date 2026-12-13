@@ -16,12 +16,15 @@ namespace osmium
     class HostDisplayMirror
     {
     public:
+        static constexpr int HighRefreshFps = 120;
+
         HostDisplayMirror(HostCapture& capture, const std::atomic<bool>& privacy, const std::atomic<bool>& stopping);
         ~HostDisplayMirror();
         bool Configure(const OsmiumHostConfig& config, int width, int height, int fps,
                        int& index, std::wstring& name);
         void Restore(int& index, std::wstring& name);
-        void UpdateVisibility(bool restricted);
+        bool UpdateVisibility(bool restricted);
+        void SetStreamRate(int fps);
         bool Active() const { return m_Display.has_value(); }
         bool Failed() const { return m_Failed.load(); }
         bool Expired() const
@@ -69,7 +72,7 @@ namespace osmium
         HANDLE m_Ready = nullptr;
         uint64_t m_NextPresentUs = 0;
         uint64_t m_LastRevision = 0;
-        uint64_t m_PresentIntervalUs = 0;
+        uint64_t m_PresentIntervalUs = 1000000ULL / 60;
         uint64_t m_LastPresentUs = 0;
         uint64_t m_SubmitEstimateUs = 0;
         uint64_t m_LastProgressUs = 0;
