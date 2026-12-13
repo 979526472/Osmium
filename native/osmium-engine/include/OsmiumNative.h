@@ -284,6 +284,8 @@ OSMIUM_API int32_t Osmium_EnumDisplays(OsmiumDisplayInfo* outDisplays, int32_t m
 OSMIUM_API int32_t Osmium_EnumMicDevices(OsmiumAudioDeviceInfo* outDevices, int32_t maxCount);
 OSMIUM_API int32_t Osmium_EnumGpus(OsmiumGpuInfo* outGpus, int32_t maxCount);
 OSMIUM_API int32_t Osmium_GetDriverStatus(int32_t* outHasUsbIp, int32_t* outIsElevated, int32_t* outIsSystem);
+OSMIUM_API int32_t Osmium_InstallUsbIpDriver(void);
+OSMIUM_API int32_t Osmium_UninstallUsbIpDriver(void);
 OSMIUM_API int32_t Osmium_InstallVirtualDrivers(void);
 OSMIUM_API int32_t Osmium_UninstallVirtualDrivers(void);
 OSMIUM_API int32_t Osmium_GetVirtualDisplayDriverStatus(int32_t* outInstalled, int32_t* outReady, int32_t* outActiveCount);

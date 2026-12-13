@@ -108,6 +108,8 @@ public sealed partial class SettingsPage : Page
         App.Engine.AccountService.SameAccountDevicesChanged += OnSameAccountDevicesChanged;
         SystemServiceHelper.StatusChanged -= OnSystemServiceStatusChanged;
         SystemServiceHelper.StatusChanged += OnSystemServiceStatusChanged;
+        InputDriverSetup.StateChanged -= RefreshInputDriverSettings;
+        InputDriverSetup.StateChanged += RefreshInputDriverSettings;
 
         _loading = true;
         ApplyLocalization();
@@ -136,6 +138,7 @@ public sealed partial class SettingsPage : Page
 
     private void SettingsPage_Unloaded(object sender, RoutedEventArgs e)
     {
+        InputDriverSetup.StateChanged -= RefreshInputDriverSettings;
         if (App.MainWindowInstance is { } window)
             window.BackgroundChanged -= RefreshBackgroundSettings;
         App.Engine.AccountService.SessionChanged -= OnAccountSessionChanged;
@@ -204,7 +207,7 @@ public sealed partial class SettingsPage : Page
         HostLockWindowDuringRemoteSwitch.IsEnabled = !locked;
         HostLockScreenAfterSessionSwitch.IsEnabled = !locked;
         InstallSystemServiceBtn.IsEnabled = !locked;
-        InstallDriversBtn.IsEnabled = !locked;
+        InstallDriversBtn.IsEnabled = CanManageInputDrivers;
         InstallVddDriverBtn.IsEnabled = !locked && WindowsCompatibility.SupportsVirtualDisplay;
         if (locked)
         {
@@ -734,6 +737,7 @@ public sealed partial class SettingsPage : Page
         RowHostAllowVirtualKeyboard.Title = LocalizationService.GetString("Host_RowAllowVirtualKeyboard");
         RowHostAllowVirtualKeyboard.Description = LocalizationService.GetString("Host_RowAllowVirtualKeyboardDesc");
         RowHostHidMaestro.Title = LocalizationService.GetString("Host_HidMaestro");
+        UninstallHidMaestroBtn.Content = LocalizationService.GetString("Host_DriversUninstallBtn");
         RefreshHidMaestroSetting();
         RowHostRequireDriverConfirm.Title = LocalizationService.GetString("Host_RowRequireDriverConfirm");
         RowHostRequireDriverConfirm.Description = LocalizationService.GetString("Host_RowRequireDriverConfirmDesc");

@@ -27,7 +27,11 @@ public sealed partial class MainWindow
             (Application.Current as App)?.MessageCenter?.MarkInboxSeen();
     }
 
-    internal void ShowMessageNotification(string title, string preview) => _trayIcon?.ShowNotification(title, preview);
+    internal void ShowMessageNotification(string title, string preview)
+    {
+        EnsureTrayIcon();
+        _trayIcon?.ShowNotification(title, preview);
+    }
 
     internal void ShowMessagePreview(MessageCenterService center, InboxMessage message, ElementTheme theme)
     {

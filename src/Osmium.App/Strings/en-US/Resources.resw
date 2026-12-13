@@ -420,7 +420,7 @@
   <data name="Host_DriversReinstallBtn" xml:space="preserve"><value>Repair / Reinstall</value></data>
   <data name="Host_DriversUninstallBtn" xml:space="preserve"><value>Uninstall Driver</value></data>
   <data name="Host_DriversUninstallTitle" xml:space="preserve"><value>Uninstall Virtual Driver</value></data>
-  <data name="Host_DriversUninstallConfirm" xml:space="preserve"><value>Remove USB/IP virtual peripheral driver and Driver Store packages from this PC?</value></data>
+  <data name="Host_DriversUninstallConfirm" xml:space="preserve"><value>Remove USBIP-WIN2 and its driver package from this PC? Virtual input, audio and gamepads may be affected. Osmium will not reinstall it at startup.</value></data>
   <data name="Host_RowSystemService" xml:space="preserve"><value>System Input Service</value></data>
   <data name="Host_SystemServiceReady" xml:space="preserve"><value>Running</value></data>
   <data name="Host_SystemServiceMissing" xml:space="preserve"><value>Not enabled</value></data>
@@ -434,16 +434,26 @@
   <data name="Host_RowAllowDriverMgmt" xml:space="preserve"><value>Allow remote virtual driver install / uninstall</value></data>
   <data name="Host_RowAllowDriverMgmtDesc" xml:space="preserve"><value>Allow connected controller to deploy or remove virtual drivers on this host</value></data>
   <data name="Host_RowAllowVirtualKeyboard" xml:space="preserve"><value>Allow the virtual keyboard and mouse driver</value></data>
-  <data name="Host_RowAllowVirtualKeyboardDesc" xml:space="preserve"><value>New sessions prefer HIDMaestro when enabled, then USBIP-WIN2, then Windows user mode. The controller can switch manually.</value></data>
+  <data name="Host_RowAllowVirtualKeyboardDesc" xml:space="preserve"><value>New sessions use Windows user-mode input. Allow the controller to switch to HIDMaestro or USBIP-WIN2 from the control menu.</value></data>
   <data name="Host_HidMaestro" xml:space="preserve"><value>Enable HIDMaestro</value></data>
   <data name="Host_HidMaestroDesc" xml:space="preserve"><value>Allow remote use of HIDMaestro virtual input. Turning this off keeps the installed driver and certificates.</value></data>
   <data name="Host_HidMaestroPlatform" xml:space="preserve"><value>Requires Windows x64. USBIP-WIN2 and user mode remain available.</value></data>
   <data name="Host_HidMaestroAdmin" xml:space="preserve"><value>Run Osmium as administrator on the host to use HIDMaestro.</value></data>
-  <data name="Host_HidMaestroPreparing" xml:space="preserve"><value>Preparing HIDMaestro…</value></data>
-  <data name="Host_HidMaestroConfirmTitle" xml:space="preserve"><value>Enable HIDMaestro on this PC?</value></data>
-  <data name="Host_HidMaestroConfirm" xml:space="preserve"><value>HIDMaestro will install or update its virtual device driver and create a local signing certificate in the Windows Trusted Root Certification Authorities and Trusted Publishers stores. This affects the entire PC. Turning the setting off does not remove the driver or certificates. Continue only if you trust this driver.</value></data>
-  <data name="Host_HidMaestroEnable" xml:space="preserve"><value>Install and enable</value></data>
-  <data name="Host_HidMaestroFailed" xml:space="preserve"><value>HIDMaestro setup failed. Check Windows compatibility and administrator privileges, then try again.</value></data>
+  <data name="Host_HidMaestroMissing" xml:space="preserve"><value>Turning this on installs HIDMaestro and adds its signing certificate to the computer’s Trusted Root Certification Authorities and Trusted Publishers.</value></data>
+  <data name="Host_HidMaestroUninstallConfirm" xml:space="preserve"><value>Remove the HIDMaestro driver and virtual devices from this PC? Other apps using them may be affected. Osmium will keep USBIP-WIN2 and will not reinstall HIDMaestro at startup.</value></data>
+  <data name="InputSetup_Both" xml:space="preserve"><value>HIDMaestro and USBIP-WIN2</value></data>
+  <data name="InputSetup_Starting" xml:space="preserve"><value>Installing virtual input drivers</value></data>
+  <data name="InputSetup_HidNotice" xml:space="preserve"><value>Installing {0}. HIDMaestro adds a local signing certificate to the Windows Trusted Root Certification Authorities and Trusted Publishers stores.</value></data>
+  <data name="InputSetup_UsbNotice" xml:space="preserve"><value>Installing {0}. Approve the Windows prompt if asked.</value></data>
+  <data name="InputSetup_Completed" xml:space="preserve"><value>Virtual input driver setup complete</value></data>
+  <data name="InputSetup_Ready" xml:space="preserve"><value>Installed {0}. Sessions start in user mode. Switch input methods in the control menu.</value></data>
+  <data name="InputSetup_Incomplete" xml:space="preserve"><value>Virtual input driver setup incomplete</value></data>
+  <data name="InputSetup_Cancelled" xml:space="preserve"><value>Installation of {0} was canceled. You can install it later in Capture and Security.</value></data>
+  <data name="InputSetup_Partial" xml:space="preserve"><value>Some drivers were installed, but {0} failed. Retry in Capture and Security.</value></data>
+  <data name="InputSetup_Failed" xml:space="preserve"><value>Could not install {0}. User-mode input remains available. Retry in Capture and Security.</value></data>
+  <data name="InputSetup_Removed" xml:space="preserve"><value>Removed {0}. Osmium will not reinstall it at startup.</value></data>
+  <data name="InputSetup_Restart" xml:space="preserve"><value>Restart Windows to finish removing {0}.</value></data>
+  <data name="InputSetup_RemoveFailed" xml:space="preserve"><value>Could not remove {0}. Close any applications using this driver and retry.</value></data>
   <data name="Host_RowRequireDriverConfirm" xml:space="preserve"><value>Require local confirmation before remote driver change</value></data>
   <data name="Host_RowRequireDriverConfirmDesc" xml:space="preserve"><value>Show an explicit confirmation dialog on this PC before approving remote driver install/uninstall</value></data>
   <data name="Dialog_DriverConfirmTitle" xml:space="preserve"><value>Remote Driver Security Prompt</value></data>

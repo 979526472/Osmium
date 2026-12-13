@@ -420,7 +420,7 @@
   <data name="Host_DriversReinstallBtn" xml:space="preserve"><value>修复/重装</value></data>
   <data name="Host_DriversUninstallBtn" xml:space="preserve"><value>卸载驱动</value></data>
   <data name="Host_DriversUninstallTitle" xml:space="preserve"><value>卸载虚拟外设驱动</value></data>
-  <data name="Host_DriversUninstallConfirm" xml:space="preserve"><value>将从本机移除USB/IP虚拟外设驱动及其驱动存储包，确定继续？</value></data>
+  <data name="Host_DriversUninstallConfirm" xml:space="preserve"><value>卸载本机的USBIP-WIN2驱动和驱动包？虚拟键鼠、音频和手柄可能受影响。Osmium下次启动时不会自动重装。</value></data>
   <data name="Host_RowSystemService" xml:space="preserve"><value>系统输入服务</value></data>
   <data name="Host_SystemServiceReady" xml:space="preserve"><value>运行中</value></data>
   <data name="Host_SystemServiceMissing" xml:space="preserve"><value>未启用</value></data>
@@ -434,16 +434,26 @@
   <data name="Host_RowAllowDriverMgmt" xml:space="preserve"><value>允许远控端远程安装 / 卸载驱动</value></data>
   <data name="Host_RowAllowDriverMgmtDesc" xml:space="preserve"><value>开启远控后允许主控端为本机部署或清理虚拟外设驱动</value></data>
   <data name="Host_RowAllowVirtualKeyboard" xml:space="preserve"><value>允许使用虚拟键鼠驱动</value></data>
-  <data name="Host_RowAllowVirtualKeyboardDesc" xml:space="preserve"><value>新会话优先使用已启用的HIDMaestro，其次使用USBIP-WIN2，均不可用时使用Windows用户态。主控端可手动切换。</value></data>
+  <data name="Host_RowAllowVirtualKeyboardDesc" xml:space="preserve"><value>新会话默认使用Windows用户态输入。开启此项后，主控端可以在控制菜单中手动切换至HIDMaestro或USBIP-WIN2。</value></data>
   <data name="Host_HidMaestro" xml:space="preserve"><value>启用HIDMaestro</value></data>
   <data name="Host_HidMaestroDesc" xml:space="preserve"><value>允许控制端使用本机的HIDMaestro虚拟键鼠。关闭后不再使用，保留已安装的驱动和证书。</value></data>
   <data name="Host_HidMaestroPlatform" xml:space="preserve"><value>仅支持x64版Windows，当前设备可使用USBIP-WIN2或用户态输入。</value></data>
   <data name="Host_HidMaestroAdmin" xml:space="preserve"><value>使用HIDMaestro时需以管理员身份运行被控端Osmium。</value></data>
-  <data name="Host_HidMaestroPreparing" xml:space="preserve"><value>正在准备HIDMaestro…</value></data>
-  <data name="Host_HidMaestroConfirmTitle" xml:space="preserve"><value>在本机启用HIDMaestro？</value></data>
-  <data name="Host_HidMaestroConfirm" xml:space="preserve"><value>HIDMaestro会安装或更新虚拟设备驱动，并在本机创建签名证书，加入Windows受信任的根证书颁发机构和受信任的发布者。此更改影响整台计算机，关闭开关不会移除驱动和证书。仅在信任此驱动时继续。</value></data>
-  <data name="Host_HidMaestroEnable" xml:space="preserve"><value>安装并启用</value></data>
-  <data name="Host_HidMaestroFailed" xml:space="preserve"><value>HIDMaestro准备失败。请检查系统支持及管理员权限后重试。</value></data>
+  <data name="Host_HidMaestroMissing" xml:space="preserve"><value>开启后安装HIDMaestro并将其签名证书加入本机受信任的根证书颁发机构和受信任的发布者。</value></data>
+  <data name="Host_HidMaestroUninstallConfirm" xml:space="preserve"><value>卸载本机的HIDMaestro驱动及其虚拟设备？其他使用此驱动的应用可能受影响。Osmium下次启动时不会自动重装，USBIP-WIN2将保留。</value></data>
+  <data name="InputSetup_Both" xml:space="preserve"><value>HIDMaestro和USBIP-WIN2</value></data>
+  <data name="InputSetup_Starting" xml:space="preserve"><value>正在安装虚拟键鼠驱动</value></data>
+  <data name="InputSetup_HidNotice" xml:space="preserve"><value>正在安装{0}。HIDMaestro会将本机签名证书加入Windows受信任的根证书颁发机构和受信任的发布者。</value></data>
+  <data name="InputSetup_UsbNotice" xml:space="preserve"><value>正在安装{0}，请按照Windows提示授权。</value></data>
+  <data name="InputSetup_Completed" xml:space="preserve"><value>虚拟键鼠驱动安装完成</value></data>
+  <data name="InputSetup_Ready" xml:space="preserve"><value>{0}已安装。远控默认使用用户态输入，可在控制菜单中切换。</value></data>
+  <data name="InputSetup_Incomplete" xml:space="preserve"><value>虚拟键鼠驱动未全部安装</value></data>
+  <data name="InputSetup_Cancelled" xml:space="preserve"><value>已取消安装{0}。需要时可在“采集与安全”中手动安装。</value></data>
+  <data name="InputSetup_Partial" xml:space="preserve"><value>部分驱动已安装，{0}安装失败。可在“采集与安全”中重试。</value></data>
+  <data name="InputSetup_Failed" xml:space="preserve"><value>{0}安装失败，仍可使用用户态输入。可在“采集与安全”中重试。</value></data>
+  <data name="InputSetup_Removed" xml:space="preserve"><value>已卸载{0}，下次启动时不会自动重装。</value></data>
+  <data name="InputSetup_Restart" xml:space="preserve"><value>重启Windows后将完成{0}的卸载。</value></data>
+  <data name="InputSetup_RemoveFailed" xml:space="preserve"><value>未能卸载{0}。请关闭正在使用该驱动的应用后重试。</value></data>
   <data name="Host_RowRequireDriverConfirm" xml:space="preserve"><value>远程驱动管理前需本机弹窗确认</value></data>
   <data name="Host_RowRequireDriverConfirmDesc" xml:space="preserve"><value>开启后，每次远端请求安装或卸载驱动时均需本机人工点击允许</value></data>
   <data name="Dialog_DriverConfirmTitle" xml:space="preserve"><value>远程驱动管理安全确认</value></data>

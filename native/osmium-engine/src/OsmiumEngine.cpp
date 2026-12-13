@@ -365,7 +365,6 @@ namespace
     struct HostInputSelection
     {
         bool allowed = false;
-        bool automatic = false;
         proto::InputBackend failed = proto::InputBackend::UserMode;
         proto::InputBackend requested = proto::InputBackend::UserMode;
         VirtualInputStatus status = VirtualInputStatus::Off;
@@ -1576,10 +1575,9 @@ namespace
             !ctx->desktopPairActive.load(std::memory_order_relaxed);
     }
 
-    void SelectInputBackendLocked(HostSessionContext* ctx, proto::InputBackend backend, bool automatic = false)
+    void SelectInputBackendLocked(HostSessionContext* ctx, proto::InputBackend backend)
     {
         auto& selection = ctx->inputSelection;
-        selection.automatic = automatic;
         selection.failed = proto::InputBackend::UserMode;
         selection.requested = backend;
         selection.status = backend == proto::InputBackend::UserMode
@@ -1662,11 +1660,10 @@ namespace
             if (selection.status == status && status != VirtualInputStatus::Unavailable) return;
             if (status == VirtualInputStatus::Unavailable)
             {
-                const bool tryUsb = selection.automatic && target == HidMaestro;
                 if (selection.status == VirtualInputStatus::Active) ctx->driverInputResetPending.store(true);
-                SelectInputBackendLocked(ctx, tryUsb ? VirtualHid : UserMode, tryUsb);
+                SelectInputBackendLocked(ctx, UserMode);
                 selection.failed = target;
-                if (!tryUsb) selection.status = status;
+                selection.status = status;
                 OSM_LOG_WARN("Host input backend %d unavailable, falling back to %d",
                              static_cast<int>(target), static_cast<int>(selection.requested));
             }
@@ -4582,10 +4579,7 @@ namespace
                         }
                         if (ctx->inputSelection.requested == request.backend &&
                             ctx->inputSelection.status != VirtualInputStatus::Unavailable)
-                        {
-                            ctx->inputSelection.automatic = false;
                             continue;
-                        }
                     }
                     keyboardOrder.DiscardPending();
                     ctx->injector.ReleaseKeyboard();
@@ -7044,6 +7038,16 @@ OSMIUM_API int32_t Osmium_GetDriverStatus(int32_t* outHasUsbIp, int32_t* outIsEl
     return 1;
 }
 
+OSMIUM_API int32_t Osmium_InstallUsbIpDriver(void)
+{
+    return UsbIpVirtualDevices::EnsureDriverInstalled() ? 1 : 0;
+}
+
+OSMIUM_API int32_t Osmium_UninstallUsbIpDriver(void)
+{
+    return UsbIpVirtualDevices::UninstallDriver() ? 1 : 0;
+}
+
 OSMIUM_API int32_t Osmium_InstallVirtualDrivers(void)
 {
     const std::wstring usbInf = DriverSetupHelper::GetDriversBaseDir() + L"\\usbip2_ude\\usbip2_ude.inf";
@@ -7902,7 +7906,7 @@ OSMIUM_API void Osmium_HostConfigureInputDrivers(void* hostHandle, OsmiumHidMaes
             ctx->isExtendedDisplay || !ctx->transport || !ctx->transport->IsEncryptionEnabled()) return;
         ctx->inputSelection.allowed = true;
         ctx->injector.SetHidMaestroCallback(callback);
-        SelectInputBackendLocked(ctx, callback ? proto::InputBackend::HidMaestro : proto::InputBackend::VirtualHid, true);
+        SelectInputBackendLocked(ctx, proto::InputBackend::UserMode);
     }
     NotifyHostStatusDirty(ctx);
 }

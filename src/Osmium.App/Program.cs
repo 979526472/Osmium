@@ -249,6 +249,7 @@ public static class Program
     {
         exitCode = 0;
         if (args == null || args.Length == 0) return false;
+        if (args.Length == 1 && InputDriverSetup.TryRunCommand(args[0], out exitCode)) return true;
 
         for (int i = 0; i < args.Length; i++)
         {

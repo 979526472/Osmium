@@ -193,6 +193,7 @@ public partial class App : Application
             MainWindowInstance.Activate();
         }
 
+        _ = InputDriverSetup.InstallMissingOnLaunchAsync();
         if (!Program.StartupUpdateChecked) _ = CheckForUpdateAsync();
     }
 

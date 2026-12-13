@@ -834,8 +834,8 @@ public sealed partial class SettingsPage : Page
                 : LocalizationService.GetString("Host_DriversInstallBtn");
             UninstallDriversBtn.Content = LocalizationService.GetString("Host_DriversUninstallBtn");
             bool locked = App.Engine.Coordinator.IsHostSettingsLocked;
-            InstallDriversBtn.IsEnabled = !locked;
-            UninstallDriversBtn.IsEnabled = ready && !locked;
+            InstallDriversBtn.IsEnabled = CanManageInputDrivers;
+            UninstallDriversBtn.IsEnabled = ready && CanManageInputDrivers;
 
             bool vddReady = App.Engine.Coordinator.IsVirtualDisplayDriverReady(out bool vddInstalled, out _);
             bool supportsVdd = WindowsCompatibility.SupportsVirtualDisplay;
@@ -914,75 +914,31 @@ public sealed partial class SettingsPage : Page
         }
     }
 
-    private async Task ExecuteHostDriverOpAsync(bool install)
-    {
-        InstallDriversBtn.IsEnabled = false;
-        UninstallDriversBtn.IsEnabled = false;
-        try
-        {
-            Osmium.Core.Interop.NativeMethods.Osmium_GetDriverStatus(
-                out _, out int isElevated, out _);
-
-            if (isElevated != 0)
-            {
-                await Task.Run(() => install
-                    ? Osmium.Core.Interop.NativeMethods.Osmium_InstallVirtualDrivers()
-                    : Osmium.Core.Interop.NativeMethods.Osmium_UninstallVirtualDrivers());
-            }
-            else if (!string.IsNullOrEmpty(Environment.ProcessPath))
-            {
-                var psi = new System.Diagnostics.ProcessStartInfo
-                {
-                    FileName = Environment.ProcessPath,
-                    Arguments = install ? "--install-drivers" : "--uninstall-drivers",
-                    UseShellExecute = true,
-                    Verb = "runas"
-                };
-                using var proc = System.Diagnostics.Process.Start(psi);
-                if (proc != null)
-                {
-                    await proc.WaitForExitAsync();
-                }
-            }
-        }
-        catch
-        {
-        }
-        finally
-        {
-            RefreshHostDriverRowStatus();
-            InstallDriversBtn.IsEnabled = !App.Engine.Coordinator.IsHostSettingsLocked;
-        }
-    }
-
     private async void InstallDriversBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (App.Engine.Coordinator.IsHostSettingsLocked) return;
-        await ExecuteHostDriverOpAsync(install: true);
+        if (CanManageInputDrivers)
+            await InputDriverSetup.ExecuteAsync(InputDrivers.UsbIp, install: true);
     }
 
-    private async void UninstallDriversBtn_Click(object sender, RoutedEventArgs e)
-    {
-        if (App.Engine.Coordinator.IsHostSettingsLocked) return;
-        if (XamlRoot != null)
-        {
-            var dlg = new ContentDialog
-            {
-                XamlRoot = XamlRoot,
-                RequestedTheme = ActualTheme,
-                Title = LocalizationService.GetString("Host_DriversUninstallTitle"),
-                Content = LocalizationService.GetString("Host_DriversUninstallConfirm"),
-                PrimaryButtonText = LocalizationService.GetString("Dialog_Ok"),
-                CloseButtonText = LocalizationService.GetString("Dialog_Cancel"),
-                DefaultButton = ContentDialogButton.Close
-            };
-            if (await dlg.ShowAsync() != ContentDialogResult.Primary || App.Engine.Coordinator.IsHostSettingsLocked)
-            {
-                return;
-            }
-        }
+    private async void UninstallDriversBtn_Click(object sender, RoutedEventArgs e) =>
+        await ConfirmInputDriverRemovalAsync(InputDrivers.UsbIp);
 
-        await ExecuteHostDriverOpAsync(install: false);
+    private async Task ConfirmInputDriverRemovalAsync(InputDrivers driver)
+    {
+        if (!CanManageInputDrivers || XamlRoot == null) return;
+        var dlg = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            RequestedTheme = ActualTheme,
+            Title = LocalizationService.GetString("Host_DriversUninstallTitle"),
+            Content = LocalizationService.GetString(driver == InputDrivers.HidMaestro
+                ? "Host_HidMaestroUninstallConfirm" : "Host_DriversUninstallConfirm"),
+            PrimaryButtonText = LocalizationService.GetString("Host_DriversUninstallBtn"),
+            CloseButtonText = LocalizationService.GetString("Dialog_Cancel"),
+            DefaultButton = ContentDialogButton.Close
+        };
+        if (await dlg.ShowAsync() == ContentDialogResult.Primary && CanManageInputDrivers)
+            await InputDriverSetup.ExecuteAsync(driver, install: false);
     }
 
     private async void InstallVddDriverBtn_Click(object sender, RoutedEventArgs e)

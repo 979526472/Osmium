@@ -1457,8 +1457,7 @@ namespace osmium
         if (IsDriverAvailable()) return true;
 
         std::wstring infPath = DriverSetupHelper::GetDriversBaseDir() + L"\\usbip2_ude\\usbip2_ude.inf";
-        std::wstring catPath = DriverSetupHelper::GetDriversBaseDir() + L"\\usbip2_ude\\usbip2_ude.cat";
-        if (!DriverSetupHelper::InstallRootDriver(infPath, kUsbIpUdeHwId, catPath))
+        if (!DriverSetupHelper::InstallRootDriver(infPath, kUsbIpUdeHwId))
         {
             return false;
         }

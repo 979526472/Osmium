@@ -23,6 +23,8 @@ public static class HidMaestroInput
     public static bool IsSupported => RuntimeInformation.OSArchitecture == Architecture.X64 &&
                                       RuntimeInformation.ProcessArchitecture == Architecture.X64;
 
+    public static bool SupportsLocalSetup => IsSupported && HMContext.MachineBackend == HMBackend.Umdf2;
+
     public static bool CanRun
     {
         get
@@ -64,12 +66,28 @@ public static class HidMaestroInput
 
     public static bool PrepareLocally()
     {
-        if (!CanRun || HMContext.MachineBackend != HMBackend.Umdf2 || !Devices.Wait(0)) return false;
+        if (!CanRun || !SupportsLocalSetup || !Devices.Wait(0)) return false;
         try
         {
             using var context = new HMContext(HMBackend.Umdf2);
-            if (!HasMatchingDrivers()) context.InstallDriver();
+            if (!context.IsDriverInstalled || !HasMatchingDrivers()) context.InstallDriver();
             return context.IsDriverInstalled && HasMatchingDrivers();
+        }
+        finally
+        {
+            Devices.Release();
+        }
+    }
+
+    public static bool UninstallLocally(out bool restartRequired)
+    {
+        restartRequired = false;
+        if (!CanRun || !Devices.Wait(0)) return false;
+        try
+        {
+            var result = HMUninstall.Run(new HMUninstallOptions { IncludeUsbip = false });
+            restartRequired = result.Status == HMUninstallStatus.RemovedRestartPending;
+            return restartRequired || result.Status == HMUninstallStatus.Removed;
         }
         finally
         {

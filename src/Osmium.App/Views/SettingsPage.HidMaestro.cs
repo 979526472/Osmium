@@ -7,86 +7,61 @@ namespace Osmium.App.Views;
 
 public sealed partial class SettingsPage
 {
-    private bool _preparingHidMaestro;
-    private bool _hidMaestroSetupFailed;
     private bool? _hidMaestroInstalled;
     private bool _updatingHidMaestro;
 
-    private bool CanChangeHidMaestro => !App.Engine.Coordinator.IsHostSettingsLocked &&
-                                        !App.Engine.Coordinator.IsHostStreaming;
+    private static bool CanManageInputDrivers => !InputDriverSetup.IsBusy &&
+        !App.Engine.Coordinator.IsHostSettingsLocked && !App.Engine.Coordinator.IsHostStreaming;
+
+    private void RefreshInputDriverSettings()
+    {
+        _hidMaestroInstalled = null;
+        RefreshHidMaestroSetting();
+        RefreshHostDriverRowStatus();
+    }
 
     private void RefreshHidMaestroSetting()
     {
         if (HostHidMaestroSwitch == null) return;
         var settings = App.Engine.SettingsService.Settings;
-        var available = HidMaestroInput.CanRun;
-        bool enabled = settings.HostAllowHidMaestro && (_hidMaestroInstalled ??= HidMaestroInput.HasMatchingDrivers());
-        HostHidMaestroSwitch.IsEnabled = !_preparingHidMaestro && CanChangeHidMaestro &&
-            (enabled || (settings.HostAllowInputControl &&
-                settings.HostAllowVirtualKeyboard && available));
-        if (!_preparingHidMaestro)
-        {
-            _updatingHidMaestro = true;
-            try { HostHidMaestroSwitch.IsOn = enabled; }
-            finally { _updatingHidMaestro = false; }
-        }
+        bool installed = _hidMaestroInstalled ??= HidMaestroInput.HasMatchingDrivers();
+        bool enabled = settings.HostAllowHidMaestro && installed;
+        HostHidMaestroSwitch.IsEnabled = CanManageInputDrivers && (enabled ||
+            (settings.HostAllowInputControl && settings.HostAllowVirtualKeyboard && HidMaestroInput.IsSupported));
+        UninstallHidMaestroBtn.Visibility = installed ? Visibility.Visible : Visibility.Collapsed;
+        UninstallHidMaestroBtn.IsEnabled = CanManageInputDrivers && installed;
+        _updatingHidMaestro = true;
+        try { HostHidMaestroSwitch.IsOn = enabled; }
+        finally { _updatingHidMaestro = false; }
         RowHostHidMaestro.Description = LocalizationService.GetString(
             !HidMaestroInput.IsSupported ? "Host_HidMaestroPlatform" :
-            !available ? "Host_HidMaestroAdmin" :
-            _preparingHidMaestro ? "Host_HidMaestroPreparing" :
-            _hidMaestroSetupFailed ? "Host_HidMaestroFailed" : "Host_HidMaestroDesc");
+            !installed ? "Host_HidMaestroMissing" :
+            !HidMaestroInput.CanRun ? "Host_HidMaestroAdmin" : "Host_HidMaestroDesc");
     }
 
     private async void HostHidMaestroSwitch_Toggled(object sender, RoutedEventArgs e)
     {
-        if (_loading || _preparingHidMaestro || _updatingHidMaestro) return;
+        if (_loading || _updatingHidMaestro) return;
         var settings = App.Engine.SettingsService.Settings;
-        if (!CanChangeHidMaestro)
+        bool enable = HostHidMaestroSwitch.IsOn;
+        if (!CanManageInputDrivers || (enable && (!settings.HostAllowVirtualKeyboard || !settings.HostAllowInputControl)))
         {
             RefreshHidMaestroSetting();
             return;
         }
 
-        _preparingHidMaestro = true;
-        _hidMaestroSetupFailed = false;
-        try
+        if (enable && _hidMaestroInstalled != true)
         {
-            if (HostHidMaestroSwitch.IsOn)
-            {
-                if (XamlRoot == null || !HidMaestroInput.CanRun) return;
-                RefreshHidMaestroSetting();
-                var dialog = new ContentDialog
-                {
-                    XamlRoot = XamlRoot,
-                    RequestedTheme = ActualTheme,
-                    Title = LocalizationService.GetString("Host_HidMaestroConfirmTitle"),
-                    Content = LocalizationService.GetString("Host_HidMaestroConfirm"),
-                    PrimaryButtonText = LocalizationService.GetString("Host_HidMaestroEnable"),
-                    CloseButtonText = LocalizationService.GetString("Dialog_Cancel"),
-                    DefaultButton = ContentDialogButton.Close
-                };
-                if (await dialog.ShowAsync() != ContentDialogResult.Primary || !CanChangeHidMaestro ||
-                    !settings.HostAllowVirtualKeyboard || !settings.HostAllowInputControl) return;
-                if (!await Task.Run(HidMaestroInput.PrepareLocally))
-                {
-                    _hidMaestroSetupFailed = true;
-                    return;
-                }
-                _hidMaestroInstalled = true;
-                if (!CanChangeHidMaestro) return;
-            }
-            settings.HostAllowHidMaestro = HostHidMaestroSwitch.IsOn;
-            App.Engine.SettingsService.SaveSettings();
+            await InputDriverSetup.ExecuteAsync(InputDrivers.HidMaestro, install: true);
+            return;
         }
-        catch (Exception ex)
-        {
-            App.Engine.Logging.Warn($"HIDMaestro setup failed: {ex.Message}");
-            _hidMaestroSetupFailed = true;
-        }
-        finally
-        {
-            _preparingHidMaestro = false;
-            RefreshHidMaestroSetting();
-        }
+
+        settings.HostAllowHidMaestro = enable;
+        settings.AutoInstallHidMaestro = enable;
+        App.Engine.SettingsService.SaveSettings();
+        RefreshHidMaestroSetting();
     }
+
+    private async void UninstallHidMaestroBtn_Click(object sender, RoutedEventArgs e) =>
+        await ConfirmInputDriverRemovalAsync(InputDrivers.HidMaestro);
 }

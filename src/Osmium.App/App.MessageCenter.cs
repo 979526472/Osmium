@@ -51,13 +51,38 @@ public partial class App
     internal bool? TryShowHostConnectionNotification(string title, string body) =>
         _notificationManager is { } manager ? HostConnectionNotification.TryShow(manager, title, body) : null;
 
+    internal void NotifyInputDrivers(string title, string body)
+    {
+        try
+        {
+            if (_notificationManager is { } manager)
+            {
+                if (manager.Setting != AppNotificationSetting.Enabled) return;
+                var notification = new AppNotificationBuilder()
+                    .AddArgument("notificationType", "inputDrivers")
+                    .AddText(title)
+                    .AddText(body)
+                    .BuildNotification();
+                manager.Show(notification);
+                if (notification.Id != 0) return;
+            }
+        }
+        catch (Exception ex)
+        {
+            Engine.Logging.Warn($"Windows driver notification failed: {ex.Message}");
+        }
+        MainWindowInstance?.ShowMessageNotification(title, body);
+    }
+
     private void OnAppNotificationInvoked(AppNotificationManager sender, AppNotificationActivatedEventArgs args)
     {
         bool isHostConnection = HostConnectionNotification.IsHostConnection(args);
+        bool isInputDriver = args.Arguments.TryGetValue("notificationType", out var type) && type == "inputDrivers";
         MainWindowInstance?.DispatcherQueue.TryEnqueue(() =>
         {
             MainWindowInstance?.RestoreFromTray();
-            if (!isHostConnection) MainWindowInstance?.OpenMessageCenter();
+            if (isInputDriver) MainWindowInstance?.NavigateToSettings("CaptureSecurity");
+            else if (!isHostConnection) MainWindowInstance?.OpenMessageCenter();
         });
     }
 

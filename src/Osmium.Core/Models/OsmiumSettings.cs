@@ -1058,8 +1058,10 @@ public sealed class OsmiumSettings
         AdvHostCaptureMode = 0;
     }
 
-    public bool HostAllowVirtualKeyboard { get; set; }
+    public bool HostAllowVirtualKeyboard { get; set; } = true;
     public bool HostAllowHidMaestro { get; set; } = true;
+    public bool AutoInstallUsbIp { get; set; } = true;
+    public bool AutoInstallHidMaestro { get; set; } = true;
 
     public bool ShowSameAccountDevicesInSidebar
     {
