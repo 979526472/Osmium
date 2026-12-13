@@ -13,6 +13,7 @@
                 <VisualState x:Name="Offline">
                     <VisualState.Setters>
                         <Setter Target="Dot.Fill" Value="#7D7D7D" />
+                        <Setter Target="DeviceName.Foreground" Value="{ThemeResource TextFillColorTertiaryBrush}" />
                     </VisualState.Setters>
                 </VisualState>
                 <VisualState x:Name="ControlledBadge">

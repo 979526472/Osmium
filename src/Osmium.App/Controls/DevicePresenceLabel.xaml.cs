@@ -41,8 +41,7 @@ public sealed partial class DevicePresenceLabel : UserControl
     {
         IconSlot.Opacity = online || isLocal ? 1.0 : 0.55;
         DeviceName.Text = name;
-        DeviceName.Opacity = online || isLocal || tagColor != null ? 1.0 : 0.65;
-        _tagColor = tagColor;
+        _tagColor = online || isBeingControlled ? tagColor : null;
         RefreshTagColor();
         string? badgeKey = (isLocal, isBeingControlled) switch
         {
