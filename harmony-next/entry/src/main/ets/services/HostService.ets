@@ -4,6 +4,7 @@ import { connection } from '@kit.NetworkKit';
 import { AccountSession } from '../models/Models';
 import { Store } from './Store';
 import { DeviceIdentity } from './DeviceIdentity';
+import { PROTOCOL_VERSION } from '../common/ProtocolVersion';
 import {
   BridgeReadyInfo,
   ConnectAuthInfo,
@@ -27,7 +28,6 @@ import {
 import { requestHostLongPress, requestHostSwipe, requestHostTap, requestHostText } from './AccessibilityBridge';
 import { EncodedFrame, HostVideo } from './HostVideo';
 
-const HOST_VERSION: string = '1.3.1.0';
 const HOST_CAPS: number = 0xe8;
 const VIDEO_CHUNK_BYTES: number = 1200;
 const AUTH_WAIT_MS: number = 15000;
@@ -208,6 +208,11 @@ export class HostService {
     signal.onBridgeReady = (info: BridgeReadyInfo) => {
       this.handleBridgeReady(signal, info);
     };
+    signal.onCandidate = (sessionId: string, candidate: Candidate) => {
+      if (this.signal === signal && this.sessionId === sessionId && this.awaitingPunch) {
+        this.transport?.addRemoteCandidate(candidate);
+      }
+    };
     signal.onSessionEnd = (sessionId: string, reason: string, peerOffline: boolean) => {
       if (this.sessionId.length > 0 && sessionId === this.sessionId) {
         this.endSession('控制器已断开');
@@ -333,6 +338,9 @@ export class HostService {
     AppStorage.setOrCreate('hostActiveClient', info.clientName);
     AppStorage.setOrCreate('hostSessionActive', true);
 
+    const transport = new UdpTransport();
+    this.transport = transport;
+    transport.prepare(signal.stunHost, signal.stunPort);
     if (!signal.sendConnectChallenge(info.sessionId, info.clientDeviceId,
       Bytes.base64(hostKey.pubSpki), Bytes.base64(nonce), true)) {
       this.endSession('信令连接已断开');
@@ -391,7 +399,8 @@ export class HostService {
     if (token === null || aesKey === null) {
       return;
     }
-    const transport = new UdpTransport();
+    const transport = this.transport;
+    if (transport === null) return;
     transport.setRole(Wire.ROLE_HOST);
     transport.onFrame = (frame: WireFrame) => {
       this.handleAppFrame(frame);
@@ -414,8 +423,6 @@ export class HostService {
         hilog.warn(0x0000, 'OsmiumHost', 'transport: %{public}s', message);
       }
     };
-    this.transport = transport;
-
     const bound = await transport.bind();
     if (this.runId !== run) {
       transport.close();
@@ -427,10 +434,13 @@ export class HostService {
     }
     transport.setKeys(aesKey, token, Crypto.randomBytes(4));
 
-    const local = transport.localCandidate(HostService.localIpv4());
-    const candidates: Object[] = [local];
+    const candidates = transport.localCandidates(HostService.localIpv4(), (items: Object[]) => {
+      if (this.runId === run && this.transport === transport && !transport.isEstablished()) {
+        signal.sendBridgeCandidates(this.sessionId, items, []);
+      }
+    });
     this.awaitingBridge = true;
-    if (!signal.sendConnectAuthVerified(this.sessionId, this.clientId, HOST_VERSION, candidates, [])) {
+    if (!signal.sendConnectAuthVerified(this.sessionId, this.clientId, PROTOCOL_VERSION, candidates, [])) {
       this.endSession('信令连接已断开');
       return;
     }

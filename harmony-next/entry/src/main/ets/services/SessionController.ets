@@ -406,6 +406,11 @@ export class SessionController {
         resolve(info);
       }
     };
+    signal.onCandidate = (sessionId: string, candidate: Candidate) => {
+      if (this.signal === signal && this.sessionId === sessionId && !this.closing) {
+        this.transport?.addRemoteCandidate(candidate);
+      }
+    };
     signal.onConnectReject = (info: ConnectRejectInfo) => {
       const resolve = this.challengeResolver;
       if (resolve !== null) {
@@ -464,6 +469,9 @@ export class SessionController {
     }
 
     const publicKey = Bytes.base64(keyPair.pubSpki);
+    const transport = new UdpTransport();
+    this.transport = transport;
+    transport.prepare(signal.stunHost, signal.stunPort);
     const challenge = await this.requestChallengeWithRetry(signal, publicKey);
     if (this.closing) {
       this.stop();
@@ -653,8 +661,8 @@ export class SessionController {
     }
 
     this.phase('negotiating', '正在探测网络直连');
-    const transport = new UdpTransport();
-    this.transport = transport;
+    const transport = this.transport;
+    if (transport === null || this.closing) return;
     transport.onError = (message: string) => {
       this.fail(message);
     };
@@ -671,6 +679,7 @@ export class SessionController {
     };
 
     const bound = await transport.bind();
+    if (this.closing || this.transport !== transport) return;
     if (!bound) {
       this.fail('无法绑定本地 UDP 端口');
       return;
@@ -678,8 +687,11 @@ export class SessionController {
     transport.setKeys(this.aesKey, this.token, Crypto.randomBytes(4));
 
     const localIp = SessionController.localIpv4();
-    const localCandidate = transport.localCandidate(localIp);
-    const candidateObjects: Object[] = [localCandidate];
+    const candidateObjects = transport.localCandidates(localIp, (items: Object[]) => {
+      if (this.transport === transport && !this.closing && !transport.isEstablished()) {
+        this.signal?.sendBridgeCandidates(this.sessionId, items, []);
+      }
+    });
 
     let signalingTag = this.authTag;
     if (challenge.boundAuth) {

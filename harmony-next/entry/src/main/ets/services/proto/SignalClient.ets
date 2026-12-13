@@ -2,6 +2,8 @@ import { webSocket } from '@kit.NetworkKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { PROTOCOL_VERSION } from '../../common/ProtocolVersion';
+import { RouteIpv4Resolver } from './RouteIpv4';
+import { Candidate, WireCodec } from './Wire';
 import { QuickApp } from '../../models/Models';
 import { Store } from '../Store';
 import { DeviceIdentity } from '../DeviceIdentity';
@@ -76,6 +78,8 @@ export class HostIncomingInfo {
 }
 
 interface SignalMessage {
+  channel?: string;
+  candidate?: Object;
   requestId?: string;
   status?: string;
   ok?: boolean;
@@ -127,6 +131,7 @@ interface SignalMessage {
 }
 
 interface RegisterMessage {
+  routeIpv4: string;
   type: string;
   deviceId: string;
   deviceSecret: string;
@@ -146,6 +151,7 @@ interface AuthUpdateMessage {
 }
 
 interface PingMessage {
+  routeIpv4?: string;
   type: string;
   clientTs: number;
   sessionIds: string[];
@@ -167,6 +173,7 @@ interface QuickLaunchCancelMessage {
 }
 
 interface ConnectRequestMessage {
+  routeIpv4: string;
   type: string;
   sessionId: string;
   targetDeviceId: string;
@@ -181,6 +188,7 @@ interface ConnectRequestMessage {
 }
 
 interface ConnectAuthMessage {
+  routeIpv4: string;
   type: string;
   sessionId: string;
   targetDeviceId: string;
@@ -203,6 +211,7 @@ interface ConnectChallengeOutMessage {
 }
 
 interface ConnectAuthVerifiedMessage {
+  routeIpv4: string;
   type: string;
   sessionId: string;
   targetClientDeviceId: string;
@@ -221,6 +230,7 @@ interface SessionEndMessage {
 }
 
 interface BridgeCandidatesMessage {
+  routeIpv4: string;
   type: string;
   sessionId: string;
   candidates: Object[];
@@ -252,6 +262,7 @@ const MAX_RECONNECT_DELAY_MS: number = 15000;
  * surface the messages the session controller needs.
  */
 export class SignalClient {
+  private static readonly routeIpv4: RouteIpv4Resolver = new RouteIpv4Resolver();
   private ws: webSocket.WebSocket | null = null;
   private deviceId: string;
   private deviceSecret: string;
@@ -285,6 +296,7 @@ export class SignalClient {
   onRegistered: ((info: RegisteredInfo) => void) | null = null;
   onChallenge: ((info: ConnectChallengeInfo) => void) | null = null;
   onBridgeReady: ((info: BridgeReadyInfo) => void) | null = null;
+  onCandidate: ((sessionId: string, candidate: Candidate) => void) | null = null;
   onConnectReject: ((info: ConnectRejectInfo) => void) | null = null;
   onSessionEstablished: ((sessionId: string) => void) | null = null;
   onSessionEnd: ((sessionId: string, reason: string, peerOffline: boolean) => void) | null = null;
@@ -302,6 +314,14 @@ export class SignalClient {
 
   isRegistered(): boolean {
     return this.registered;
+  }
+
+  get stunHost(): string {
+    return this.lastStunHost;
+  }
+
+  get stunPort(): number {
+    return this.lastStunPort;
   }
 
   setLtoken(ltoken: string): void {
@@ -399,6 +419,7 @@ export class SignalClient {
     enableEncryption: boolean, sameAccountConnect: boolean, viewOnly: boolean): boolean {
     const message: ConnectRequestMessage = {
       type: 'connect_request',
+      routeIpv4: SignalClient.routeIpv4.address(),
       sessionId: sessionId,
       targetDeviceId: DeviceIdentity.normalize(targetDeviceId),
       clientName: this.deviceName,
@@ -435,6 +456,7 @@ export class SignalClient {
     candidates: Object[], audioCandidates: Object[]): boolean {
     const message: ConnectAuthVerifiedMessage = {
       type: 'connect_auth_verified',
+      routeIpv4: SignalClient.routeIpv4.address(),
       sessionId: sessionId,
       targetClientDeviceId: DeviceIdentity.normalize(targetClientDeviceId),
       hostVersion: hostVersion,
@@ -449,6 +471,7 @@ export class SignalClient {
     candidates: Object[], audioCandidates: Object[]): boolean {
     const message: ConnectAuthMessage = {
       type: 'connect_auth',
+      routeIpv4: SignalClient.routeIpv4.address(),
       sessionId: sessionId,
       targetDeviceId: DeviceIdentity.normalize(targetDeviceId),
       authTag: authTagBase64,
@@ -462,6 +485,7 @@ export class SignalClient {
   sendBridgeCandidates(sessionId: string, candidates: Object[], audioCandidates: Object[]): boolean {
     const message: BridgeCandidatesMessage = {
       type: 'bridge_candidates',
+      routeIpv4: SignalClient.routeIpv4.address(),
       sessionId: sessionId,
       candidates: candidates,
       audioCandidates: audioCandidates,
@@ -509,6 +533,7 @@ export class SignalClient {
       return;
     }
     this.connecting = true;
+    SignalClient.routeIpv4.refresh(true);
     this.registered = false;
     this.awaitingPong = false;
     this.clearTimers();
@@ -576,6 +601,7 @@ export class SignalClient {
   private sendRegister(): void {
     const message: RegisterMessage = {
       type: 'register',
+      routeIpv4: SignalClient.routeIpv4.address(),
       deviceId: this.deviceId,
       deviceSecret: this.deviceSecret,
       fallbackDeviceSecret: Store.getString('device_fallback_secret', DeviceIdentity.randomHex(32)),
@@ -609,7 +635,9 @@ export class SignalClient {
       }
       const now = Date.now();
       this.flushSessionEnd();
+      SignalClient.routeIpv4.refresh();
       const message: PingMessage = {
+        routeIpv4: SignalClient.routeIpv4.address(),
         type: 'ping', clientTs: now, sessionIds: this.liveSessionId.length > 0 ? [this.liveSessionId] : []
       };
       if (this.sendJson(message)) {
@@ -766,6 +794,13 @@ export class SignalClient {
         info.stunPort = root.stunPort === undefined || root.stunPort === 0 ? this.lastStunPort : root.stunPort;
         if (this.onChallenge !== null) {
           this.onChallenge(info);
+        }
+        break;
+      }
+      case 'candidate_trickle': {
+        if (root.channel === 'video' && root.sessionId && root.candidate) {
+          const items = WireCodec.parseCandidates([root.candidate]);
+          if (items.length === 1) this.onCandidate?.(root.sessionId, items[0]);
         }
         break;
       }

@@ -411,6 +411,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  osmium_network:
+    dependency: "direct main"
+    description:
+      path: "../shared/osmium_network"
+      relative: true
+    source: path
+    version: "0.1.0"
   package_config:
     dependency: transitive
     description:

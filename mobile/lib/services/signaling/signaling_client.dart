@@ -7,6 +7,7 @@ import 'package:osmium_mobile/core/constants/osmium_constants.dart';
 import 'package:osmium_mobile/core/models/account_models.dart';
 import 'package:osmium_mobile/core/models/device_identity.dart';
 import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
+import 'package:osmium_network/route_ipv4.dart';
 
 enum RelayWaitPhase { allocating, queued, connecting, peer, timedOut }
 
@@ -220,6 +221,7 @@ class SignalingClient {
   /// `SignalingClient.OfflineFailureThreshold`.
   static const int offlineFailureThreshold = 3;
 
+  final _routeIpv4 = RouteIpv4Resolver(OsmiumConstants.protocolVersion);
   WebSocket? _ws;
   Timer? _heartbeatTimer;
   Timer? _reconnectTimer;
@@ -635,6 +637,7 @@ class SignalingClient {
 
   Future<void> _connect() async {
     if (!_running || _connecting) return;
+    unawaited(_routeIpv4.refresh(reconnect: true));
     _connecting = true;
     final epoch = ++_socketEpoch;
     _heartbeatTimer?.cancel();
@@ -773,7 +776,12 @@ class SignalingClient {
     final now = _relayClock.elapsedMilliseconds;
     if (!immediate && now < _nextRelayPathProbeAt) return;
     _nextRelayPathProbeAt = now + 35000 + Random().nextInt(10001);
-    sendJson({'type': 'relay_path_request'});
+    final ws = _ws;
+    unawaited(_routeIpv4.refresh().then((_) {
+      if (ws != null && identical(_ws, ws) && _registered) {
+        sendJson({'type': 'relay_path_request'});
+      }
+    }));
   }
 
 
@@ -873,7 +881,7 @@ class SignalingClient {
     final ws = _ws;
     if (ws == null || ws.readyState != WebSocket.open) return false;
     try {
-      ws.add(jsonEncode(payload));
+      ws.add(jsonEncode(_routeIpv4.attach(payload)));
       return true;
     } catch (_) {
       return false;

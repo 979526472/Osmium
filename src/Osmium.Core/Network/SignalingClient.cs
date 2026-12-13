@@ -799,6 +799,7 @@ public sealed partial class SignalingClient : IDisposable
     private readonly SemaphoreSlim _sendLock = new(1, 1);
     private readonly object _stateLock = new();
     private readonly object _heartbeatLock = new();
+    private readonly RouteIpv4Resolver _routeIpv4 = new();
     private readonly object _wakeLock = new();
 
     private ClientWebSocket? _ws;
@@ -1077,6 +1078,7 @@ public sealed partial class SignalingClient : IDisposable
         bool sent = await SendJsonAsync(ws, new
         {
             type = "register",
+            routeIpv4 = _routeIpv4.Address,
             deviceId = reqDeviceId,
             deviceSecret = _deviceSecret,
             fallbackDeviceSecret = _pendingFallbackDeviceSecret,
@@ -1251,6 +1253,7 @@ public sealed partial class SignalingClient : IDisposable
         await SendJsonAsync(new
         {
             type = "connect_request",
+            routeIpv4 = _routeIpv4.Address,
             sessionId,
             targetDeviceId,
             clientName = _deviceName,
@@ -1332,6 +1335,7 @@ public sealed partial class SignalingClient : IDisposable
             return await SendJsonAsync(new
             {
                 type = "connect_auth",
+                routeIpv4 = _routeIpv4.Address,
                 sessionId,
                 targetDeviceId,
                 authTag = authTagBase64
@@ -1342,6 +1346,7 @@ public sealed partial class SignalingClient : IDisposable
         return await SendJsonAsync(new
         {
             type = "connect_auth",
+            routeIpv4 = _routeIpv4.Address,
             sessionId,
             targetDeviceId,
             authTag = authTagBase64,
@@ -1363,6 +1368,7 @@ public sealed partial class SignalingClient : IDisposable
             return await SendJsonAsync(new
             {
                 type = "connect_auth_verified",
+                routeIpv4 = _routeIpv4.Address,
                 sessionId,
                 targetClientDeviceId,
                 hostVersion
@@ -1375,6 +1381,7 @@ public sealed partial class SignalingClient : IDisposable
         return await SendJsonAsync(new
         {
             type = "connect_auth_verified",
+            routeIpv4 = _routeIpv4.Address,
             sessionId,
             targetClientDeviceId,
             hostVersion,
@@ -1393,6 +1400,7 @@ public sealed partial class SignalingClient : IDisposable
         return await SendJsonAsync(new
         {
             type = "bridge_candidates",
+            routeIpv4 = _routeIpv4.Address,
             sessionId,
             candidates = candDoc.RootElement,
             audioCandidates = audioCandDoc.RootElement,
@@ -1416,6 +1424,7 @@ public sealed partial class SignalingClient : IDisposable
         if (!await SendJsonAsync(new
             {
                 type = "relay_fallback",
+                routeIpv4 = _routeIpv4.Address,
                 sessionId,
                 channel
             }, ct)) ReleaseRelayChannel(sessionId, channel);
@@ -1565,7 +1574,14 @@ public sealed partial class SignalingClient : IDisposable
         long now = Environment.TickCount64;
         if (!immediate && now < Interlocked.Read(ref _nextRelayPathProbeAt)) return;
         Interlocked.Exchange(ref _nextRelayPathProbeAt, now + 35_000 + Random.Shared.Next(10_001));
-        _ = SendJsonAsync(new { type = "relay_path_request" });
+        _ = SendRelayPathRequestAsync(_ws);
+    }
+
+    private async Task SendRelayPathRequestAsync(ClientWebSocket? socket)
+    {
+        await _routeIpv4.RefreshAsync().ConfigureAwait(false);
+        if (socket != null && socket == _ws)
+            await SendJsonAsync(socket, new { type = "relay_path_request", routeIpv4 = _routeIpv4.Address });
     }
 
     internal async Task<bool> WaitForRelaySwitchCommitAsync(RelayFallbackEventArgs route, CancellationToken ct)

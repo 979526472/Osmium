@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart' show listEquals;
+import 'package:osmium_network/route_ipv4.dart';
 
 import '../../core/constants/osmium_constants.dart';
 import '../../core/models/account_models.dart';
@@ -397,6 +398,7 @@ class SignalingClient {
   Future<WebSocket> connectSocket(Uri uri, {Map<String, dynamic>? headers}) =>
       WebSocket.connect(uri.toString(), headers: headers, customClient: _webSocketClient);
 
+  final _routeIpv4 = RouteIpv4Resolver(OsmiumConstants.protocolVersion);
   WebSocket? _ws;
   Timer? _heartbeatTimer;
   Timer? _reconnectTimer;
@@ -915,6 +917,7 @@ class SignalingClient {
 
   Future<void> _connect() async {
     if (!_running || _connecting) return;
+    unawaited(_routeIpv4.refresh(reconnect: true));
     _connecting = true;
     final epoch = ++_socketEpoch;
     _heartbeatTimer?.cancel();
@@ -1057,7 +1060,12 @@ class SignalingClient {
     final now = _relayClock.elapsedMilliseconds;
     if (!immediate && now < _nextRelayPathProbeAt) return;
     _nextRelayPathProbeAt = now + 35000 + Random().nextInt(10001);
-    sendJson({'type': 'relay_path_request'});
+    final ws = _ws;
+    unawaited(_routeIpv4.refresh().then((_) {
+      if (ws != null && identical(_ws, ws) && _registered) {
+        sendJson({'type': 'relay_path_request'});
+      }
+    }));
   }
 
 
@@ -1155,7 +1163,7 @@ class SignalingClient {
     final ws = _ws;
     if (ws == null || ws.readyState != WebSocket.open) return false;
     try {
-      ws.add(jsonEncode(payload));
+      ws.add(jsonEncode(_routeIpv4.attach(payload)));
       return true;
     } catch (_) {
       return false;
@@ -2096,7 +2104,9 @@ class SignalingClient {
         'expectedSessionId': device.activeSessionId,
         'expectedControllerDeviceId': device.controllerDeviceId,
         'expectedControllerUserId': device.controllerUserId ?? '',
-      })) return PeerSessionResult.failed;
+      })) {
+        return PeerSessionResult.failed;
+      }
       return await reply.future.timeout(
         const Duration(seconds: 8),
         onTimeout: () => PeerSessionResult.unconfirmed,

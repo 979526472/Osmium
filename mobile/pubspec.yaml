@@ -11,6 +11,8 @@ dependencies:
     path: ../shared/osmium_clipboard
   osmium_message_center:
     path: ../shared/osmium_message_center
+  osmium_network:
+    path: ../shared/osmium_network
   crypto: ^3.0.8
   flutter:
     sdk: flutter

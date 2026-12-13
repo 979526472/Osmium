@@ -1212,6 +1212,7 @@ public sealed partial class SignalingClient : IDisposable
         NotifyNetworkRecovered();
         if (_isTransportRegistered && Volatile.Read(ref _disposed) == 0)
         {
+            _ = _routeIpv4.RefreshAsync(reconnect: true);
             NetworkAddressUpdated?.Invoke();
         }
     }
@@ -1440,6 +1441,7 @@ public sealed partial class SignalingClient : IDisposable
                 }
 
                 using var ws = new ClientWebSocket();
+                _ = _routeIpv4.RefreshAsync(reconnect: true);
                 activeWs = ws;
                 ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(15);
                 ws.Options.HttpVersion = HttpVersion.Version11;
@@ -1529,6 +1531,7 @@ public sealed partial class SignalingClient : IDisposable
                 bool registerSent = await SendJsonAsync(ws, new
                 {
                     type = "register",
+                    routeIpv4 = _routeIpv4.Address,
                     deviceId = reqDeviceId,
                     deviceSecret = _deviceSecret,
                     fallbackDeviceSecret = _pendingFallbackDeviceSecret,
