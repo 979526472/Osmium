@@ -324,6 +324,9 @@ class _MeTabState extends ConsumerState<MeTab> {
                           height: 14,
                           decoration: BoxDecoration(
                             color: Color(app.settings.themeColorArgb),
+                            gradient: OsmiumColors.usesTiffanyCream
+                                ? OsmiumAccentPalette.swatch
+                                : null,
                             shape: BoxShape.circle,
                             border: Border.all(
                               color: isDark

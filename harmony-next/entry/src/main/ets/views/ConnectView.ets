@@ -137,14 +137,14 @@ export struct ConnectView {
 
           if (entry.accessCode.length === 0) {
             Row({ space: 3 }) {
-              AppIcon({ name: 'lock', iconSize: 9, color: C.brandLight, strokeWidth: 2.2 })
+              AppIcon({ name: 'lock', iconSize: 9, color: C.brandText(this.isDark), strokeWidth: 2.2 })
               Text(this.tr('免密'))
                 .fontSize(10)
-                .fontColor(C.brandLight)
+                .fontColor(C.brandText(this.isDark))
             }
             .padding({ left: 6, right: 6, top: 2, bottom: 2 })
             .borderRadius(6)
-            .backgroundColor(this.isDark ? '#2B3566' : '#E4ECFF')
+            .backgroundColor(C.brandSoft(this.isDark))
           }
         }
       }
@@ -254,17 +254,17 @@ export struct ConnectView {
                   AppIcon({
                     name: 'eye',
                     iconSize: 15,
-                    color: this.viewOnly ? C.brandLight : C.text3(this.isDark),
+                    color: this.viewOnly ? C.brandText(this.isDark) : C.text3(this.isDark),
                     strokeWidth: 1.9
                   })
                   Text(this.tr('仅观看'))
                     .fontSize(TextStyles.body2)
-                    .fontColor(this.viewOnly ? C.brandLight : C.text2(this.isDark))
+                    .fontColor(this.viewOnly ? C.brandText(this.isDark) : C.text2(this.isDark))
                 }
                 .height(38)
                 .padding({ left: 14, right: 14 })
                 .borderRadius(19)
-                .backgroundColor(this.viewOnly && this.isDark ? '#2B3566' : C.cardSoft(this.isDark))
+                .backgroundColor(this.viewOnly ? C.brandSoft(this.isDark) : C.cardSoft(this.isDark))
                 .onClick(() => {
                   this.viewOnly = !this.viewOnly;
                 })
@@ -275,7 +275,7 @@ export struct ConnectView {
                   AppIcon({
                     name: this.remember ? 'lock' : 'unlock',
                     iconSize: 17,
-                    color: this.remember ? C.brandLight : C.text3(this.isDark),
+                    color: this.remember ? C.brandText(this.isDark) : C.text3(this.isDark),
                     strokeWidth: 2
                   })
                 }
@@ -283,7 +283,7 @@ export struct ConnectView {
                 .height(42)
                 .borderRadius(12)
                 .backgroundColor(this.remember
-                  ? (this.isDark ? '#2B3566' : '#E4ECFF')
+                  ? C.brandSoft(this.isDark)
                   : C.cardSoft(this.isDark))
                 .onClick(() => this.toggleRemember())
               }
@@ -294,13 +294,13 @@ export struct ConnectView {
                 AppIcon({
                   name: 'bolt',
                   iconSize: 18,
-                  color: Color.White,
+                  color: C.onBrand,
                   strokeWidth: 2.2
                 })
                 Text(this.tr('立即连接'))
                   .fontSize(TextStyles.body)
                   .fontWeight(FontWeight.Bold)
-                  .fontColor(Color.White)
+                  .fontColor(C.onBrand)
               }
               .width('100%')
               .height(58)

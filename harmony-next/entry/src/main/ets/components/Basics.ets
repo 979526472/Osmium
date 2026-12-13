@@ -37,7 +37,7 @@ export struct PageHeader {
           if (this.showAvatar) {
             Stack() {
               Stack() {
-                AppIcon({ name: 'user', iconSize: 17, color: Color.White, strokeWidth: 1.9 })
+                AppIcon({ name: 'user', iconSize: 17, color: C.onBrand, strokeWidth: 1.9 })
               }
               .width(32)
               .height(32)
@@ -117,7 +117,7 @@ export struct Avatar {
   @Prop avatarSize: number = 44;
   @Prop from: ResourceColor = C.brand;
   @Prop to: ResourceColor = C.brandLight;
-  @Prop fg: ResourceColor = Color.White;
+  @Prop fg: ResourceColor = C.onBrand;
   @Prop ring: boolean = false;
   @Prop useIcon: boolean = false;
 
@@ -169,7 +169,7 @@ export struct SectionHeader {
       if (this.action.length > 0) {
         Text(this.tr(this.action))
           .fontSize(TextStyles.body2)
-          .fontColor(C.brand)
+          .fontColor(C.brandText(this.isDark))
           .padding({ left: 8, right: 2, top: 4, bottom: 4 })
           .onClick(() => this.onAction())
       }
@@ -183,8 +183,8 @@ export struct SectionHeader {
 @Component
 export struct Pill {
   @Prop text: string = '';
-  @Prop fg: ResourceColor = C.brand;
-  @Prop bg: ResourceColor = '#EAF1FE';
+  @Prop fg: ResourceColor = C.brandDeep;
+  @Prop bg: ResourceColor = C.brandSoft(false);
   @Prop icon: string = '';
   @Prop dot: boolean = false;
   @StorageLink('lang') lang: string = 'zh-Hans';
@@ -263,19 +263,19 @@ export struct GradientButton {
         LoadingProgress()
           .width(20)
           .height(20)
-          .color(this.isEnabled ? Color.White : C.text3(this.isDark))
+          .color(this.isEnabled ? C.brandText(this.isDark) : C.text3(this.isDark))
       } else if (this.icon.length > 0) {
         AppIcon({
           name: this.icon,
           iconSize: 19,
-          color: this.isEnabled && !this.loading ? Color.White : C.text3(this.isDark),
+          color: this.isEnabled ? C.onBrand : C.text3(this.isDark),
           strokeWidth: 2.1
         })
       }
       Text(this.tr(this.loading ? '请稍候' : this.label))
         .fontSize(TextStyles.body)
         .fontWeight(FontWeight.Medium)
-        .fontColor(this.isEnabled && !this.loading ? Color.White : C.text3(this.isDark))
+        .fontColor(this.isEnabled && !this.loading ? C.onBrand : C.text3(this.isDark))
     }
     .justifyContent(FlexAlign.Center)
     .width('100%')
@@ -313,7 +313,7 @@ export struct EmptyState {
         AppIcon({
           name: this.icon,
           iconSize: 27,
-          color: this.accent.length > 0 ? this.accent : C.brand,
+          color: this.accent.length > 0 ? this.accent : C.brandText(this.isDark),
           strokeWidth: 1.7
         })
       }
@@ -343,7 +343,7 @@ export struct EmptyState {
         Text(this.tr(this.action))
           .fontSize(TextStyles.body2)
           .fontWeight(FontWeight.Medium)
-          .fontColor(Color.White)
+          .fontColor(C.onBrand)
           .height(40)
           .padding({ left: 22, right: 22 })
           .backgroundColor(C.brand)
@@ -430,7 +430,7 @@ export struct ToggleRow {
 
         Toggle({ type: ToggleType.Switch, isOn: this.isOn })
           .selectedColor(C.brand)
-          .switchPointColor(Color.White)
+          .switchPointColor(this.isOn ? C.onBrand : Color.White)
           .width(48)
           .height(28)
           .onChange((value: boolean) => this.onToggle(value))
@@ -549,7 +549,7 @@ export struct SliderRow {
 
         Text(this.tr(this.valueText))
           .fontSize(TextStyles.body2)
-          .fontColor(this.accent)
+          .fontColor(this.accent === C.brand ? C.brandText(this.isDark) : this.accent)
       }
       .width('100%')
 

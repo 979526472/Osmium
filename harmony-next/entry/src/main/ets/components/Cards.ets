@@ -127,8 +127,8 @@ export struct DeviceCard {
 export struct QuickAppTile {
   @Prop name: string = '';
   @Prop icon: string = 'grid';
-  @Prop colorA: string = '#0A59F7';
-  @Prop colorB: string = '#4C8DFF';
+  @Prop colorA: string = C.brand;
+  @Prop colorB: string = C.brandLight;
   @Prop deviceName: string = '';
   @Prop online: boolean = true;
   @Prop isDark: boolean = false;
@@ -141,7 +141,7 @@ export struct QuickAppTile {
         AppIcon({
           name: this.icon,
           iconSize: 26,
-          color: this.online ? C.brand : C.text3(this.isDark),
+          color: this.online ? C.brandText(this.isDark) : C.text3(this.isDark),
           strokeWidth: 1.7
         })
       }

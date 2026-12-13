@@ -1,16 +1,10 @@
-/**
- * Osmium HarmonyOS design tokens.
- *
- * Mirrors the Osmium Android client: pure-black canvas in dark mode, one
- * saturated blue accent, 20vp grouped cards and a floating capsule tab bar.
- * Light mode keeps the same geometry with iOS-style grouped surfaces.
- */
 export class C {
-  // Accent (the blue used by the Android client).
-  static brand: string = '#3D6EF7';
-  static brandPressed: string = '#2F5BD8';
-  static brandDeep: string = '#1F47B8';
-  static brandLight: string = '#6F94FF';
+  static brand: string = '#81D8CF';
+  static cream: string = '#F8F5D6';
+  static onBrand: string = '#103C39';
+  static brandPressed: string = '#63C6BD';
+  static brandDeep: string = '#15645E';
+  static brandLight: string = '#ACE8DF';
   static cyan: string = '#00C8FF';
   static purple: string = '#7B61FF';
   static pink: string = '#FF5C93';
@@ -22,34 +16,34 @@ export class C {
 
   // Surfaces.
   static bg(isDark: boolean): string {
-    return isDark ? '#000000' : '#F2F3F5';
+    return isDark ? '#101C1D' : C.cream;
   }
 
   static bgAlt(isDark: boolean): string {
-    return isDark ? '#0A0A0A' : '#FFFFFF';
+    return isDark ? '#142223' : '#FFFEF6';
   }
 
   /** App bar / navigation band behind the status bar. */
   static bar(isDark: boolean): string {
-    return isDark ? '#18181A' : '#FFFFFF';
+    return C.bg(isDark);
   }
 
   static card(isDark: boolean): string {
-    return isDark ? '#1C1C1E' : '#FFFFFF';
+    return isDark ? '#1B2B2C' : '#FFFEF6';
   }
 
   /** Inputs, chips and pressed rows. */
   static cardSoft(isDark: boolean): string {
-    return isDark ? '#2C2C2E' : '#F2F3F5';
+    return isDark ? '#243838' : '#F0F4E9';
   }
 
   static cardGlass(isDark: boolean): string {
-    return isDark ? '#F21C1C1E' : '#F2FFFFFF';
+    return isDark ? '#F21B2B2C' : '#F2FFFEF6';
   }
 
   // Dock material.
   static glass(isDark: boolean): string {
-    return isDark ? '#FA1E1E20' : '#FAFFFFFF';
+    return isDark ? '#FA1B2B2C' : '#FAFFFEF6';
   }
 
   static glassStroke(isDark: boolean): string {
@@ -61,24 +55,24 @@ export class C {
   }
 
   static fill(isDark: boolean): string {
-    return isDark ? '#2C2C2E' : '#F2F3F5';
+    return C.cardSoft(isDark);
   }
 
   static fillStrong(isDark: boolean): string {
-    return isDark ? '#3A3A3C' : '#E5E6EA';
+    return isDark ? '#304341' : '#E7F3EC';
   }
 
   // Text hierarchy.
   static text(isDark: boolean): string {
-    return isDark ? '#FFFFFF' : '#101114';
+    return isDark ? C.cream : '#183A38';
   }
 
   static text2(isDark: boolean): string {
-    return isDark ? '#C7C7CC' : '#4A4A4F';
+    return isDark ? '#B1C7C3' : '#466360';
   }
 
   static text3(isDark: boolean): string {
-    return isDark ? '#8E8E93' : '#8A8A8F';
+    return isDark ? '#9AAEAB' : '#586D69';
   }
 
   static text4(isDark: boolean): string {
@@ -86,15 +80,19 @@ export class C {
   }
 
   static line(isDark: boolean): string {
-    return isDark ? '#2A2A2C' : '#E4E4E9';
+    return isDark ? '#304341' : '#E8E9D7';
   }
 
   static lineStrong(isDark: boolean): string {
     return isDark ? '#3A3A3C' : '#D6D6DB';
   }
 
+  static brandText(isDark: boolean): string {
+    return isDark ? C.brand : C.brandDeep;
+  }
+
   static brandSoft(isDark: boolean): string {
-    return isDark ? '#333D6EF7' : '#E8EEFF';
+    return isDark ? '#1B4542' : '#DAF4EF';
   }
 
   static greenSoft(isDark: boolean): string {

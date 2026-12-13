@@ -211,7 +211,7 @@ class _MessageDetailState extends State<_MessageDetail> {
               }
               return MessageBlockView(
                 block: doc.blocks[index - 1],
-                linkColor: colors.primary,
+                linkColor: colors.onPrimaryContainer,
                 secondaryColor: colors.onSurfaceVariant,
                 openLink: (link) async {
                   if (!await widget.openLink(link.toString()) &&

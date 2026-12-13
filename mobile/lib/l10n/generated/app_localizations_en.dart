@@ -3026,13 +3026,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get themeColorReset => 'Reset';
 
   @override
-  String get themeColorHexHint => 'Hex color (e.g. #3FDEB8)';
+  String get themeColorHexHint => 'Hex color (e.g. #81D8CF)';
 
   @override
-  String get themeColorInvalidHex => 'Enter a 6-digit hex color such as #3FDEB8.';
+  String get themeColorInvalidHex => 'Enter a 6-digit hex color such as #81D8CF.';
 
   @override
   String get themeColorPreview => 'Preview';
+
+  @override
+  String get themeColorTiffanyCream => 'Tiffany Blue and Cream';
 
   @override
   String get themeColorMint => 'Mint';

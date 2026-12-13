@@ -43,8 +43,8 @@ export struct LaunchSplash {
         .linearGradient({
           angle: 180,
           colors: this.isDark
-            ? [['#05080F', 0], ['#0A1220', 55], ['#05080F', 100]]
-            : [['#FFFFFF', 0], ['#F4F7FF', 58], ['#EDF2FC', 100]]
+            ? [[C.bg(true), 0], [C.card(true), 55], [C.bg(true), 100]]
+            : [[C.cream, 0], [C.card(false), 58], [C.brandSoft(false), 100]]
         })
 
       Column() {
@@ -56,7 +56,7 @@ export struct LaunchSplash {
             .borderRadius(26)
             .shadow({
               radius: 30,
-              color: this.isDark ? '#66000000' : '#1A0A59F7',
+              color: this.isDark ? '#66000000' : '#2615645E',
               offsetX: 0,
               offsetY: 14
             })
@@ -75,7 +75,7 @@ export struct LaunchSplash {
           Text('For Harmony NEXT')
             .fontSize(TextStyles.caption)
             .fontWeight(FontWeight.Medium)
-            .fontColor(C.brand)
+            .fontColor(C.brandText(this.isDark))
             .letterSpacing(1.6)
             .margin({ top: 6 })
 

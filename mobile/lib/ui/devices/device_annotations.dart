@@ -142,7 +142,7 @@ class _DeviceAnnotationsEditorState extends State<_DeviceAnnotationsEditor> {
                         border: Border.all(
                           width: key == _tag ? 2 : 1,
                           color: key == _tag
-                              ? colorScheme.primary
+                              ? colorScheme.onPrimaryContainer
                               : colorScheme.outline,
                         ),
                       ),

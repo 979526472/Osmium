@@ -547,8 +547,8 @@ struct Index {
         .linearGradient({
           angle: 180,
           colors: this.isDark
-            ? [['#05080F', 0], ['#0B1220', 55], ['#05080F', 100]]
-            : [['#FFFFFF', 0], ['#F3F6FD', 55], ['#E9EEF9', 100]]
+            ? [[C.bg(true), 0], [C.card(true), 55], [C.bg(true), 100]]
+            : [[C.cream, 0], [C.card(false), 55], [C.brandSoft(false), 100]]
         })
 
       Scroll() {
@@ -745,7 +745,7 @@ struct Index {
             Text(this.tr('保存'))
               .fontSize(TextStyles.body2)
               .fontWeight(FontWeight.Medium)
-              .fontColor(Color.White)
+              .fontColor(C.onBrand)
               .padding({ left: 16, right: 16, top: 7, bottom: 7 })
               .borderRadius(16)
               .backgroundColor(C.brand)

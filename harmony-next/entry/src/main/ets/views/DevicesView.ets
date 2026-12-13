@@ -160,7 +160,7 @@ export struct DevicesView {
         icon: 'search',
         buttonSize: 38,
         iconSize: 21,
-        fg: this.searchOpen ? C.brand : C.text2(this.isDark),
+        fg: this.searchOpen ? C.brandText(this.isDark) : C.text2(this.isDark),
         bg: Color.Transparent,
         onTap: () => {
           this.searchOpen = !this.searchOpen;
@@ -573,7 +573,7 @@ export struct DevicesView {
                 LoadingProgress()
                   .width(28)
                   .height(28)
-                  .color(C.brand)
+                  .color(C.brandText(this.isDark))
                 Text(this.tr('正在同步设备'))
                   .fontSize(TextStyles.caption)
                   .fontColor(C.text3(this.isDark))

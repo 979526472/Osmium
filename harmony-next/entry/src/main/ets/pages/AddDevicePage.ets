@@ -60,7 +60,7 @@ struct AddDevicePage {
         Text(index)
           .fontSize(11)
           .fontWeight(FontWeight.Medium)
-          .fontColor(active ? C.brand : C.text3(this.isDark))
+          .fontColor(active ? C.brandText(this.isDark) : C.text3(this.isDark))
       }
       .width(22)
       .height(22)
@@ -173,13 +173,13 @@ struct AddDevicePage {
               AppIcon({
                 name: 'link',
                 iconSize: 17,
-                color: this.ready() ? Color.White : C.text3(this.isDark),
+                color: this.ready() ? C.onBrand : C.text3(this.isDark),
                 strokeWidth: 2
               })
               Text(this.ready() ? this.tr('连接并添加') : this.tr('输入 9 位设备码'))
                 .fontSize(TextStyles.body2)
                 .fontWeight(FontWeight.Medium)
-                .fontColor(this.ready() ? Color.White : C.text3(this.isDark))
+                .fontColor(this.ready() ? C.onBrand : C.text3(this.isDark))
             }
             .justifyContent(FlexAlign.Center)
             .width('100%')

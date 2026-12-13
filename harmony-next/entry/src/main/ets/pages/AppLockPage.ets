@@ -233,7 +233,7 @@ struct AppLockPage {
       Text(this.tr('设置密码'))
         .fontSize(16)
         .fontWeight(FontWeight.Medium)
-        .fontColor(Color.White)
+        .fontColor(C.onBrand)
         .textAlign(TextAlign.Center)
         .width('100%')
         .height(50)

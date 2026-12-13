@@ -4863,6 +4863,7 @@ abstract class AppLocalizations {
   String get themeColorHexHint;
   String get themeColorInvalidHex;
   String get themeColorPreview;
+  String get themeColorTiffanyCream;
   String get themeColorMint;
   String get themeColorSkyBlue;
   String get themeColorIndigo;

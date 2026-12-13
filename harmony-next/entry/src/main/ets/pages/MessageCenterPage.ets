@@ -124,7 +124,7 @@ struct MessageCenterPage {
                 .fontWeight(run.bold ? FontWeight.Bold : FontWeight.Normal)
                 .fontStyle(run.italic ? FontStyle.Italic : FontStyle.Normal)
                 .fontFamily(run.code || block.kind === 'code' ? 'monospace' : 'sans-serif')
-                .fontColor(MessageCenter.https(run.link) ? C.brand : C.text(this.isDark))
+                .fontColor(MessageCenter.https(run.link) ? C.brandText(this.isDark) : C.text(this.isDark))
                 .decoration({ type: MessageCenter.https(run.link) ? TextDecorationType.Underline : TextDecorationType.None })
                 .onClick(() => this.openLink(run.link))
             }

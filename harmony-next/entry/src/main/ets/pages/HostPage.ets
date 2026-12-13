@@ -292,10 +292,10 @@ struct HostPage {
         .layoutWeight(1)
 
         Row({ space: 4 }) {
-          AppIcon({ name: 'refresh', iconSize: 14, color: C.brand, strokeWidth: 2 })
+          AppIcon({ name: 'refresh', iconSize: 14, color: C.brandText(this.isDark), strokeWidth: 2 })
           Text(this.tr('换一个'))
             .fontSize(TextStyles.tiny)
-            .fontColor(C.brand)
+            .fontColor(C.brandText(this.isDark))
         }
         .padding({ left: 10, right: 10, top: 6, bottom: 6 })
         .borderRadius(14)
@@ -313,11 +313,11 @@ struct HostPage {
           .layoutWeight(1)
 
         Row({ space: 6 }) {
-          AppIcon({ name: 'copy', iconSize: 15, color: Color.White, strokeWidth: 2 })
+          AppIcon({ name: 'copy', iconSize: 15, color: C.onBrand, strokeWidth: 2 })
           Text(this.tr('复制'))
             .fontSize(TextStyles.body2)
             .fontWeight(FontWeight.Medium)
-            .fontColor(Color.White)
+            .fontColor(C.onBrand)
         }
         .height(36)
         .padding({ left: 14, right: 14 })

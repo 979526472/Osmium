@@ -1076,7 +1076,7 @@ struct SessionPage {
               .placeholderColor('#7C8BA1')
               .backgroundColor('#1AFFFFFF')
               .borderRadius(13)
-              .caretColor('#4C8DFF')
+              .caretColor(C.brand)
               .enterKeyType(EnterKeyType.Send)
               .onChange((value: string) => {
                 this.keyText = value;
@@ -1102,7 +1102,7 @@ struct SessionPage {
             Text(this.tr('发送'))
               .fontSize(13)
               .fontWeight(FontWeight.Medium)
-              .fontColor(Color.White)
+              .fontColor(C.onBrand)
               .textAlign(TextAlign.Center)
               .width(64)
               .height(44)
@@ -1127,10 +1127,10 @@ struct SessionPage {
       if (!this.hud) {
         Column() {
           Row({ space: 6 }) {
-            AppIcon({ name: 'chevronUp', iconSize: 13, color: '#DCE8FF', strokeWidth: 2 })
+            AppIcon({ name: 'chevronUp', iconSize: 13, color: C.brandLight, strokeWidth: 2 })
             Text(this.tr('显示控制'))
               .fontSize(11)
-              .fontColor('#DCE8FF')
+              .fontColor(C.brandLight)
           }
           .padding({ left: 12, right: 13, top: 8, bottom: 8 })
           .borderRadius(11)
@@ -1152,7 +1152,7 @@ struct SessionPage {
           LoadingProgress()
             .width(42)
             .height(42)
-            .color('#4C8DFF')
+            .color(C.brand)
           Text(this.tr(this.phaseDetail))
             .fontSize(15)
             .fontWeight(FontWeight.Medium)
@@ -1205,7 +1205,7 @@ struct SessionPage {
             Text(this.tr('重试'))
               .fontSize(14)
               .fontWeight(FontWeight.Medium)
-              .fontColor(Color.White)
+              .fontColor(C.onBrand)
               .textAlign(TextAlign.Center)
               .layoutWeight(1)
               .height(44)

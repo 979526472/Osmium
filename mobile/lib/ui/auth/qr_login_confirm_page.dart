@@ -317,7 +317,7 @@ class _QrLoginConfirmPageState extends ConsumerState<QrLoginConfirmPage> {
               child: Icon(
                 Icons.desktop_windows_rounded,
                 size: 34,
-                color: colors.primary,
+                color: colors.onPrimaryContainer,
               ),
             ),
             const SizedBox(height: 16),

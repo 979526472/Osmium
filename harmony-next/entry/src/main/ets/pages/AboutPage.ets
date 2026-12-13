@@ -80,7 +80,7 @@ struct AboutPage {
       Text(index + '.')
         .fontSize(TextStyles.body2)
         .fontWeight(FontWeight.Medium)
-        .fontColor(C.brand)
+        .fontColor(C.brandText(this.isDark))
         .width(16)
       Text(this.tr(text))
         .fontSize(TextStyles.body2)

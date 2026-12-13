@@ -152,7 +152,8 @@ class OsmiumSettings {
   final bool unlockBitrate;
   final VideoCodecPref codecPref;
 
-  static const int defaultThemeColorArgb = 0xFF2F80ED;
+  static const int defaultThemeColorArgb = 0xFF81D8CF;
+  static const int skyBlueArgb = 0xFF2F80ED;
   static const int defaultMaxBitrateKbps = 150000;
   static const int unlockedMaxBitrateKbps = 500000;
   static const double minCursorScale = 0.5;
@@ -402,6 +403,7 @@ class OsmiumSettings {
     'networkOsdSize': networkOsdSize.index,
     'themePreference': themePreference.index,
     'themeColorArgb': themeColorArgb,
+    'useDefaultThemeColor': themeColorArgb == defaultThemeColorArgb,
     'languagePreference': languagePreference.name,
     'sharedClipboardEnabled': sharedClipboardEnabled,
     'clipboardInlineMb': clipboardInlineMb,
@@ -427,6 +429,10 @@ class OsmiumSettings {
 
   static int _themeColorArgbFromJson(Map<String, dynamic> json) {
     final raw = json['themeColorArgb'];
+    final useDefault = json['useDefaultThemeColor'];
+    if (useDefault == true || (useDefault == null && raw == skyBlueArgb)) {
+      return defaultThemeColorArgb;
+    }
     if (raw is int) return normalizeThemeColorArgb(raw);
     if (raw is num) return normalizeThemeColorArgb(raw.toInt());
     if (raw is String) {

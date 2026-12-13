@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="osmium_launch_background">#101218</color>
+    <color name="osmium_launch_background">#101C1D</color>
 
     <style name="OsmiumWindowTheme" parent="@android:style/Theme.Black.NoTitleBar">
         <item name="android:windowBackground">@color/osmium_launch_background</item>

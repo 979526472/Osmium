@@ -92,7 +92,7 @@ struct LanguagePage {
         Text(this.badge(option.code))
           .fontSize(14)
           .fontWeight(FontWeight.Medium)
-          .fontColor(this.lang === option.code ? C.brand : C.text2(this.isDark))
+          .fontColor(this.lang === option.code ? C.brandText(this.isDark) : C.text2(this.isDark))
       }
       .width(38)
       .height(38)
@@ -117,7 +117,7 @@ struct LanguagePage {
             .height(22)
             .borderRadius(11)
             .backgroundColor(C.brand)
-          AppIcon({ name: 'check', iconSize: 12, color: Color.White, strokeWidth: 2.4 })
+          AppIcon({ name: 'check', iconSize: 12, color: C.onBrand, strokeWidth: 2.4 })
         }
         .width(22)
         .height(22)

@@ -70,7 +70,7 @@ export struct QuickLaunchView {
     Text(this.tr(item))
       .fontSize(TextStyles.body2)
       .fontWeight(this.category === item ? FontWeight.Medium : FontWeight.Normal)
-      .fontColor(this.category === item ? Color.White : C.text2(this.isDark))
+      .fontColor(this.category === item ? C.onBrand : C.text2(this.isDark))
       .height(34)
       .padding({ left: 14, right: 14 })
       .borderRadius(17)
@@ -117,7 +117,7 @@ export struct QuickLaunchView {
 
       if (this.canLaunch(app)) {
         Stack() {
-          AppIcon({ name: 'play', iconSize: 16, color: C.brand, strokeWidth: 2 })
+          AppIcon({ name: 'play', iconSize: 16, color: C.brandText(this.isDark), strokeWidth: 2 })
         }
         .width(32)
         .height(32)
@@ -175,7 +175,7 @@ export struct QuickLaunchView {
       Text(this.tr('刷新列表'))
         .fontSize(TextStyles.body2)
         .fontWeight(FontWeight.Medium)
-        .fontColor(Color.White)
+        .fontColor(C.onBrand)
         .height(44)
         .padding({ left: 28, right: 28 })
         .borderRadius(14)
@@ -224,7 +224,7 @@ export struct QuickLaunchView {
                 LoadingProgress()
                   .width(26)
                   .height(26)
-                  .color(C.brand)
+                  .color(C.brandText(this.isDark))
                 Text(this.tr('正在同步快捷启动'))
                   .fontSize(TextStyles.caption)
                   .fontColor(C.text3(this.isDark))

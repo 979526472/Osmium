@@ -454,7 +454,7 @@ struct QrScanPage {
                 AppIcon({
                   name: this.starting ? 'camera' : 'alert',
                   iconSize: 30,
-                  color: '#8FB4E8',
+                  color: C.brand,
                   strokeWidth: 1.6
                 })
               }
@@ -515,10 +515,10 @@ struct QrScanPage {
               .borderRadius(2)
               .linearGradient({
                 angle: 90,
-                colors: [['#000A59F7', 0.0], ['#CC0A59F7', 0.25], ['#FF4C8DFF', 0.5],
-                  ['#CC0A59F7', 0.75], ['#000A59F7', 1.0]]
+                colors: [['#0081D8CF', 0.0], ['#CC81D8CF', 0.25], [C.brandLight, 0.5],
+                  ['#CC81D8CF', 0.75], ['#0081D8CF', 1.0]]
               })
-              .shadow({ radius: 8, color: '#660A59F7', offsetX: 0, offsetY: 0 })
+              .shadow({ radius: 8, color: '#6681D8CF', offsetX: 0, offsetY: 0 })
               .offset({ x: 0, y: this.scanOffset - 75 })
               .animation({ duration: 1900, curve: Curve.Linear, iterations: -1, playMode: PlayMode.Alternate })
               .onAppear(() => {
@@ -531,7 +531,7 @@ struct QrScanPage {
 
         Text(this.tr('扫描电脑端 Osmium 显示的设备二维码'))
           .fontSize(13)
-          .fontColor('#C4DAF5FF')
+          .fontColor(C.cream)
           .margin({ top: 26 })
 
         Text(this.tr('自动完成设备发现与安全配对'))
@@ -543,7 +543,7 @@ struct QrScanPage {
           Button(this.tr('使用系统扫码'))
             .fontSize(14)
             .fontWeight(FontWeight.Medium)
-            .fontColor(Color.White)
+            .fontColor(C.onBrand)
             .height(44)
             .padding({ left: 24, right: 24 })
             .borderRadius(22)
@@ -558,7 +558,7 @@ struct QrScanPage {
               AppIcon({
                 name: this.torch ? 'sun' : 'bolt',
                 iconSize: 19,
-                color: this.torch ? C.orange : '#CFE0FF',
+                color: this.torch ? C.orange : C.brandLight,
                 strokeWidth: 1.9
               })
             }
@@ -575,7 +575,7 @@ struct QrScanPage {
 
           Column({ space: 7 }) {
             Stack() {
-              AppIcon({ name: 'folder', iconSize: 19, color: '#CFE0FF', strokeWidth: 1.9 })
+              AppIcon({ name: 'folder', iconSize: 19, color: C.brandLight, strokeWidth: 1.9 })
             }
             .width(46)
             .height(46)
@@ -590,7 +590,7 @@ struct QrScanPage {
 
           Column({ space: 7 }) {
             Stack() {
-              AppIcon({ name: 'keyboard', iconSize: 19, color: '#CFE0FF', strokeWidth: 1.9 })
+              AppIcon({ name: 'keyboard', iconSize: 19, color: C.brandLight, strokeWidth: 1.9 })
             }
             .width(46)
             .height(46)

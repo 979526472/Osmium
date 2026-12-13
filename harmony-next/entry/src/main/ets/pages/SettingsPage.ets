@@ -177,7 +177,7 @@ struct SettingsPage {
         Text(this.tr('保存'))
           .fontSize(TextStyles.body2)
           .fontWeight(FontWeight.Medium)
-          .fontColor(Color.White)
+          .fontColor(C.onBrand)
           .padding({ left: 16, right: 16, top: 7, bottom: 7 })
           .borderRadius(16)
           .backgroundColor(C.brand)
@@ -226,7 +226,7 @@ struct SettingsPage {
         AppIcon({
           name: icon,
           iconSize: 17,
-          color: this.glassLevel === level ? C.brand : C.text2(this.isDark),
+          color: this.glassLevel === level ? C.brandText(this.isDark) : C.text2(this.isDark),
           strokeWidth: 1.9
         })
       }
@@ -256,7 +256,7 @@ struct SettingsPage {
             color: this.isDark ? '#59616F' : '#C4CCD8'
           })
         if (this.glassLevel === level) {
-          AppIcon({ name: 'check', iconSize: 12, color: Color.White, strokeWidth: 2.4 })
+          AppIcon({ name: 'check', iconSize: 12, color: C.onBrand, strokeWidth: 2.4 })
         }
       }
       .width(22)

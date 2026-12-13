@@ -368,9 +368,7 @@ class _TouchSchemePickerOverlayState extends State<TouchSchemePickerOverlay>
     final headerBg = isDark
         ? const Color(0xF5191C24)
         : const Color(0xF7FFFFFF);
-    final bodyBg = isDark
-        ? const Color(0xF2101218)
-        : const Color(0xF5F4F6FA);
+    final bodyBg = OsmiumColors.pageBg(isDark).withAlpha(isDark ? 242 : 245);
 
     final q = _query.trim().toLowerCase();
     final filtered = widget.presets.where((p) {

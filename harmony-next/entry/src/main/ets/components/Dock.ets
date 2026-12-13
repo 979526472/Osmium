@@ -89,19 +89,19 @@ export struct BottomDock {
   }
 
   private accent(): string {
-    return this.isDark ? '#5B93FF' : C.brand;
+    return this.isDark ? C.brand : C.onBrand;
   }
 
   private idle(): string {
-    return this.isDark ? '#A9A9B0' : '#6E6E76';
+    return C.text2(this.isDark);
   }
 
   private pillFill(): string {
-    return this.isDark ? '#2B3566' : '#E4ECFF';
+    return this.isDark ? C.brandSoft(true) : C.brand;
   }
 
   private dockFill(): string {
-    return this.isDark ? '#252529' : '#FFFFFF';
+    return C.card(this.isDark);
   }
 
   private clampFraction(value: number): number {

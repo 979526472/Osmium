@@ -348,7 +348,16 @@ class _HomeShellState extends ConsumerState<HomeShell>
         ? bottomPad + 16
         : bottomPad + _dockBottomGap + _dockHeight + 16;
     final keyboardOpen = media.viewInsets.bottom > 0;
-    final colors = MiuixTheme.of(context).colors;
+    final theme = MiuixTheme.of(context);
+    final colors = theme.colors;
+    final isDark = theme.brightness == Brightness.dark;
+    final useTiffanyPill = OsmiumColors.usesTiffanyCream && !isDark;
+    final selectedColor = useTiffanyPill
+        ? colors.onPrimary
+        : colors.onPrimaryContainer;
+    final indicatorColor = useTiffanyPill
+        ? colors.primary
+        : colors.primary.withValues(alpha: 0.14);
     final tabs = [
       (kind: _NavIconKind.devices, label: context.l10n.tabDevices),
       (kind: _NavIconKind.launch, label: context.l10n.tabLaunch),
@@ -418,15 +427,13 @@ class _HomeShellState extends ConsumerState<HomeShell>
                         excludeFromSemantics: true,
                       ),
                     ),
-                    indicatorColor: colors.primary.withValues(alpha: 0.14),
-                    selectedIconTheme: IconThemeData(color: colors.primary),
+                    indicatorColor: indicatorColor,
+                    selectedIconTheme: IconThemeData(color: selectedColor),
                     unselectedIconTheme: IconThemeData(
                       color: colors.onSurface.withValues(alpha: 0.60),
                     ),
                     selectedLabelTextStyle: TextStyle(
-                      color: OsmiumColors.brand(
-                        MiuixTheme.of(context).brightness == Brightness.dark,
-                      ),
+                      color: selectedColor,
                       fontWeight: FontWeight.w600,
                     ),
                     unselectedLabelTextStyle: TextStyle(
@@ -471,10 +478,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                                 _dockHeight / 2,
                               ),
                               border: Border.all(
-                                color: OsmiumColors.glassBorder(
-                                  MiuixTheme.of(context).brightness ==
-                                      Brightness.dark,
-                                ),
+                                color: OsmiumColors.glassBorder(isDark),
                                 width: 0.9,
                               ),
                             ),
@@ -486,13 +490,11 @@ class _HomeShellState extends ConsumerState<HomeShell>
                                 cornerRadius: _dockHeight / 2,
                                 smoothing: 0.25,
                               ),
-                              selectedColor: colors.primary,
-                              indicatorColor: colors.primary.withValues(
-                                alpha: 0.14,
-                              ),
-                              indicatorPressedColor: colors.primary.withValues(
-                                alpha: 0.20,
-                              ),
+                              selectedColor: selectedColor,
+                              indicatorColor: indicatorColor,
+                              indicatorPressedColor: useTiffanyPill
+                                  ? colors.primaryVariant
+                                  : colors.primary.withValues(alpha: 0.20),
                               unselectedColor: colors.onSurface.withValues(
                                 alpha: 0.56,
                               ),
