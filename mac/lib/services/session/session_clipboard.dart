@@ -9,6 +9,7 @@ import 'package:osmium_clipboard/clipboard_source.dart';
 
 import '../engine/platform_bridge.dart';
 import 'aux_channel.dart';
+import 'received_file_folders.dart';
 
 typedef _ClipboardFileOffer = ({
   int local,
@@ -282,13 +283,17 @@ class SessionClipboard {
       final target = await Directory(absoluteDirectory).resolveSymbolicLinks();
       final directory = staging = await Directory(target).createTemp('.osmium-receive-');
       if (offer != _incomingOffer) return false;
-      return await _downloadFiles(
+      final saved = await _downloadFiles(
         offer,
         directory,
         () => _platform.publishStagedClipboardFiles(
           target, directory.path.split('/').last, offer.manifest.roots,
         ),
       );
+      if (saved) {
+        ReceivedFileFolders.reveal('${target == '/' ? '' : target}/${offer.manifest.roots.first}');
+      }
+      return saved;
     } on FileSystemException {
       _setIncomingFileStatus('failed');
       return false;

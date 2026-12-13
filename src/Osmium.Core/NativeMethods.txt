@@ -44,6 +44,7 @@ GlobalUnlock
 InitiateSystemShutdownExW
 IsClipboardFormatAvailable
 IsIconic
+IsWindow
 IsWindowVisible
 LocalFree
 LookupPrivilegeValueW
@@ -71,6 +72,7 @@ SetForegroundWindow
 SetTokenInformation
 SetWindowsHookExW
 ShowWindow
+ShowWindowAsync
 SystemParametersInfoW
 TerminateProcess
 UnhookWindowsHookEx

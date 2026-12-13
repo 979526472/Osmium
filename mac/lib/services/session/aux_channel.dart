@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../core/models/osmium_settings.dart' show FileTransferDirection;
 import 'pinned_clipboard_file.dart';
+import 'received_file_folders.dart';
 
 export 'package:osmium_clipboard/clipboard_control.dart'
     show ClipboardCopyHistory, ClipboardStamp;
@@ -1763,6 +1764,7 @@ class AuxTransferChannel {
             await batchDir.delete(recursive: true);
             return false;
           }
+          ReceivedFileFolders.reveal(savedPaths.first);
           _filesReceivedCtrl.add(savedPaths.toList());
           _progressCtrl.add(
             AuxTransferProgressEvent(
@@ -1986,7 +1988,9 @@ class AuxTransferChannel {
 
   void _sendTransferStart(_OutgoingTransfer tr) {
     final nameBytes = utf8.encode(tr.summaryName);
-    final buf = Uint8List(24 + nameBytes.length + (tr.grant == 0 ? 0 : 4));
+    final directUpload = tr.type == AuxTransferType.fileBatch;
+    final extra = directUpload ? 5 : (tr.grant == 0 ? 0 : 4);
+    final buf = Uint8List(24 + nameBytes.length + extra);
     final bd = ByteData.sublistView(buf);
     bd.setUint8(0, _kindTransferStart);
     bd.setUint32(1, tr.id, Endian.little);
@@ -1996,8 +2000,11 @@ class AuxTransferChannel {
     bd.setInt32(18, tr.itemCount, Endian.little);
     bd.setUint16(22, nameBytes.length, Endian.little);
     buf.setAll(24, nameBytes);
-    if (tr.grant != 0)
+    if (directUpload) {
+      buf[24 + nameBytes.length + 4] = 1;
+    } else if (tr.grant != 0) {
       bd.setUint32(24 + nameBytes.length, tr.grant, Endian.little);
+    }
     _sendRaw(buf);
   }
 

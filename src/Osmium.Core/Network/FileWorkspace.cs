@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using Osmium.Core.Services;
 
 namespace Osmium.Core.Network;
 
@@ -101,6 +102,8 @@ public sealed class FileWorkspace : IDisposable
 
     public Task CreateRemoteFolderAsync(string path, CancellationToken cancellationToken) =>
         RequestAsync(new(NextId(), "mkdir", path), cancellationToken);
+
+    public static IDisposable DeferFolderReveal(string directory) => ReceivedFileFolders.Begin(directory);
 
     public async Task<string> UploadAsync(string source, string target, long size, Action<long> progress,
         Action<string> destination, CancellationToken cancellationToken)
@@ -556,6 +559,7 @@ internal sealed class WorkspaceFileSink : IDisposable
     private readonly Action<long>? _progress;
     private readonly TaskCompletionSource<string?> _finished;
     private readonly Action? _verifyDestination;
+    private readonly ReceivedFileFolders.Receipt _receipt;
     private bool _committed;
 
     public WorkspaceFileSink(string destination, Func<bool> canWrite, Action<long>? progress,
@@ -566,8 +570,10 @@ internal sealed class WorkspaceFileSink : IDisposable
         _progress = progress;
         _finished = finished;
         _verifyDestination = verifyDestination;
-        _temporaryPath = Path.Combine(Path.GetDirectoryName(destination)!, $".osmium-incoming-{Guid.NewGuid():N}");
+        string directory = Path.GetDirectoryName(destination)!;
+        _temporaryPath = Path.Combine(directory, $".osmium-incoming-{Guid.NewGuid():N}");
         _output = new FileStream(_temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 128 * 1024);
+        _receipt = ReceivedFileFolders.Begin(directory);
     }
 
     public bool CanWrite => _canWrite();
@@ -593,6 +599,7 @@ internal sealed class WorkspaceFileSink : IDisposable
     {
         try { _output.Dispose(); }
         catch (IOException) { }
+        _receipt.Finish(_committed);
         if (_committed) return;
         try { File.Delete(_temporaryPath); }
         catch (IOException) { }
