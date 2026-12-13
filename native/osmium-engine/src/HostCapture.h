@@ -16,6 +16,8 @@
 
 namespace osmium
 {
+    class HostDisplayMirror;
+
     struct CapturedFrame
     {
         std::vector<uint8_t> pixels;
@@ -66,6 +68,8 @@ namespace osmium
         }
 
         ID3D11Device* GetDevice() const { return m_Device.Get(); }
+        void SetMirror(HostDisplayMirror* mirror) { m_Mirror = mirror; }
+        void PresentMirror(uint64_t deadlineUs);
         bool CaptureNextFrame(CapturedFrame& outFrame, int initialWaitMs, bool preferPqHdr = false,
                               const std::atomic<bool>* privacyScreenActive = nullptr, int cachedFrameWaitMs = -1,
                               uint64_t pairDeadlineMs = 0, const std::function<void()>& beforeBlockingAcquire = {});
@@ -156,6 +160,7 @@ namespace osmium
         DEVMODEW m_DuplicationDisplayMode{};
         uint64_t m_LastDisplayModeCheckMs = 0;
         std::wstring m_DeviceName;
+        HostDisplayMirror* m_Mirror = nullptr;
         bool m_OutputIsHdr = false;
         DXGI_COLOR_SPACE_TYPE m_OutputColorSpace = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
         float m_SdrWhiteScale = 1.0f;

@@ -530,6 +530,11 @@ public static partial class NativeMethods
     public static partial int Osmium_EndHostDisplayBehavior(uint slotId);
 
     [LibraryImport(DllName)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.AssemblyDirectory | DllImportSearchPath.System32)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial int Osmium_RunDisplayRecovery(nuint pipe, nuint ready, nuint owner);
+
+    [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial int Osmium_RunSystemService();
 
@@ -734,9 +739,11 @@ public static partial class NativeMethods
         in OsmiumClientConfig negotiatedClientProfile,
         in OsmiumHostCallbacks callbacks,
         out IntPtr outHostHandle,
-        bool fixedFrameRate = false)
+        bool fixedFrameRate = false,
+        bool mirrorPhysicalDisplay = false)
     {
-        int result = StartHostSessionBinding.Value(transport, in config, in negotiatedClientProfile, in callbacks, out outHostHandle);
+        var start = mirrorPhysicalDisplay ? StartMirroredHostSessionBinding.Value : StartHostSessionBinding.Value;
+        int result = start(transport, in config, in negotiatedClientProfile, in callbacks, out outHostHandle);
         if (result != 0 && outHostHandle != IntPtr.Zero && fixedFrameRate)
         {
             try { Osmium_HostSetFixedFrameRate(outHostHandle, 1); }
@@ -1077,6 +1084,11 @@ public static partial class NativeMethods
 
     private static readonly Lazy<StartHostSessionExport> StartHostSessionBinding =
         new(() => GetEngineExport<StartHostSessionExport>(nameof(Osmium_StartHostSession)));
+
+    private static readonly Lazy<StartHostSessionExport> StartMirroredHostSessionBinding =
+        new(() => NativeLibrary.TryGetExport(EngineModule.Value, "Osmium_StartMirroredHostSession", out var address)
+            ? Marshal.GetDelegateForFunctionPointer<StartHostSessionExport>(address)
+            : StartHostSessionBinding.Value);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     private delegate int StartClientEmbeddedExport(

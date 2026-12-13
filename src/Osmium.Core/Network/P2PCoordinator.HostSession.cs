@@ -1312,8 +1312,14 @@ public sealed partial class P2PCoordinator : IDisposable
                 }
                 if (!EffectiveAllowRemoteControl || (!viewOnly && !EffectiveAllowInputControl)) return;
                 lifetime.ThrowIfCancellationRequested();
+                bool mirrorDisplay = displayBehavior == HostDisplayBehavior.Mirrored &&
+                    WindowsCompatibility.SupportsVirtualDisplay && !_settings.IsServiceHostMode &&
+                    !isWebClient && !viewOnly && hostEncrypt && args.SameAccountVerified &&
+                    _account.IsLoggedIn && _signaling.IsAccountAuthenticated &&
+                    !string.IsNullOrWhiteSpace(args.ControllerUserId) &&
+                    string.Equals(args.ControllerUserId, _account.CurrentUserId, StringComparison.Ordinal);
                 if (NativeMethods.Osmium_StartHostSession(transport, in hostCfg, in negotiatedProfile, in callbacks,
-                        out startingHostHandle, fixedFrameRate: s.HostFixedFrameRate) == 0 ||
+                        out startingHostHandle, fixedFrameRate: s.HostFixedFrameRate, mirrorPhysicalDisplay: mirrorDisplay) == 0 ||
                     startingHostHandle == IntPtr.Zero)
                 {
                     Interlocked.Exchange(ref _hostAuxChannel, null)?.Dispose();
@@ -1408,8 +1414,19 @@ public sealed partial class P2PCoordinator : IDisposable
                     startedHost = true;
                     startingHostHandle = IntPtr.Zero;
                     startingDisplaySlot = null;
-                    EnableSessionVirtualDisplayLocked(hostHandle, args.ControllerUserId, hostEncrypt,
-                        displayBehavior != HostDisplayBehavior.Only && !isWebClient && hostCfg.AllowInputControl != 0);
+                    if (mirrorDisplay)
+                    {
+                        if (_account.IsLoggedIn && _signaling.IsAccountAuthenticated &&
+                            string.Equals(args.ControllerUserId, _account.CurrentUserId, StringComparison.Ordinal))
+                            _sessionVirtualDisplayAccountId = args.ControllerUserId;
+                        else
+                            NativeMethods.Osmium_HostSetSessionVirtualDisplayPermission(hostHandle, 0);
+                    }
+                    else
+                    {
+                        EnableSessionVirtualDisplayLocked(hostHandle, args.ControllerUserId, hostEncrypt,
+                            displayBehavior != HostDisplayBehavior.Only && !isWebClient && hostCfg.AllowInputControl != 0);
+                    }
                     Volatile.Write(ref _activeHostPeerId, peerId);
                     _hostSessionEstablished = false;
                     _pendingHostSessionInfo = activeInfo;

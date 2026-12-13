@@ -13,6 +13,7 @@
 #include "GpuAdapterHelper.h"
 #include "UsbIpVirtualDevices.h"
 #include "VirtualDisplayManager.h"
+#include "HostDisplayMirror.h"
 #include "HostSystemAgent.h"
 #include "HostCapture.h"
 #include "WindowsCursor.h"
@@ -368,6 +369,8 @@ namespace
         std::string preferredEncoderGpuId;
         std::wstring targetDisplayDeviceName;
         bool isExtendedDisplay = false;
+        std::atomic<bool> allowMirroring{false};
+        std::atomic<int> mirroredIndex{-1};
         OsmiumClientConfig clientProfile{};
         OsmiumHostCallbacks callbacks{};
 
@@ -792,7 +795,7 @@ namespace
                 permitted = ctx->config.allowInputControl && !ctx->isExtendedDisplay &&
                             !ctx->sessionLocked && !ctx->secureDesktopActive &&
                             ctx->activeDisplayIndex == command->displayIndex &&
-                            !IsSessionVirtualDisplaySelected(ctx);
+                            !IsSessionVirtualDisplaySelected(ctx) && ctx->mirroredIndex.load() < 0;
             }
             if (permitted && settings.token != 0 && settings.token == command->displayToken)
             {
@@ -926,7 +929,7 @@ namespace
             secureDesktop = ctx->secureDesktopActive;
             desktopPairRequestId = ctx->desktopPairRequestId;
             desktopPairAllowed = !ctx->isExtendedDisplay && !locked && !secureDesktop &&
-                !IsSessionVirtualDisplaySelected(ctx) && !ctx->privacyScreen.IsActive();
+                !IsSessionVirtualDisplaySelected(ctx) && !ctx->privacyScreen.IsActive() && ctx->mirroredIndex.load() < 0;
             lastAct = ctx->lastActionMsg;
             lastActSeq = ctx->lastActionSeq;
             virtualAudioSeq = ctx->virtualAudioSeq;
@@ -2307,6 +2310,7 @@ namespace
         int32_t previousRoute = ctx->transport->GetTransportRoute();
         uint32_t previousMigration = ctx->transport->GetPathMigrationCount();
         bool pipelineInitialized = false;
+        HostDisplayMirror mirror(ctx->capture, ctx->privacyScreen.ActiveFlag(), ctx->stopFlag);
         HostVideoPipeline pipeline(ctx);
         const std::function<void()> beforeBlockingAcquire = [&pipeline] { pipeline.WaitForEncoder(); };
         uint64_t pipelineGeneration = 0;
@@ -2374,8 +2378,7 @@ namespace
 
         std::wstring attemptedVirtualName;
         bool attemptedDesktopPair = false;
-        auto reconfigurePipeline = [&](bool forceInitCapture, int32_t bitrateOverrideKbps = 0,
-                                       bool allowProfileIncrease = false) -> bool
+        auto openPipeline = [&](bool forceInitCapture, int32_t bitrateOverrideKbps, bool allowProfileIncrease) -> bool
         {
             pipeline.Reset();
             ++pipelineGeneration;
@@ -2398,6 +2401,27 @@ namespace
                 ApplyHostMouseModeLocked(ctx);
                 capCursor = ShouldCaptureHostCursor(ctx);
             }
+            if (ctx->allowMirroring && !desktopPairRequested && !sessionVirtualSelected && !mirror.Failed())
+            {
+                const int previous = dispIdx;
+                if (mirror.Configure(ctx->config, settings.width, settings.height, settings.fps, dispIdx, targetDeviceName))
+                {
+                    std::lock_guard lock(ctx->cfgMutex);
+                    ctx->mirroredIndex = mirror.Active() ? dispIdx : -1;
+                    if (ctx->activeDisplayIndex != previous || ctx->stopFlag || !ctx->allowMirroring)
+                        return false;
+                    ctx->sessionDisplayName = targetDeviceName;
+                    ctx->activeDisplayIndex = dispIdx;
+                    ctx->captureFpsLimit = 0;
+                    forceInitCapture = true;
+                }
+                if (mirror.Selected(dispIdx))
+                {
+                    targetDeviceName = mirror.Source();
+                    std::lock_guard lock(ctx->cfgMutex);
+                    if (ctx->activeDisplayIndex == dispIdx) ctx->sessionDisplayName = targetDeviceName;
+                }
+            }
             attemptedVirtualName = sessionVirtualSelected ? targetDeviceName : std::wstring{};
             attemptedDesktopPair = false;
 
@@ -2414,7 +2438,7 @@ namespace
                 const bool paired = desktopPairRequested && ctx->capture.InitializeDesktopPair(dispIdx);
                 if (!paired && !ctx->capture.Initialize(dispIdx, capCursor, targetDeviceName))
                 {
-                    if (!sessionVirtualSelected && !ctx->isExtendedDisplay &&
+                    if (!mirror.Selected(dispIdx) && !sessionVirtualSelected && !ctx->isExtendedDisplay &&
                         (ctx->targetDisplayDeviceName.empty() || targetDeviceName != ctx->targetDisplayDeviceName) &&
                         (dispIdx != 0 || !targetDeviceName.empty()) && ctx->capture.Initialize(0, capCursor))
                     {
@@ -2456,6 +2480,11 @@ namespace
                 ctx->textFocus.SetDisplayRect(ctx->capture.GetDesktopRect());
             }
             attemptedDesktopPair = ctx->capture.IsDesktopPair();
+            if (mirror.Selected(dispIdx) && !ctx->capture.HasDesktopDuplication())
+            {
+                pipelineFailReason = "HOST_CAPTURE_INIT_FAILED";
+                return false;
+            }
 
             ctx->injector.SetEnabled(ctx->config.allowInputControl != 0);
             ctx->capture.RefreshOutputHdrState();
@@ -2677,6 +2706,30 @@ namespace
             }
             NotifyHostStatusDirty(ctx, true, false);
             return true;
+        };
+
+        const auto restoreMirror = [&]
+        {
+            pipeline.Reset();
+            ctx->allowMirroring = false;
+            ctx->mirroredIndex = -1;
+            ctx->capture.Shutdown();
+            int index = -1;
+            std::wstring name;
+            mirror.Restore(index, name);
+            std::lock_guard lock(ctx->cfgMutex);
+            ctx->sessionDisplayName.clear();
+            ctx->activeDisplayIndex = index;
+            ctx->captureFpsLimit = 0;
+        };
+        const auto reconfigurePipeline = [&](bool forceInitCapture, int32_t bitrateOverrideKbps = 0,
+                                             bool allowProfileIncrease = false)
+        {
+            if (openPipeline(forceInitCapture, bitrateOverrideKbps, allowProfileIncrease)) return true;
+            if (!mirror.Active() || ctx->stopFlag) return false;
+            OSM_LOG_WARN("Mirror pipeline failed, retrying on physical display");
+            restoreMirror();
+            return openPipeline(true, bitrateOverrideKbps, false);
         };
 
         const auto reduceH264Resolution = [&](const char* reason)
@@ -2924,6 +2977,13 @@ namespace
         while (!ctx->stopFlag.load())
         {
             uint64_t loopStartUs = NowMicros();
+
+            if (mirror.Active() && (mirror.Failed() || !ctx->allowMirroring || mirror.Expired()))
+            {
+                restoreMirror();
+                ctx->reconfigNeeded.store(true);
+            }
+            if (mirror.TakePendingChange() && ctx->allowMirroring) ctx->reconfigNeeded.store(true);
 
             bool wantVirtMouse = false;
             {
@@ -3460,6 +3520,7 @@ namespace
                 }
                 if (desktopChanged)
                 {
+                    if (!curLocked && !curSecure && ctx->allowMirroring) ctx->reconfigNeeded.store(true);
                     if (wakeDisplayEnabled && curLocked)
                         HostSystemAgent::WakeDisplay(false);
                     OSM_LOG_INFO("Host desktop state: sessionLocked=%d secureDesktop=%d",
@@ -3500,9 +3561,16 @@ namespace
             }
 
             const bool privacyActive = ctx->privacyScreen.IsActive();
+            if (mirror.Active())
+            {
+                std::lock_guard lock(ctx->cfgMutex);
+                mirror.UpdateVisibility(privacyActive || ctx->sessionLocked || ctx->secureDesktopActive ||
+                    !mirror.Selected(ctx->activeDisplayIndex) || ctx->desktopPairRequested);
+            }
             if (privacyActive != lastPrivacyActivity)
             {
                 pipeline.Reset();
+                if (!privacyActive && ctx->allowMirroring) ctx->reconfigNeeded.store(true);
                 ctx->encoder.ForceKeyFrame();
                 lastPrivacyActivity = privacyActive;
                 NotifyHostStatusDirty(ctx);
@@ -3682,6 +3750,8 @@ namespace
                     pipeline.Submit(std::move(job), capFrame, inputFormat);
                     if (!pipeline.Parallel() && !finishEncoding()) return;
                 }
+                if (mirror.Active() && !privacyActive && !secureDesktop)
+                    ctx->capture.PresentMirror(nextFrameDeadlineUs + frameIntervalUs);
             }
 
             nowMs = NowMillis();
@@ -4182,7 +4252,8 @@ namespace
                         {
                             ctx->desktopPairRequestId = request.requestId;
                             const bool allowed = !ctx->sessionLocked && !ctx->secureDesktopActive &&
-                                !IsSessionVirtualDisplaySelected(ctx) && !ctx->privacyScreen.IsActive();
+                                !IsSessionVirtualDisplaySelected(ctx) && !ctx->privacyScreen.IsActive() &&
+                                ctx->mirroredIndex.load() < 0;
                             const bool enabled = request.enabled && allowed;
                             if (enabled != ctx->desktopPairRequested)
                             {
@@ -7511,7 +7582,8 @@ OSMIUM_API int32_t Osmium_WaitClientAuthHost(
     return 0;
 }
 
-OSMIUM_API int32_t Osmium_StartHostSession(
+static int32_t StartHostSessionImpl(
+    bool mirror,
     void* transport,
     const OsmiumHostConfig* config,
     const OsmiumClientConfig* negotiatedClientProfile,
@@ -7558,6 +7630,8 @@ OSMIUM_API int32_t Osmium_StartHostSession(
 
     const auto& profile = ctx->clientProfile;
     ctx->activeDisplayIndex = ctx->config.displayIndex;
+    ctx->allowMirroring = mirror && ctx->config.allowInputControl && !ctx->isExtendedDisplay &&
+        ctx->targetDisplayDeviceName.empty() && ctx->transport->IsEncryptionEnabled();
     ctx->requestedVideoSettings = {
         profile.targetWidth, profile.targetHeight, profile.fps, profile.bitrateKbps,
         profile.enableHdr != 0, profile.enableYuv444 != 0
@@ -7576,6 +7650,18 @@ OSMIUM_API int32_t Osmium_StartHostSession(
 
     *outHostHandle = ctx;
     return 1;
+}
+
+OSMIUM_API int32_t Osmium_StartHostSession(void* transport, const OsmiumHostConfig* config,
+    const OsmiumClientConfig* profile, const OsmiumHostCallbacks* callbacks, void** outHostHandle)
+{
+    return StartHostSessionImpl(false, transport, config, profile, callbacks, outHostHandle);
+}
+
+OSMIUM_API int32_t Osmium_StartMirroredHostSession(void* transport, const OsmiumHostConfig* config,
+    const OsmiumClientConfig* profile, const OsmiumHostCallbacks* callbacks, void** outHostHandle)
+{
+    return StartHostSessionImpl(true, transport, config, profile, callbacks, outHostHandle);
 }
 
 OSMIUM_API int32_t Osmium_AttachHostAudioTransport(void* hostHandle, void* audioTransport)
@@ -7734,7 +7820,8 @@ OSMIUM_API void Osmium_HostSetSessionVirtualDisplayPermission(void* hostHandle, 
     auto* ctx = static_cast<HostSessionContext*>(hostHandle);
     {
         std::lock_guard<std::mutex> lock(ctx->cfgMutex);
-        ctx->allowSessionVirtualDisplay = allowed != 0 && ctx->config.allowInputControl &&
+        if (!allowed) ctx->allowMirroring = false;
+        ctx->allowSessionVirtualDisplay = allowed != 0 && !ctx->allowMirroring && ctx->config.allowInputControl &&
             !ctx->isExtendedDisplay && ctx->transport->IsEncryptionEnabled() &&
             (ctx->transport->GetPeerCaps() & proto::kPeerCapSystemDisplaySettings) != 0;
     }

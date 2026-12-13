@@ -462,6 +462,7 @@ public sealed partial class SettingsPage : Page
         HostDisplayBehaviorCombo.SelectedIndex = Enum.IsDefined(s.HostDisplayBehavior)
             ? (int)s.HostDisplayBehavior
             : (int)HostDisplayBehavior.Unchanged;
+        UpdateHostDisplayBehaviorDescription();
 
         SelectByTag(HostMaxResCombo, $"{s.HostMaxWidth}x{s.HostMaxHeight}");
         HostLimitVideoRatesSwitch.IsOn = s.HostLimitVideoRates;
@@ -670,10 +671,12 @@ public sealed partial class SettingsPage : Page
         HostDisplayBehaviorCombo.Items.Add(LocalizationService.GetString("Host_DisplayBehaviorExtend"));
         HostDisplayBehaviorCombo.Items.Add(LocalizationService.GetString("Host_DisplayBehaviorPrimary"));
         HostDisplayBehaviorCombo.Items.Add(LocalizationService.GetString("Host_DisplayBehaviorOnly"));
+        HostDisplayBehaviorCombo.Items.Add(LocalizationService.GetString("Host_DisplayBehaviorMirrored"));
         var displayBehavior = App.Engine.SettingsService.Settings.HostDisplayBehavior;
         HostDisplayBehaviorCombo.SelectedIndex = Enum.IsDefined(displayBehavior)
             ? (int)displayBehavior
             : (int)HostDisplayBehavior.Unchanged;
+        UpdateHostDisplayBehaviorDescription();
         RowHostMaxRes.Title = LocalizationService.GetString("Host_RowMaxRes");
         RowHostMaxRes.Description = LocalizationService.GetString("Host_RowMaxResDesc");
         RowHostLimitVideoRates.Title = LocalizationService.GetString("Host_LimitVideoRates");
@@ -951,12 +954,17 @@ public sealed partial class SettingsPage : Page
         settings.SaveSettings();
     }
 
+    private void UpdateHostDisplayBehaviorDescription() =>
+        RowHostDisplayBehavior.Description = HostDisplayBehaviorCombo.SelectedIndex == (int)HostDisplayBehavior.Mirrored
+            ? LocalizationService.GetString("Host_DisplayBehaviorMirroredDesc") : string.Empty;
+
     private void HostDisplayBehaviorCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_loading || App.Engine.Coordinator.IsHostSettingsLocked || HostDisplayBehaviorCombo.SelectedIndex < 0)
             return;
         var settings = App.Engine.SettingsService;
         settings.Settings.HostDisplayBehavior = (HostDisplayBehavior)HostDisplayBehaviorCombo.SelectedIndex;
+        UpdateHostDisplayBehaviorDescription();
         settings.SaveSettings();
     }
 

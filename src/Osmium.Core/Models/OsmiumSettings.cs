@@ -23,7 +23,8 @@ public enum HostDisplayBehavior
     Unchanged = 0,
     Extend = 1,
     Primary = 2,
-    Only = 3
+    Only = 3,
+    Mirrored = 4
 }
 
 public enum StreamWindowMode

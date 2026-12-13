@@ -1607,6 +1607,8 @@
   <data name="Host_DisplayBehaviorExtend" xml:space="preserve"><value>激活此显示器</value></data>
   <data name="Host_DisplayBehaviorPrimary" xml:space="preserve"><value>设为主显示器</value></data>
   <data name="Host_DisplayBehaviorOnly" xml:space="preserve"><value>仅使用此显示器</value></data>
+  <data name="Host_DisplayBehaviorMirrored" xml:space="preserve"><value>高分辨率与高刷（同步实体屏）</value></data>
+  <data name="Host_DisplayBehaviorMirroredDesc" xml:space="preserve"><value>同账号或已配对的局域网设备请求更高分辨率或帧率时，使用虚拟主屏并同步到原采集屏。需安装虚拟显示器驱动。在本机点击同步画面可退出，断开后恢复原布局。</value></data>
   <data name="FileTransfer_StandaloneDeniedWindows" xml:space="preserve"><value>请在目标 Windows 的「设置 → 常规 → 文件传输」中开启独立文件传输。</value></data>
   <data name="FileTransfer_StandaloneDeniedMac" xml:space="preserve"><value>请在目标 Mac 的本机页授权文件访问，或在「设置 → 文件传输」中开启。</value></data>
   <data name="FileTransfer_EditPath" xml:space="preserve"><value>输入路径，按回车访问</value></data>

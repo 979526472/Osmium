@@ -1,5 +1,6 @@
 #include "HostCapture.h"
 #include "HostDisplaySettings.h"
+#include "HostDisplayMirror.h"
 #include "AdvancedTuning.h"
 #include "HostSystemAgent.h"
 #include "DriverSetupHelper.h"
@@ -2343,6 +2344,13 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
         return S_OK;
     }
 
+    void HostCapture::PresentMirror(uint64_t deadlineUs)
+    {
+        if (m_Mirror && m_Duplication && m_HasLastFrame && m_LastFrameIsYuv420 && !m_LastFrameIsHdr10Pq &&
+            m_Yuv420.input && !m_OnSecureDesktop.load(std::memory_order_relaxed))
+            m_Mirror->Present(m_Context.Get(), m_Yuv420.input.Get(), m_DeviceName, m_LastFrameRevision, deadlineUs);
+    }
+
     bool HostCapture::CaptureNextFrame(CapturedFrame& outFrame, int initialWaitMs, bool preferPqHdr,
                                        const std::atomic<bool>* privacyScreenActive, int cachedFrameWaitMs,
                                        uint64_t pairDeadlineMs, const std::function<void()>& beforeBlockingAcquire)
@@ -2825,6 +2833,8 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
             if (mapSucceeded)
             {
                 ++m_LastFrameRevision;
+                if (m_Mirror && !outputYuv420 && !privacyActive() && !m_OnSecureDesktop.load(std::memory_order_relaxed))
+                    m_Mirror->Present(m_Context.Get(), acquiredTex.Get(), m_DeviceName, m_LastFrameRevision);
                 m_LastFrameIsHdr10Pq = false;
                 m_LastFrameIsYuv420 = outputYuv420;
                 m_LastFrameInGpu = outputYuv420 && wantGpuFrame;

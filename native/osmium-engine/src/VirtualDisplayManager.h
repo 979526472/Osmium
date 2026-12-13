@@ -12,6 +12,8 @@
 
 namespace osmium
 {
+    class DisplayRecovery;
+
     enum class HostDisplayBehavior : int32_t { Unchanged, Extend, Primary, Only };
 
     struct VirtualDisplayTopology
@@ -24,6 +26,7 @@ namespace osmium
     {
     public:
         static VirtualDisplayManager& Instance();
+        static std::wstring PhysicalOutputId(const std::wstring& name);
 
         bool IsDriverInstalled(bool* outIsRunning = nullptr);
         bool IsDriverReady(uint32_t* outActiveCount = nullptr);
@@ -43,7 +46,8 @@ namespace osmium
         bool GetDisplayPlacement(uint32_t slotId, OsmiumVirtualDisplayPlacement& placement);
         bool RestoreDisplayPlacement(uint32_t slotId, const OsmiumVirtualDisplayPlacement& placement);
         bool BeginHostDisplayBehavior(HostDisplayBehavior behavior, int width, int height, int refreshHz,
-                                      OsmiumVirtualDisplayInfo& outInfo);
+                                      OsmiumVirtualDisplayInfo& outInfo, DisplayRecovery* recovery = nullptr);
+        int WatchMirroredDisplay(HANDLE pipe, HANDLE ready, HANDLE owner);
         bool EndHostDisplayBehavior(uint32_t slotId);
 
     private:
@@ -59,6 +63,7 @@ namespace osmium
         {
             LUID adapterId;
             UINT32 id;
+            bool mirrored;
         };
 
         struct HostDisplayLease
@@ -70,7 +75,7 @@ namespace osmium
 
         std::optional<DisplayTarget> GetTarget(uint32_t slotId);
         bool PlugDisplayLocked(int width, int height, int refreshHz, int physicalWidthMm, int physicalHeightMm,
-                               OsmiumVirtualDisplayInfo& outInfo);
+                               OsmiumVirtualDisplayInfo& outInfo, DisplayRecovery* recovery = nullptr);
         bool ActivateAndLocateDisplay(
             LUID adapterLuid,
             UINT targetId,

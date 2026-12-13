@@ -59,6 +59,14 @@ public static class Program
 
         try
         {
+            if (args.Length > 0 && args[0] == "--display-recovery")
+            {
+                Environment.ExitCode = args.Length == 4 &&
+                    nuint.TryParse(args[1], out var pipe) && nuint.TryParse(args[2], out var ready) &&
+                    nuint.TryParse(args[3], out var owner)
+                    ? NativeMethods.Osmium_RunDisplayRecovery(pipe, ready, owner) : 1;
+                return;
+            }
             if (args.Any(value => value is "--service" or "--service-host" or "--input-agent") &&
                 File.Exists(Path.Combine(AppContext.BaseDirectory, ".osmium-update", "journal.json")))
             {

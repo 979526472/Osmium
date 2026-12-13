@@ -330,7 +330,10 @@ public sealed partial class P2PCoordinator
         };
 
         if (NativeMethods.Osmium_StartHostSession(transport, in config, in profile, in callbacks,
-                out var handle, fixedFrameRate: _settings.Settings.HostFixedFrameRate) == 0 || handle == IntPtr.Zero)
+                out var handle, fixedFrameRate: _settings.Settings.HostFixedFrameRate,
+                mirrorPhysicalDisplay: _settings.Settings.HostDisplayBehavior == HostDisplayBehavior.Mirrored &&
+                    WindowsCompatibility.SupportsVirtualDisplay && !_settings.IsServiceHostMode &&
+                    config.AllowInputControl != 0 && isAuthorized()) == 0 || handle == IntPtr.Zero)
         {
             aux.Dispose();
             return null;

@@ -303,6 +303,7 @@ OSMIUM_API int32_t Osmium_RestoreVirtualDisplayPlacement(uint32_t slotId, const 
 OSMIUM_API int32_t Osmium_BeginHostDisplayBehavior(
     int32_t behavior, int32_t width, int32_t height, int32_t refreshHz, OsmiumVirtualDisplayInfo* outInfo);
 OSMIUM_API int32_t Osmium_EndHostDisplayBehavior(uint32_t slotId);
+OSMIUM_API int32_t Osmium_RunDisplayRecovery(uintptr_t pipe, uintptr_t ready, uintptr_t owner);
 OSMIUM_API int32_t Osmium_RunSystemService(void);
 OSMIUM_API int32_t Osmium_RunOneShotSasService(void);
 OSMIUM_API int32_t Osmium_RunInputAgent(void);
@@ -421,6 +422,9 @@ OSMIUM_API int32_t Osmium_StartHostSession(
     const OsmiumClientConfig* negotiatedClientProfile,
     const OsmiumHostCallbacks* callbacks,
     void** outHostHandle);
+OSMIUM_API int32_t Osmium_StartMirroredHostSession(
+    void* transport, const OsmiumHostConfig* config, const OsmiumClientConfig* profile,
+    const OsmiumHostCallbacks* callbacks, void** outHostHandle);
 
 OSMIUM_API void Osmium_StopHostSession(void* hostHandle);
 OSMIUM_API int32_t Osmium_AttachHostAudioTransport(void* hostHandle, void* audioTransport);

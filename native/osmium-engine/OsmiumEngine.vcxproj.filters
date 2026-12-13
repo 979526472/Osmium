@@ -39,6 +39,12 @@
     <ClInclude Include="src\HostCapture.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="src\HostDisplayMirror.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="src\DisplayRecovery.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="src\WindowsCursor.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -97,6 +103,12 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="src\HostCapture.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="src\HostDisplayMirror.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="src\DisplayRecovery.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="src\WindowsCursor.cpp">

@@ -1607,6 +1607,8 @@
   <data name="Host_DisplayBehaviorExtend" xml:space="preserve"><value>Activate this display</value></data>
   <data name="Host_DisplayBehaviorPrimary" xml:space="preserve"><value>Make this the primary display</value></data>
   <data name="Host_DisplayBehaviorOnly" xml:space="preserve"><value>Use only this display</value></data>
+  <data name="Host_DisplayBehaviorMirrored" xml:space="preserve"><value>High-res, high-refresh local mirror</value></data>
+  <data name="Host_DisplayBehaviorMirroredDesc" xml:space="preserve"><value>When a device on your account or a paired LAN device requests a higher resolution or frame rate, mirror a virtual primary display to the original capture screen. Requires the virtual display driver. Click the local preview to exit. Disconnecting restores the original layout.</value></data>
   <data name="FileTransfer_StandaloneDeniedWindows" xml:space="preserve"><value>On the target Windows device, enable standalone file transfer in Settings → General → File Transfer.</value></data>
   <data name="FileTransfer_StandaloneDeniedMac" xml:space="preserve"><value>On the target Mac, grant folder access from the local device page or enable file transfer in Settings.</value></data>
   <data name="FileTransfer_EditPath" xml:space="preserve"><value>Enter a path and press Enter</value></data>

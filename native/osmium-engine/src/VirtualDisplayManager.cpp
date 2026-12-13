@@ -1,4 +1,5 @@
 #include "VirtualDisplayManager.h"
+#include "DisplayRecovery.h"
 #include "DriverSetupHelper.h"
 #include "HostCapture.h"
 #include "OsmiumCommon.h"
@@ -20,6 +21,8 @@ namespace osmium
     {
         // The bundled driver targets IddCx 1.4, introduced in Windows 10 1903.
         constexpr DWORD kVirtualDisplayMinimumBuild = 18362;
+        constexpr uint32_t kMirrorLeaseMs = 9000;
+        constexpr uint32_t kDisplayLeaseMs = 20000;
 
         bool LuidsEqual(LUID a, LUID b)
         {
@@ -500,6 +503,7 @@ namespace osmium
         while (!m_HeartbeatStop.load())
         {
             uint32_t mask = 0;
+            uint32_t mirrorMask = 0;
             HANDLE wake = nullptr;
             {
                 std::lock_guard<std::mutex> lock(m_Mutex);
@@ -508,29 +512,31 @@ namespace osmium
                     const uint32_t slotId = slot.first;
                     if (slotId < OSMIUM_VDD_MAX_MONITORS)
                     {
-                        mask |= (1U << slotId);
+                        (slot.second.mirrored ? mirrorMask : mask) |= (1U << slotId);
                     }
                 }
                 wake = m_HeartbeatWakeEvent;
             }
 
-            if (mask != 0)
+            if (mask || mirrorMask)
             {
                 HANDLE hDev = OpenDeviceHandle();
                 if (hDev != INVALID_HANDLE_VALUE)
                 {
-                    OsmiumVddHeartbeatRequest req{};
-                    req.structSize = sizeof(req);
-                    req.slotMask = mask;
-                    req.leaseMs = 20000;
-                    DWORD bytesRet = 0;
-                    DeviceIoControl(
-                        hDev,
-                        IOCTL_OSMIUM_VDD_HEARTBEAT,
-                        &req, sizeof(req),
-                        nullptr, 0,
-                        &bytesRet,
-                        nullptr);
+                    const auto renew = [hDev](uint32_t slots, uint32_t lease)
+                    {
+                        if (!slots) return;
+                        OsmiumVddHeartbeatRequest req{};
+                        req.structSize = sizeof(req);
+                        req.slotMask = slots;
+                        req.leaseMs = lease;
+                        DWORD bytesRet = 0;
+                        if (!DeviceIoControl(hDev, IOCTL_OSMIUM_VDD_HEARTBEAT, &req, sizeof(req),
+                                             nullptr, 0, &bytesRet, nullptr))
+                            OSM_LOG_WARN("Virtual display lease renewal failed (error=%lu)", GetLastError());
+                    };
+                    renew(mirrorMask, kMirrorLeaseMs);
+                    renew(mask, kDisplayLeaseMs);
                     CloseHandle(hDev);
                 }
             }
@@ -605,7 +611,7 @@ namespace osmium
 
     bool VirtualDisplayManager::PlugDisplayLocked(
         int width, int height, int refreshHz, int physicalWidthMm, int physicalHeightMm,
-        OsmiumVirtualDisplayInfo& outInfo)
+        OsmiumVirtualDisplayInfo& outInfo, DisplayRecovery* recovery)
     {
         memset(&outInfo, 0, sizeof(outInfo));
         if (!IsWindowsBuildAtLeast(kVirtualDisplayMinimumBuild)) return false;
@@ -628,7 +634,7 @@ namespace osmium
         req.refreshHz = static_cast<uint32_t>(refreshHz);
         req.physicalWidthMm = physicalWidthMm > 0 ? static_cast<uint32_t>(physicalWidthMm) : 0U;
         req.physicalHeightMm = physicalHeightMm > 0 ? static_cast<uint32_t>(physicalHeightMm) : 0U;
-        req.leaseMs = 20000;
+        req.leaseMs = recovery ? kMirrorLeaseMs : kDisplayLeaseMs;
 
         OsmiumVddPlugResponse resp{};
         DWORD bytesRet = 0;
@@ -651,9 +657,14 @@ namespace osmium
         LUID adapterLuid{};
         adapterLuid.LowPart = resp.adapterLuidLow;
         adapterLuid.HighPart = resp.adapterLuidHigh;
+        if (recovery && !recovery->Arm({adapterLuid, resp.targetId, resp.slotId}))
+        {
+            UnplugDisplayLocked(resp.slotId, true);
+            return false;
+        }
         {
             std::lock_guard<std::mutex> lock(m_Mutex);
-            m_ActiveSlots.emplace(resp.slotId, DisplayTarget{adapterLuid, resp.targetId});
+            m_ActiveSlots.emplace(resp.slotId, DisplayTarget{adapterLuid, resp.targetId, recovery != nullptr});
             EnsureHeartbeatStartedLocked();
         }
 
@@ -801,8 +812,92 @@ namespace osmium
         return false;
     }
 
+    int VirtualDisplayManager::WatchMirroredDisplay(HANDLE pipe, HANDLE ready, HANDLE owner)
+    {
+        const auto readSlots = [&]() -> std::optional<uint32_t>
+        {
+            HANDLE device = OpenDeviceHandle();
+            if (device == INVALID_HANDLE_VALUE) return {};
+            OsmiumVddStatusResponse status{};
+            DWORD bytes = 0;
+            const bool ok = DeviceIoControl(device, IOCTL_OSMIUM_VDD_QUERY_STATUS, nullptr, 0,
+                                            &status, sizeof(status), &bytes, nullptr);
+            CloseHandle(device);
+            if (!ok || bytes != sizeof(status) || !status.adapterReady) return {};
+            return status.activeSlotMask;
+        };
+        VirtualDisplayTopology original;
+        const auto before = readSlots();
+        if (!before || !ReadTopology(QDC_ONLY_ACTIVE_PATHS, original) || original.paths.empty() || !SetEvent(ready))
+            return 2;
+        DisplayRecovery::Target target{};
+        DWORD count = 0;
+        if (!ReadFile(pipe, &target, sizeof(target), &count, nullptr) || count != sizeof(target)) return 0;
+        if (target.slot >= OSMIUM_VDD_MAX_MONITORS || (*before & (1U << target.slot)) ||
+            FindTarget(original, target.adapter, target.id) != original.paths.end()) return 3;
+        BYTE done = 0;
+        if (ReadFile(pipe, &done, sizeof(done), &count, nullptr) && count == 1 && done == 1) return 0;
+        if (WaitForSingleObject(owner, 5000) != WAIT_OBJECT_0) return 4;
+
+        for (int attempt = 0; attempt < 20; ++attempt)
+        {
+            VirtualDisplayTopology current;
+            const auto slots = readSlots();
+            if (slots && !(*slots & (1U << target.slot))) return 0;
+            if (slots && ReadTopology(QDC_ALL_PATHS, current) &&
+                FindTarget(current, target.adapter, target.id) != current.paths.end())
+            {
+                if (!UnplugDisplayLocked(target.slot, true))
+                {
+                    Sleep(100);
+                    continue;
+                }
+                Sleep(350);
+                if (ReadTopology(QDC_ONLY_ACTIVE_PATHS, current) && current.paths.size() == original.paths.size() &&
+                    std::all_of(original.paths.begin(), original.paths.end(), [&](const auto& path)
+                    {
+                        return FindTarget(current, path.targetInfo.adapterId, path.targetInfo.id) != current.paths.end();
+                    }) && !MatchesCurrentLayout(original))
+                {
+                    ApplyTopology(original);
+                }
+                return 0;
+            }
+            Sleep(100);
+        }
+        return 6;
+    }
+
+    std::wstring VirtualDisplayManager::PhysicalOutputId(const std::wstring& name)
+    {
+        VirtualDisplayTopology topology;
+        if (!ReadTopology(QDC_ONLY_ACTIVE_PATHS, topology)) return {};
+        for (const auto& path : topology.paths)
+        {
+            std::wstring source;
+            if (!QuerySourceGdiName(path.sourceInfo.adapterId, path.sourceInfo.id, source) || source != name)
+                continue;
+            if (std::any_of(topology.paths.begin(), topology.paths.end(),
+                [&](const auto& other) { return &other != &path && SharesSource(path, other); }))
+                return {};
+            const auto technology = path.targetInfo.outputTechnology;
+            if (technology == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INDIRECT_WIRED ||
+                technology == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INDIRECT_VIRTUAL ||
+                technology == DISPLAYCONFIG_OUTPUT_TECHNOLOGY_MIRACAST) return {};
+            DISPLAYCONFIG_TARGET_DEVICE_NAME target{};
+            target.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME;
+            target.header.size = sizeof(target);
+            target.header.adapterId = path.targetInfo.adapterId;
+            target.header.id = path.targetInfo.id;
+            if (DisplayConfigGetDeviceInfo(&target.header) == ERROR_SUCCESS)
+                return target.monitorDevicePath;
+        }
+        return {};
+    }
+
     bool VirtualDisplayManager::BeginHostDisplayBehavior(
-        HostDisplayBehavior behavior, int width, int height, int refreshHz, OsmiumVirtualDisplayInfo& outInfo)
+        HostDisplayBehavior behavior, int width, int height, int refreshHz, OsmiumVirtualDisplayInfo& outInfo,
+        DisplayRecovery* recovery)
     {
         if (behavior != HostDisplayBehavior::Extend && behavior != HostDisplayBehavior::Primary &&
             behavior != HostDisplayBehavior::Only)
@@ -827,7 +922,7 @@ namespace osmium
         }
 
         if (!PlugDisplayLocked(width > 0 ? width : 1920, height > 0 ? height : 1080,
-                               refreshHz, 0, 0, outInfo))
+                               refreshHz, 0, 0, outInfo, recovery))
         {
             RestoreTopology(before);
             return false;
@@ -898,6 +993,21 @@ namespace osmium
         VirtualDisplayTopology active;
         if (ReadTopology(QDC_ONLY_ACTIVE_PATHS, active))
         {
+            const auto leased = GetTarget(slotId);
+            if (leased && leased->mirrored)
+            {
+                const bool sameOutputs = active.paths.size() == before.paths.size() + 1 &&
+                    FindTarget(active, leased->adapterId, leased->id) != active.paths.end() &&
+                    std::all_of(before.paths.begin(), before.paths.end(), [&](const auto& path)
+                    {
+                        return FindTarget(active, path.targetInfo.adapterId, path.targetInfo.id) != active.paths.end();
+                    });
+                if (!sameOutputs)
+                {
+                    m_HostDisplayLease.reset();
+                    return UnplugDisplayLocked(slotId, true);
+                }
+            }
             std::lock_guard<std::mutex> lock(m_Mutex);
             for (const auto& [id, target] : m_ActiveSlots)
             {

@@ -218,6 +218,8 @@
         <ClInclude Include="src\GpuAdapterHelper.h"/>
         <ClInclude Include="src\HostAudioCapture.h"/>
         <ClInclude Include="src\HostCapture.h"/>
+        <ClInclude Include="src\HostDisplayMirror.h"/>
+        <ClInclude Include="src\DisplayRecovery.h"/>
         <ClInclude Include="src\WindowsCursor.h"/>
         <ClInclude Include="src\HostDisplaySettings.h"/>
         <ClInclude Include="src\HostInputInjector.h"/>
@@ -246,6 +248,8 @@
         <ClCompile Include="src\GpuAdapterHelper.cpp"/>
         <ClCompile Include="src\HostAudioCapture.cpp"/>
         <ClCompile Include="src\HostCapture.cpp"/>
+        <ClCompile Include="src\HostDisplayMirror.cpp"/>
+        <ClCompile Include="src\DisplayRecovery.cpp"/>
         <ClCompile Include="src\WindowsCursor.cpp"/>
         <ClCompile Include="src\HostInputInjector.cpp"/>
         <ClCompile Include="src\HostPrivacyScreen.cpp"/>
