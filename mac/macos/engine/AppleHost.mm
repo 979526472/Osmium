@@ -1,4 +1,5 @@
 #include "AdaptiveAudioEncoding.h"
+#import "DisplayIdentity.h"
 #import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
@@ -14,14 +15,16 @@
 #include <mbedtls/platform_util.h>
 #include "AndroidAudioEngine.h"
 #include "MobileTransport.h"
-#include "OsmiumFec.h"
+#include "VideoFecPolicy.h"
 #include "WanVideoPolicy.h"
+#include "VideoControlOrder.h"
 #include "VideoStreamLimits.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <initializer_list>
@@ -410,74 +413,6 @@ void ReplyAuth(MobileTransport& t, bool accept) {
 }
 
 // Reed-Solomon FEC layout for one encoded frame, mirroring the Windows engine.
-struct FecFramePlan {
-    struct Block {
-        uint16_t start = 0;
-        uint8_t dataCount = 0;
-        uint8_t parityCount = 0;
-    };
-    std::vector<Block> blocks;
-    std::vector<uint8_t> parity;
-    size_t shardBytes = 0;
-    size_t parityTotal = 0;
-};
-
-int ComputeFecPercent(bool isLanRoute, uint32_t lossPermille, bool isKeyFrame = true, int32_t congLevel = 0) {
-    const int loss = static_cast<int>(std::min<uint32_t>(lossPermille, 1000U));
-    if (isLanRoute) return std::clamp(10 + (loss * 2) / 10, 10, 40);
-    if (isKeyFrame) return std::clamp(20 + (loss * 25) / 100, 20, 45);
-    if (congLevel >= 2) return std::clamp(12 + (loss * 8) / 100, 12, 20);
-    if (congLevel == 1) return std::clamp(15 + (loss * 10) / 100, 15, 25);
-    return std::clamp(15 + (loss * 2) / 10, 15, 35);
-}
-
-void BuildFecParity(const std::vector<uint8_t>& frame, size_t totalChunks, size_t shardBytes, int percent,
-    int minParity, FecFramePlan& plan, std::vector<uint8_t>& padScratch) {
-    constexpr size_t kFecMaxBlockData = 120;
-    plan.blocks.clear();
-    plan.shardBytes = shardBytes;
-    plan.parityTotal = 0;
-    if (totalChunks == 0 || shardBytes == 0) return;
-
-    const size_t blockCount = (totalChunks + kFecMaxBlockData - 1) / kFecMaxBlockData;
-    const size_t base = totalChunks / blockCount;
-    const size_t rem = totalChunks % blockCount;
-    size_t start = 0;
-    for (size_t b = 0; b < blockCount; ++b) {
-        const int k = static_cast<int>(base + (b < rem ? 1 : 0));
-        const int m = std::min(std::max(minParity, (k * percent + 99) / 100),
-            osmium::fec::kMaxBlockShards - k);
-        plan.blocks.push_back({static_cast<uint16_t>(start), static_cast<uint8_t>(k),
-            static_cast<uint8_t>(m)});
-        plan.parityTotal += static_cast<size_t>(m);
-        start += static_cast<size_t>(k);
-    }
-    plan.parity.resize(plan.parityTotal * shardBytes);
-
-    const size_t lastIdx = totalChunks - 1;
-    const size_t lastLen = frame.size() - lastIdx * shardBytes;
-    const bool padLast = lastLen < shardBytes;
-    if (padLast) {
-        padScratch.assign(shardBytes, 0);
-        std::memcpy(padScratch.data(), frame.data() + lastIdx * shardBytes, lastLen);
-    }
-
-    const uint8_t* dataPtrs[osmium::fec::kMaxBlockShards];
-    uint8_t* parityPtrs[osmium::fec::kMaxBlockShards];
-    size_t parityOffset = 0;
-    for (const auto& blk : plan.blocks) {
-        for (int i = 0; i < blk.dataCount; ++i) {
-            const size_t ci = static_cast<size_t>(blk.start) + static_cast<size_t>(i);
-            dataPtrs[i] = (padLast && ci == lastIdx) ? padScratch.data() : frame.data() + ci * shardBytes;
-        }
-        for (int j = 0; j < blk.parityCount; ++j) {
-            parityPtrs[j] = plan.parity.data() + (parityOffset + static_cast<size_t>(j)) * shardBytes;
-        }
-        osmium::fec::Encode(dataPtrs, blk.dataCount, parityPtrs, blk.parityCount, shardBytes);
-        parityOffset += blk.parityCount;
-    }
-}
-
 // Translate Windows virtual keys on the shared wire protocol to Mac hardware codes.
 int MacKey(uint16_t vk, bool extended) {
     constexpr int letters[] = {0, 11, 8, 2, 14, 3, 5, 4, 34, 38, 40, 37, 46, 45, 31, 35, 12, 15, 1, 17, 32, 9, 13, 7, 16, 6};
@@ -620,8 +555,10 @@ private:
 };
 
 constexpr int32_t kHostFixedFrameRateFlag = 1 << 4;
+constexpr int32_t kHostDisplayIdFlag = 1 << 5;
 
 struct CaptureConfig {
+    CGDirectDisplayID displayId;
     int displayIndex, maxWidth, maxHeight, maxFps, maxBitrate, codec, encoder, udpVideoMtu;
     bool fixedFrameRate;
 };
@@ -650,6 +587,7 @@ struct Host {
     const bool viewOnly;
     bool OnRelay() const { return transport.GetRoute() == static_cast<int>(TransportRoute::CloudRelay); }
     std::vector<CGDirectDisplayID> displays;
+    NSArray<NSString *> *displayKeys = nil;
     int activeDisplay = 0;
     uint32_t desktopPairRequestId = 0;
     bool desktopPairRequested = false;
@@ -662,7 +600,8 @@ struct Host {
     CMTime desktopPairPts = kCMTimeInvalid;
     bool desktopPairPending = false; // sample queue only
     const CaptureConfig config;
-    CGDirectDisplayID display = kCGNullDirectDisplay;
+    bool followPrimary = config.displayId == kCGNullDirectDisplay && config.displayIndex == 0;
+    CGDirectDisplayID display;
     CGRect bounds = CGDisplayBounds(display);
     bool reconfigure = false;
     bool trackTextFocus = false;
@@ -702,7 +641,12 @@ struct Host {
     std::array<int, std::size(mouse)> clickCount{};
     std::array<uint64_t, std::size(mouse)> lastClick{};
     std::array<CGPoint, std::size(mouse)> clickAt{};
+    int wheelRemainderX = 0, wheelRemainderY = 0;
     uint16_t lastAction = 0;
+    uint16_t mouseMotionEpoch = 0;
+    uint64_t newestAbsoluteMove = 0;
+    std::optional<CGPoint> postedMouse;
+    uint64_t postedMouseMs = 0;
     uint64_t lastKeyRequest = 0;
     CGEventSourceRef source = CGEventSourceCreate(kCGEventSourceStatePrivate);
     std::thread worker;
@@ -717,6 +661,7 @@ struct Host {
     osmium::audio::AdaptiveAudioEncoding audioEncoding{128};
     std::atomic<bool> audioMuted{false};
     SpeakerMute speakerMute;
+    video::VideoControlOrder videoControls;
     uint16_t lastVirtualAudioAction = 0;
     AndroidAudioEngine micPlayback;
     OpusEncoder* audioEncoder = nullptr;
@@ -738,6 +683,12 @@ struct Host {
     std::atomic<bool> pendingEncode{false};
     std::atomic<bool> encoderClosing{false};
     std::mutex frameMutex;
+    std::vector<uint8_t> avccScratch;
+    std::vector<uint8_t> annexBScratch;
+    std::vector<uint8_t> videoChunkScratch;
+    std::vector<uint8_t> videoParityScratch;
+    video::VideoFecPolicy videoFec;
+    video::VideoFecPlan fecPlan;
     std::mutex auxMutex;
     std::deque<std::vector<uint8_t>> auxPackets;
     // Last sent keyframe kept for NACK-driven chunk repair.
@@ -757,6 +708,7 @@ struct Host {
     CachedKeyFrame lastKeyCache;
     dispatch_queue_t nackQueue = dispatch_queue_create("osmium.host.nack", DISPATCH_QUEUE_SERIAL);
     uint32_t frame = 0;
+    uint32_t displayFirstFrameId = 0;
     int width = 0, height = 0, fps = 0;
     std::atomic<int> bitrate{0};
     bool encoderUsesRelay = false;
@@ -782,7 +734,7 @@ struct Host {
     Host(MobileTransport& t, bool view, bool cursor, bool audio, const proto::AuthRequestPayload& p,
          CaptureConfig limits, bool allowPrivacy, NSString* wallpaper,
          bool extendedDisplay = false, CGDirectDisplayID targetDisplay = kCGNullDirectDisplay)
-        : transport(t), viewOnly(view), config(limits), display(extendedDisplay ? targetDisplay : kCGNullDirectDisplay),
+        : transport(t), viewOnly(view), config(limits), display(extendedDisplay ? targetDisplay : limits.displayId),
           allowCursor(cursor), captureAudio(audio && !extendedDisplay),
           allowPrivacyScreen(allowPrivacy && !view && !extendedDisplay),
           isExtendedDisplay(extendedDisplay), targetDisplayId(targetDisplay),
@@ -822,7 +774,7 @@ struct Host {
     void EncodeLatestAsKeyFrame();
     void Encode(CVPixelBufferRef image, CMTime pts);
     void SendFrame(CMSampleBufferRef sample);
-    void Process(const std::vector<uint8_t>& packet);
+    void Process(const std::vector<uint8_t>& packet, uint64_t wireSequence = 0);
     void SendStatus();
     bool CanMuteSpeaker() const {
         auto* audio = audioTransport.load();
@@ -857,7 +809,15 @@ struct Host {
         CGEventPost(screenLocked.load() ? kCGHIDEventTap : kCGSessionEventTap, event);
         CFRelease(event);
     }
+    void ReleaseMouse() {
+        for (size_t i = 0; i < buttons.size(); ++i) if (buttons[i]) Button(i, false, Cursor());
+        postedMouse.reset();
+    }
     CGPoint Cursor() const {
+        // CGEventPost is asynchronous. Keep the remote position through a drag or
+        // a burst of events, then let local mouse movement take over when idle.
+        if (postedMouse && (MobileTransport::NowMillis() - postedMouseMs <= 100 ||
+            std::find(buttons.begin(), buttons.end(), true) != buttons.end())) return *postedMouse;
         auto event = CGEventCreate(source);
         if (!event) return bounds.origin;
         auto point = CGEventGetLocation(event);
@@ -961,8 +921,9 @@ void Host::Run() {
 }
 
 void Host::ReleaseInput() {
+    wheelRemainderX = wheelRemainderY = 0;
     for (uint16_t vk = 0; vk < keys.size(); ++vk) Key(vk, false);
-    for (size_t i = 0; i < buttons.size(); ++i) if (buttons[i]) Button(i, false, Cursor());
+    ReleaseMouse();
 }
 
 bool Host::ShowPrivacyScreen() {
@@ -986,6 +947,7 @@ void Host::HidePrivacyScreen() {
 
 CaptureResult Host::RunCapture(uint64_t& recoveryDeadline) {
     if (@available(macOS 12.3, *)) {
+        bool running = false;
         const auto captureFailure = [&](std::initializer_list<NSError*> errors, bool paired = false, bool starting = false) {
             if (Stopping()) return CaptureResult::Ended;
             // Either display can be stopped while the other one reports an unrelated error.
@@ -1012,7 +974,8 @@ CaptureResult Host::RunCapture(uint64_t& recoveryDeadline) {
                 return CaptureResult::Reconfigure;
             }
             const auto target = display == kCGNullDirectDisplay ? CGMainDisplayID() : display;
-            if (!isExtendedDisplay && (recoveryDeadline != 0 || ScreenIsLocked() ||
+            // A live stream can stop before CoreGraphics reports the unplug. Re-enumerate on retry.
+            if (!isExtendedDisplay && (running || recoveryDeadline != 0 || ScreenIsLocked() ||
                 DisplayUnavailable(target) || stoppedBySystem)) return CaptureResult::Interrupted;
             return CaptureResult::Failed;
         };
@@ -1073,7 +1036,7 @@ CaptureResult Host::RunCapture(uint64_t& recoveryDeadline) {
                     dispatch_semaphore_signal(ready);
                 }];
             if (!wait(ready)) return captureFailure({});
-            if (!content.displays.count) return captureFailure({contentError});
+            if (contentError) return captureFailure({contentError});
             displays.clear();
             const auto primary = CGMainDisplayID();
             for (SCDisplay* screen in content.displays) displays.push_back(screen.displayID);
@@ -1085,14 +1048,24 @@ CaptureResult Host::RunCapture(uint64_t& recoveryDeadline) {
                 if (lhs.y != rhs.y) return lhs.y < rhs.y;
                 return a < b;
             });
-            if (display == kCGNullDirectDisplay && config.displayIndex >= 0 &&
-                static_cast<size_t>(config.displayIndex) < displays.size()) {
+            // Resolve a legacy index once, before filtering stale entries from this snapshot.
+            if (followPrimary) display = primary;
+            else if (display == kCGNullDirectDisplay && static_cast<size_t>(config.displayIndex) < displays.size())
                 display = displays[config.displayIndex];
+            displays.erase(std::remove_if(displays.begin(), displays.end(), DisplayUnavailable), displays.end());
+            if (displays.empty()) return CaptureResult::Interrupted;
+            auto* ids = [NSMutableArray<NSNumber *> arrayWithCapacity:displays.size()];
+            for (auto id : displays) [ids addObject:@(id)];
+            displayKeys = OsmiumDisplayKeys(ids);
+            auto current = std::find(displays.begin(), displays.end(), display);
+            if (current == displays.end()) {
+                current = displays.begin(); // Primary first, otherwise the first available display.
+                display = *current;
+                followPrimary = display == primary;
             }
-            if (std::find(displays.begin(), displays.end(), display) == displays.end()) display = displays.front();
+            activeDisplay = static_cast<int>(current - displays.begin());
             for (SCDisplay* screen in content.displays)
                 if (screen.displayID == display) { selected = screen; break; }
-            activeDisplay = static_cast<int>(std::find(displays.begin(), displays.end(), display) - displays.begin());
         }
         bounds = CGDisplayBounds(display);
         desktopPairSize = ReadDesktopPairSize(displays);
@@ -1208,6 +1181,10 @@ CaptureResult Host::RunCapture(uint64_t& recoveryDeadline) {
         }
         auto started = dispatch_semaphore_create(0);
         hasCaptureFrame.store(false);
+        {
+            std::lock_guard lock(frameMutex);
+            displayFirstFrameId = frame + 1;
+        }
         __block BOOL captureOK = NO;
         __block NSError* startError = nil;
         NSError* outputError = nil;
@@ -1257,7 +1234,7 @@ CaptureResult Host::RunCapture(uint64_t& recoveryDeadline) {
         } else if (paired && startCompleted) {
             captureOK = NO;
         }
-        const bool running = startCompleted && captureOK && !Stopping();
+        running = startCompleted && captureOK && !Stopping();
         if (running) {
             if (privacyRequested && !privacyScreen && !ShowPrivacyScreen()) {
                 privacyRequested = false;
@@ -1271,12 +1248,13 @@ CaptureResult Host::RunCapture(uint64_t& recoveryDeadline) {
             while (!Stopping() && !reconfigure) {
                 @autoreleasepool {
                     if (output.captureError || secondaryOutput.captureError) break;
-                    const int received = transport.ReceiveEncrypted(packet, 25);
+                    uint64_t wireSequence = 0;
+                    const int received = transport.ReceiveEncrypted(packet, 25, &wireSequence);
                     const auto now = MobileTransport::NowMillis();
                     if (Stopping() || received < 0 || now - lastRx >= (OnRelay() ? 35000 : 15000)) break;
                     if (received > 0) {
                         lastRx = now;
-                        Process(packet);
+                        Process(packet, wireSequence);
                     }
                     if (hasCaptureFrame.load()) {
                         recoveryDeadline = 0;
@@ -1332,6 +1310,11 @@ CaptureResult Host::RunCapture(uint64_t& recoveryDeadline) {
                     }
                     if (now - lastLockCheck >= 500) {
                         lastLockCheck = now;
+                        if (!isExtendedDisplay && (DisplayUnavailable(display) ||
+                            (followPrimary && display != CGMainDisplayID()))) {
+                            result = CaptureResult::Interrupted;
+                            break;
+                        }
                         const bool locked = ScreenIsLocked();
                         if (locked != screenLocked.exchange(locked)) {
                             SendStatus();
@@ -1436,6 +1419,7 @@ int Host::VideoBitrateLimit(int requested, bool relay) const {
 }
 
 void Host::ResetBitratePath(int route, uint64_t now) {
+    videoFec.Reset();
     routeAtEncode = route;
     lastBitrateChange = now;
     lastAppliedFeedbackMs = lastPeerFeedbackMs.load();
@@ -1460,8 +1444,9 @@ bool Host::SetupEncoder() {
     const int route = transport.GetRoute();
     const bool relay = route == static_cast<int>(TransportRoute::CloudRelay);
     encoderUsesRelay = relay;
+    const int ceiling = VideoBitrateLimit(profile.desiredBitrateKbps, relay);
     int targetFps = cap(profile.desiredFps > 0 ? profile.desiredFps : 60, 10,
-        cap(config.maxFps, 10, relay ? 60 : video::kMaxStreamFps));
+        cap(config.maxFps, 10, relay ? video::RelayCaptureFpsLimit(ceiling) : video::kMaxStreamFps));
     if (displayMode.refreshRate >= 24.0 && displayMode.refreshRate < targetFps) {
         targetFps = static_cast<int>(std::lround(displayMode.refreshRate));
     }
@@ -1473,7 +1458,6 @@ bool Host::SetupEncoder() {
     mode = video::FitVideoMode(mode, nonzeroMinimum(config.maxWidth, 320), nonzeroMinimum(config.maxHeight, 240));
     mode = video::FitVideoMode(mode, nonzeroMinimum(profile.desiredWidth * (paired ? 2 : 1), 320),
         nonzeroMinimum(profile.desiredHeight, 240));
-    const int ceiling = VideoBitrateLimit(profile.desiredBitrateKbps, relay);
     bitrate.store(ceiling);
     updatedBitrateLimit.store(0);
     NSMutableDictionary* specification = [NSMutableDictionary dictionary];
@@ -1867,7 +1851,10 @@ void Host::Encode(CVPixelBufferRef image, CMTime pts) {
         const auto lastFailure = lastVideoSendFailureMs.load();
         const bool pressured = lastFailure && now >= lastFailure && now - lastFailure < 600;
         const bool delay = pathBaselineRttMs && rtt >= pathBaselineRttMs + std::max(90U, pathBaselineRttMs / 2);
-        target = bitrateProbe.Observe(now, rtt, loss, trafficKbps, target, currentBitrate, ceiling, false, pressured || delay);
+        const auto path = relay ? video::BitrateProbePath::Relay :
+            (route == static_cast<int>(TransportRoute::LanIPv4) ? video::BitrateProbePath::Lan : video::BitrateProbePath::Wan);
+        target = bitrateProbe.Observe(now, rtt, loss, trafficKbps, target, currentBitrate, ceiling, false,
+                                     pressured || delay, path, fps > 60);
         if ((loss >= 50U || (delay && loss >= 10U) || (pressured && loss >= 20U)) &&
             now - lastBitrateChange >= 800) {
             target = std::min(target, std::max(500, currentBitrate * 3 / 4));
@@ -1916,8 +1903,18 @@ void Host::SendFrame(CMSampleBufferRef sample) {
     size_t setCount = 0;
     if (parameterSet(format, 0, nullptr, nullptr, &setCount, &nalLength) != noErr ||
         nalLength < 1 || nalLength > 4) return;
-    std::vector<uint8_t> avcc(bytes), annexB;
-    if (CMBlockBufferCopyDataBytes(buffer, 0, bytes, avcc.data()) != noErr) return;
+    char* memory = nullptr;
+    size_t contiguous = 0;
+    const uint8_t* avcc = nullptr;
+    if (CMBlockBufferGetDataPointer(buffer, 0, &contiguous, nullptr, &memory) == noErr && memory && contiguous >= bytes) {
+        avcc = reinterpret_cast<const uint8_t*>(memory);
+    } else {
+        avccScratch.resize(bytes);
+        if (CMBlockBufferCopyDataBytes(buffer, 0, bytes, avccScratch.data()) != noErr) return;
+        avcc = avccScratch.data();
+    }
+    auto& annexB = annexBScratch;
+    annexB.clear();
     annexB.reserve(bytes + 256);
     const auto appendNal = [&annexB](const uint8_t* begin, size_t size) {
         annexB.insert(annexB.end(), {0, 0, 0, 1});
@@ -1934,7 +1931,7 @@ void Host::SendFrame(CMSampleBufferRef sample) {
         size_t size = 0;
         for (int i = 0; i < nalLength; ++i) size = (size << 8) | avcc[offset++];
         if (!size || size > bytes - offset) return;
-        appendNal(avcc.data() + offset, size);
+        appendNal(avcc + offset, size);
         offset += size;
     }
     const int route = transport.GetRoute();
@@ -1952,12 +1949,15 @@ void Host::SendFrame(CMSampleBufferRef sample) {
     const size_t chunks = (annexB.size() + chunkSize - 1) / chunkSize;
     // One relay frame must fit in the send queue without evicting itself.
     if (chunks > (relay ? 96 : 8192)) {
+        videoFec.Reset();
         lastVideoSendFailureMs.store(MobileTransport::NowMillis());
         forceKey.store(true);
         return;
     }
-    std::vector<uint8_t> packet(sizeof(proto::VideoChunkHeader) + chunkSize);
+    auto& packet = videoChunkScratch;
+    packet.resize(sizeof(proto::VideoChunkHeader) + chunkSize);
     auto* hdr = reinterpret_cast<proto::VideoChunkHeader*>(packet.data());
+    std::memset(hdr, 0, sizeof(*hdr));
     hdr->frameId = ++frame;
     hdr->totalChunks = static_cast<uint16_t>(chunks);
     hdr->codecId = static_cast<uint8_t>(hevc ? proto::VideoCodecId::HEVC : proto::VideoCodecId::H264);
@@ -1971,16 +1971,13 @@ void Host::SendFrame(CMSampleBufferRef sample) {
         chunks >= 1 && chunks <= 65535;
     uint32_t lossPermille = 0;
     int congLevel = 0;
-    FecFramePlan fecPlan;
-    std::vector<uint8_t> fecPadScratch;
     if (fecWanted) {
         lossPermille = lastPeerLossSteps.load(std::memory_order_relaxed) * 2U;
         congLevel = lossPermille >= 40 ? 2 : (lossPermille >= 15 ? 1 : 0);
-        const int fecPercent = ComputeFecPercent(lan, lossPermille, keyframe, congLevel);
-        const int minParity = (!lan && keyframe) ? 2
-            : ((!lan && congLevel == 0 && lossPermille >= 15U) ? 2 : 1);
-        const size_t shardBytes = chunks == 1 ? annexB.size() : chunkSize;
-        BuildFecParity(annexB, chunks, shardBytes, fecPercent, minParity, fecPlan, fecPadScratch);
+        const auto protection = videoFec.Select(hdr->captureTimeUs / 1000, lan, lossPermille,
+                                               keyframe, congLevel, chunks);
+        fecPlan.Build(annexB.data(), annexB.size(), chunks, protection);
+        if (fecPlan.parityTotal) chunkSize = fecPlan.shardBytes;
     }
     if (keyframe) {
         std::lock_guard keyLock(keyCacheMutex);
@@ -2011,6 +2008,7 @@ void Host::SendFrame(CMSampleBufferRef sample) {
             ++sentChunks;
             sentVideoBytes.fetch_add(len, std::memory_order_relaxed);
         } else {
+            videoFec.Reset();
             lastVideoSendFailureMs.store(MobileTransport::NowMillis());
             if (keyframe) forceKey.store(true);
         }
@@ -2019,8 +2017,10 @@ void Host::SendFrame(CMSampleBufferRef sample) {
     }
     if (fecWanted && fecPlan.parityTotal) {
         const size_t shardBytes = fecPlan.shardBytes;
-        std::vector<uint8_t> fecPacket(sizeof(proto::VideoFecHeader) + shardBytes);
+        auto& fecPacket = videoParityScratch;
+        fecPacket.resize(sizeof(proto::VideoFecHeader) + shardBytes);
         auto* fh = reinterpret_cast<proto::VideoFecHeader*>(fecPacket.data());
+        std::memset(fh, 0, sizeof(*fh));
         const bool paceWan = !relay && !lan;
         const int pacingBitrate = pathBitrate.load();
         const uint64_t rateKbps = paceWan ? video::WanPacingRateKbps(
@@ -2059,6 +2059,8 @@ void Host::SendFrame(CMSampleBufferRef sample) {
                 std::memcpy(fecPacket.data() + sizeof(*fh), fecPlan.parity.data() + pi * shardBytes, shardBytes);
                 if (transport.SendEncrypted(Type::VideoFecChunk, fecPacket.data(), sizeof(*fh) + shardBytes))
                     sentVideoBytes.fetch_add(shardBytes, std::memory_order_relaxed);
+                else
+                    videoFec.Reset();
             }
         }
     }
@@ -2079,6 +2081,8 @@ void Host::SendStatus() {
         auto* entry = [@{@"index": @(index), @"width": @(mode.width), @"height": @(mode.height),
             @"refreshRate": @(mode.refreshRate > 0 ? std::lround(mode.refreshRate) : 60),
             @"isPrimary": @(id == primary)} mutableCopy];
+        if (!isExtendedDisplay && index < displayKeys.count)
+            entry[@"displayKey"] = displayKeys[index];
         if (pairAvailable) {
             entry[@"width"] = @(desktopPairSize.width[index]);
             entry[@"height"] = @(desktopPairSize.height[index]);
@@ -2098,6 +2102,7 @@ void Host::SendStatus() {
     auto* json = [NSJSONSerialization dataWithJSONObject:@{
         @"platform": @"macos", @"inputAllowed": @(!viewOnly),
         @"activeDisplayIndex": @(isExtendedDisplay ? 0 : activeDisplay),
+        @"displayFirstFrameId": @(displayFirstFrameId),
         @"nativeWidth": @(activeMode.width), @"nativeHeight": @(activeMode.height),
         @"streamWidth": @(width), @"streamHeight": @(height), @"fps": @(fps),
         @"transportRoute": @(transport.GetRoute()),
@@ -2193,9 +2198,11 @@ void Host::Key(uint16_t vk, bool down, bool extended) {
 void Host::Button(size_t i, bool down, CGPoint pos) {
     if (i >= buttons.size() || buttons[i] == down) return;
     buttons[i] = down;
+    postedMouse = pos;
+    postedMouseMs = MobileTransport::NowMillis();
     const auto& m = mouse[i];
     if (down) {
-        const auto now = MobileTransport::NowMillis();
+        const auto now = postedMouseMs;
         clickCount[i] = (now - lastClick[i] <= 450 && std::hypot(pos.x - clickAt[i].x, pos.y - clickAt[i].y) <= 4)
             ? std::min(clickCount[i] + 1, 3) : 1;
         lastClick[i] = now;
@@ -2206,11 +2213,12 @@ void Host::Button(size_t i, bool down, CGPoint pos) {
     Post(event);
 }
 
-void Host::Process(const std::vector<uint8_t>& packet) {
+void Host::Process(const std::vector<uint8_t>& packet, uint64_t wireSequence) {
     if (packet.size() < sizeof(proto::AppPacketHeader)) return;
     const auto* data = packet.data();
     const auto* hdr = reinterpret_cast<const proto::AppPacketHeader*>(data);
     const auto type = static_cast<Type>(hdr->type);
+    const auto position = videoControls.Observe(*hdr);
     const size_t len = packet.size();
     if (type == Type::AudioPing || type == Type::AudioControl || type == Type::ClientMicAudioFrame) {
         if (!isExtendedDisplay) ProcessAudio(transport, packet);
@@ -2227,9 +2235,13 @@ void Host::Process(const std::vector<uint8_t>& packet) {
     } else if (type == Type::Ping && len == sizeof(proto::PingPongPayload)) {
         auto pong = *reinterpret_cast<const proto::PingPongPayload*>(data);
         if ((pong.hdr.flags & proto::kPingFlagHasTelemetry) != 0) {
-            lastPeerLossSteps.store((pong.hdr.flags >> 1) & 0x3FU);
+            const auto now = MobileTransport::NowMillis();
+            const uint8_t steps = (pong.hdr.flags >> 1) & proto::kPingMaxLossSteps;
+            videoFec.Observe(now, transport.GetRoute() == static_cast<int>(TransportRoute::LanIPv4),
+                             pong.hdr.reserved, steps * proto::kPingLossStepPermille);
+            lastPeerLossSteps.store(steps);
             lastPeerRttMs.store(pong.hdr.reserved);
-            lastPeerFeedbackMs.store(MobileTransport::NowMillis());
+            lastPeerFeedbackMs.store(now);
         }
         pong.hdr.flags = 0;
         pong.hdr.reserved = 0;
@@ -2242,38 +2254,35 @@ void Host::Process(const std::vector<uint8_t>& packet) {
         desktopPairRequestId = request.requestId;
         const bool requested = request.enabled != 0 && CanStreamDesktopPair();
         if (requested != desktopPairRequested) {
-            for (size_t i = 0; i < buttons.size(); ++i)
-                if (buttons[i]) Button(i, false, Cursor());
+            ReleaseMouse();
             desktopPairRequested = requested;
             reconfigure = true;
         }
     } else if (type == Type::ControlSwitchDisplay && len == sizeof(proto::ControlSwitchDisplayPayload)) {
-        if (isExtendedDisplay) return;
+        if (isExtendedDisplay || !videoControls.AcceptDisplay(position)) return;
         const int index = reinterpret_cast<const proto::ControlSwitchDisplayPayload*>(data)->displayIndex;
         if (index >= 0 && static_cast<size_t>(index) < displays.size() && index != activeDisplay) {
-            for (size_t i = 0; i < buttons.size(); ++i) if (buttons[i]) Button(i, false, Cursor());
+            ReleaseMouse();
             display = displays[index];
+            followPrimary = index == 0 && display == CGMainDisplayID();
             hdrFallback = false;
             reconfigure = true;
         }
     } else if (type == Type::ControlVideoParams && len == sizeof(proto::ControlVideoParamsPayload)) {
-        const auto* params = reinterpret_cast<const proto::ControlVideoParamsPayload*>(data);
-        const auto w = params->targetWidth >= 0 ? params->targetWidth : profile.desiredWidth;
-        const auto h = params->targetHeight >= 0 ? params->targetHeight : profile.desiredHeight;
-        const auto f = params->fps > 0 ? params->fps : profile.desiredFps;
-        const auto b = params->bitrateKbps > 0 ? params->bitrateKbps : profile.desiredBitrateKbps;
-        const auto hdrReq = params->enableHdr != 0 ? 1 : 0;
-        const bool hdrChanged = hdrReq != (profile.enableHdr != 0 ? 1 : 0);
+        const auto oldWidth = profile.desiredWidth, oldHeight = profile.desiredHeight;
+        const auto oldFps = profile.desiredFps, oldBitrate = profile.desiredBitrateKbps;
+        const bool oldHdr = profile.enableHdr != 0;
+        videoControls.Apply(position, *reinterpret_cast<const proto::ControlVideoParamsPayload*>(data), profile);
+        const bool hdrChanged = oldHdr != (profile.enableHdr != 0);
         if (hdrChanged) hdrFallback = false;
-        const bool captureChanged = w != profile.desiredWidth || h != profile.desiredHeight ||
-            f != profile.desiredFps || hdrChanged;
+        const bool bitrateChanged = oldBitrate != profile.desiredBitrateKbps;
+        const bool relayRateChanged = bitrateChanged && profile.desiredFps > 60 && OnRelay() &&
+            video::RelayCaptureFpsLimit(VideoBitrateLimit(oldBitrate, true)) !=
+            video::RelayCaptureFpsLimit(VideoBitrateLimit(profile.desiredBitrateKbps, true));
+        const bool captureChanged = oldWidth != profile.desiredWidth || oldHeight != profile.desiredHeight ||
+            oldFps != profile.desiredFps || hdrChanged || relayRateChanged;
         if (captureChanged) reconfigure = true;
-        else if (b != profile.desiredBitrateKbps) updatedBitrateLimit.store(VideoBitrateLimit(b, OnRelay()));
-        profile.desiredWidth = w;
-        profile.desiredHeight = h;
-        profile.desiredFps = f;
-        profile.desiredBitrateKbps = b;
-        profile.enableHdr = hdrReq;
+        else if (bitrateChanged) updatedBitrateLimit.store(VideoBitrateLimit(profile.desiredBitrateKbps, OnRelay()));
     } else if (type == Type::ControlTextFocus && !viewOnly && len == sizeof(proto::ControlTextFocusPayload)) {
         trackTextFocus = reinterpret_cast<const proto::ControlTextFocusPayload*>(data)->enabled != 0;
         lastFocusCheck = 0;
@@ -2289,11 +2298,13 @@ void Host::Process(const std::vector<uint8_t>& packet) {
             auxPackets.emplace_back(packet.begin() + sizeof(*hdr), packet.end());
         }
     } else if (type == Type::VideoIdrRequest) {
+        videoFec.Reset();
         const uint64_t now = MobileTransport::NowMillis();
         if (now - lastKeyRequest < 300) return;
         lastKeyRequest = now;
         dispatch_async(samples, ^{ EncodeLatestAsKeyFrame(); });
     } else if (type == Type::VideoKeyChunkNack && len >= proto::kVideoKeyChunkNackHeaderSize) {
+        videoFec.Reset();
         const uint64_t now = MobileTransport::NowMillis();
         const auto* nack = reinterpret_cast<const proto::VideoKeyChunkNackPayload*>(data);
         const uint16_t count = std::min<uint16_t>(nack->missingCount, proto::kMaxNackChunksPerPacket);
@@ -2444,9 +2455,19 @@ void Host::Process(const std::vector<uint8_t>& packet) {
         Gamepad(*reinterpret_cast<const proto::InputGamepadPayload*>(data));
     } else if (type == Type::InputMouseMove && len == sizeof(proto::InputMouseMovePayload)) {
         auto* move = reinterpret_cast<const proto::InputMouseMovePayload*>(data);
+        if (move->motionEpoch != 0) {
+            if (mouseMotionEpoch && static_cast<int16_t>(move->motionEpoch - mouseMotionEpoch) < 0) return;
+            mouseMotionEpoch = move->motionEpoch;
+        }
+        if (move->motionFlags & proto::kMouseMotionFlagModeChange) return;
+        if (move->isAbsolute && wireSequence) {
+            if (wireSequence <= newestAbsoluteMove) return;
+            newestAbsoluteMove = wireSequence;
+        }
         bounds = CGDisplayBounds(display);
         if (!std::isfinite(move->xOrDeltaX) || !std::isfinite(move->yOrDeltaY) || CGRectIsEmpty(bounds)) return;
-        auto pos = Cursor();
+        const auto previous = Cursor();
+        auto pos = previous;
         auto pointerBounds = bounds;
         double x = move->xOrDeltaX, y = move->yOrDeltaY;
         if (move->isAbsolute && desktopPairActive.load() && displays.size() == 2) {
@@ -2461,9 +2482,19 @@ void Host::Process(const std::vector<uint8_t>& packet) {
         pos.y = move->isAbsolute ? pointerBounds.origin.y + y * pointerBounds.size.height : pos.y + y;
         pos.x = std::clamp(pos.x, CGRectGetMinX(pointerBounds), CGRectGetMaxX(pointerBounds) - 1);
         pos.y = std::clamp(pos.y, CGRectGetMinY(pointerBounds), CGRectGetMaxY(pointerBounds) - 1);
+        postedMouse = pos;
+        postedMouseMs = MobileTransport::NowMillis();
         for (size_t i = 0; i < buttons.size(); ++i) {
             if (!buttons[i]) continue;
-            Post(CGEventCreateMouseEvent(source, mouse[i].drag, pos, mouse[i].button));
+            // The client repeats the absolute position before each button edge.
+            if (previous.x == pos.x && previous.y == pos.y) return;
+            auto event = CGEventCreateMouseEvent(source, mouse[i].drag, pos, mouse[i].button);
+            if (event) {
+                CGEventSetIntegerValueField(event, kCGMouseEventClickState, clickCount[i]);
+                CGEventSetIntegerValueField(event, kCGMouseEventDeltaX, std::lround(pos.x - previous.x));
+                CGEventSetIntegerValueField(event, kCGMouseEventDeltaY, std::lround(pos.y - previous.y));
+            }
+            Post(event);
             return;
         }
         Post(CGEventCreateMouseEvent(source, kCGEventMouseMoved, pos, kCGMouseButtonLeft));
@@ -2472,8 +2503,12 @@ void Host::Process(const std::vector<uint8_t>& packet) {
         Button(static_cast<size_t>(btn->button) - 1, btn->isDown != 0, Cursor());
     } else if (type == Type::InputMouseWheel && len == sizeof(proto::InputMouseWheelPayload)) {
         auto* wheel = reinterpret_cast<const proto::InputMouseWheelPayload*>(data);
-        Post(CGEventCreateScrollWheelEvent(source, kCGScrollEventUnitPixel, 2,
-              static_cast<int>(wheel->deltaY) / 3, -static_cast<int>(wheel->deltaX) / 3));
+        const auto x = std::div(wheelRemainderX + wheel->deltaX, 3);
+        const auto y = std::div(wheelRemainderY + wheel->deltaY, 3);
+        wheelRemainderX = x.rem;
+        wheelRemainderY = y.rem;
+        if (x.quot || y.quot)
+            Post(CGEventCreateScrollWheelEvent(source, kCGScrollEventUnitPixel, 2, y.quot, -x.quot));
     } else if (type == Type::InputUnicodeText && len <= sizeof(*hdr) + 4096) {
         NSString* text = [[NSString alloc] initWithBytes:data + sizeof(*hdr) length:len - sizeof(*hdr)
             encoding:NSUTF8StringEncoding];
@@ -2526,7 +2561,9 @@ int32_t StartHostInternal(void* handle, const uint8_t* tag, int32_t flags,
     bool isExtendedDisplay, CGDirectDisplayID targetDisplayId) {
     if (!handle || !tag || !outHost || !settings) return -2;
     if (isExtendedDisplay && targetDisplayId == kCGNullDirectDisplay) return -2;
-    const CaptureConfig capture{settings[0], settings[1], settings[2], settings[3],
+    const bool pinned = (flags & kHostDisplayIdFlag) != 0;
+    const auto displayId = pinned ? static_cast<CGDirectDisplayID>(settings[0]) : kCGNullDirectDisplay;
+    const CaptureConfig capture{displayId, pinned ? 0 : settings[0], settings[1], settings[2], settings[3],
         settings[4], settings[5], settings[6], settings[7], (flags & kHostFixedFrameRateFlag) != 0};
     *outHost = nullptr;
     const bool viewOnly = (flags & 1) != 0;

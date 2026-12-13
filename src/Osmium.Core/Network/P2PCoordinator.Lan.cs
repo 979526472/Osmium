@@ -155,12 +155,13 @@ public sealed partial class P2PCoordinator
         setup.CancelAfter(LanSetupTimeoutMs);
         string sessionId = LanSessionPrefix + Guid.NewGuid().ToString("N");
         string peerId = LanSessionPrefix + channel.PeerFingerprint;
+        var pending = new PendingIncomingPeer(peerId, false, lifetime);
         bool reserved;
         lock (_clientLock)
         {
             reserved = !HasActiveHostPipeline && !_pendingIncomingPeers.Values.Any(peer => peer.ReservesControlSlot) &&
                        !IsControllingDeviceLocked(peerId);
-            if (reserved) _pendingIncomingPeers.Add(sessionId, new(peerId, false, lifetime));
+            if (reserved) _pendingIncomingPeers.Add(sessionId, pending);
         }
         if (!reserved)
         {
@@ -232,6 +233,7 @@ public sealed partial class P2PCoordinator
                 TransportRoute = 1
             };
 
+            if (config.AllowInputControl != 0) MarkHostInputStarting(pending);
             lock (_hostLock)
             {
                 setup.Token.ThrowIfCancellationRequested();
@@ -244,6 +246,7 @@ public sealed partial class P2PCoordinator
                 displaySlot = null;
             }
 
+            if (config.AllowInputControl == 0) HostSettingsLockChanged?.Invoke();
             await channel.ExpectAsync(LanMessage.Ready, 0, setup.Token).ConfigureAwait(false);
             if (!EffectiveAllowRemoteControl || !isAuthorized() || !MarkHostSessionEstablished(sessionId)) return;
             await channel.SendAsync(LanMessage.Established, setup.Token).ConfigureAwait(false);
@@ -259,7 +262,7 @@ public sealed partial class P2PCoordinator
             if (created != null) StopHostSession(false, "LAN controller disconnected", expectedSessionId: sessionId);
             if (transport != IntPtr.Zero) NativeMethods.Osmium_DestroyTransport(transport);
             RestoreHostDisplayBehavior(displaySlot);
-            lock (_clientLock) _pendingIncomingPeers.Remove(sessionId);
+            ReleaseIncomingPeer(sessionId, pending);
         }
     }
 

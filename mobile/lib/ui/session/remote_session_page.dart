@@ -12,6 +12,7 @@ import 'package:osmium_mobile/core/models/remote_session_profile.dart';
 import 'package:osmium_mobile/core/models/touch_key_layout.dart';
 import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 import 'package:osmium_mobile/services/account/account_service.dart';
+import 'package:osmium_mobile/services/session/lock_pin.dart';
 import 'package:osmium_mobile/services/session/remote_session_controller.dart';
 import 'package:osmium_mobile/services/storage/touch_layout_store.dart';
 import 'package:osmium_mobile/state/app_controller.dart';
@@ -79,7 +80,10 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     _touchAccountScope = _touchAccountService.requestScope;
     final deviceId = widget.request.targetDeviceId;
     final profile = app.sessionProfileFor(deviceId);
-    final initialSettings = profile.apply(app.settings);
+    final initialSettings = profile.apply(
+      app.settings,
+      extendedDisplay: widget.request.extendedDisplay,
+    );
     _session = RemoteSessionController(
       engine: ref.read(osmiumEngineProvider),
       platformBridge: ref.read(platformBridgeProvider),
@@ -89,6 +93,10 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
           ? initialSettings.copyWith(displayMode: _defaultExtendedDisplayMode(profile))
           : initialSettings,
       profile: profile,
+      lockPinStore: LockPinStore(app.accountService, deviceId),
+      isSessionForeground: () => mounted && !_closing && !_panelOpen &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+          ModalRoute.of(context)?.isCurrent == true,
       onProfileChanged: (p) => app.saveSessionProfile(deviceId, p),
       solveCaptcha: _solveCaptcha,
       refreshAuthToken: app.refreshLtokenForRemoteConnect,
@@ -253,7 +261,10 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     if (changed.isEmpty) return;
     _session.applySettings(next);
     final app = ref.read(appControllerProvider);
-    _session.profile.settings.addAll(changed);
+    _session.profile.recordChanges(
+      changed,
+      extendedDisplay: widget.request.extendedDisplay,
+    );
     unawaited(
       app.saveSessionProfile(widget.request.targetDeviceId, _session.profile),
     );

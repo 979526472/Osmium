@@ -10,6 +10,7 @@ class HostDisplayDto {
     required this.isPrimary,
     required this.name,
     required this.deviceName,
+    this.displayKey,
   });
 
   final int index;
@@ -19,6 +20,7 @@ class HostDisplayDto {
   final bool isPrimary;
   final String name;
   final String deviceName;
+  final String? displayKey;
 
   factory HostDisplayDto.fromJson(Map<String, dynamic> json) {
     return HostDisplayDto(
@@ -29,9 +31,12 @@ class HostDisplayDto {
       isPrimary: json['isPrimary'] == true,
       name: (json['name'] ?? '').toString(),
       deviceName: (json['deviceName'] ?? '').toString(),
+      displayKey: json['displayKey'] as String?,
     );
   }
 }
+
+enum HostMicMode { unknown, unavailable, virtualInput, playback }
 
 class HostSessionStatusDto {
   const HostSessionStatusDto({
@@ -52,7 +57,7 @@ class HostSessionStatusDto {
     this.virtualSpeakerActive = false,
     this.speakerMuteSupported = false,
     this.virtualMicActive = false,
-    this.micPlayback = false,
+    this.micMode = HostMicMode.unknown,
     this.screenLocked = false,
     this.secureDesktopActive = false,
     this.allowPrivacyScreen = false,
@@ -81,9 +86,9 @@ class HostSessionStatusDto {
   final bool virtualSpeakerActive;
   final bool speakerMuteSupported;
   final bool virtualMicActive;
-  final bool micPlayback;
-  bool get supportsVirtualMic => platform == 'windows';
-  bool get supportsMic => supportsVirtualMic || micPlayback;
+  final HostMicMode micMode;
+  bool get supportsVirtualMic => micMode == HostMicMode.virtualInput;
+  bool get supportsMic => micMode != HostMicMode.unavailable;
   bool get supportsSpeakerToggle =>
       platform == 'windows' || speakerMuteSupported || virtualSpeakerActive;
   final bool screenLocked;
@@ -133,7 +138,16 @@ class HostSessionStatusDto {
       virtualSpeakerActive: json['virtualSpeakerActive'] == true,
       speakerMuteSupported: json['speakerMuteSupported'] == true,
       virtualMicActive: json['virtualMicActive'] == true,
-      micPlayback: json['micPlayback'] == true,
+      // A missing playback flag alone doesn't identify a Windows virtual mic.
+      micMode: switch (json) {
+        {'inputAllowed': false} => HostMicMode.unavailable,
+        {'micPlayback': true} => HostMicMode.playback,
+        {'platform': 'windows'} => HostMicMode.virtualInput,
+        {'virtualMicActive': bool _} when json['platform'] == null =>
+          HostMicMode.virtualInput,
+        {'micPlayback': false} => HostMicMode.unavailable,
+        _ => HostMicMode.unknown,
+      },
       screenLocked: json['screenLocked'] == true,
       secureDesktopActive: json['secureDesktopActive'] == true,
       allowPrivacyScreen: json['allowPrivacyScreen'] == true,

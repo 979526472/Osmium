@@ -387,6 +387,8 @@ class RemoteSessionController extends ChangeNotifier {
       hostStatus.supportsSpeakerToggle;
 
   bool _micEnabled = false;
+  int _micGeneration = 0;
+  int _micGenerationAtConnect = 0;
   bool get micEnabled => _micEnabled;
   bool get canUseMic =>
       !isExtendedDisplay &&
@@ -597,6 +599,7 @@ class RemoteSessionController extends ChangeNotifier {
     _pendingCaptcha = null;
     _hasReceivedFirstFrame = false;
     _profileRestored = false;
+    _micGenerationAtConnect = _micGeneration;
     _requestSubmitted = false;
     _signalingEndSent = false;
     _sessionConfirmed = false;
@@ -1790,6 +1793,13 @@ class RemoteSessionController extends ChangeNotifier {
               final sizeChanged =
                   next.streamWidth != prev.streamWidth ||
                   next.streamHeight != prev.streamHeight;
+              // An explicit start before the first status already allows playback.
+              if (next.extendedDisplay != prev.extendedDisplay ||
+                  (next.micMode != prev.micMode &&
+                      (prev.micMode != HostMicMode.unknown ||
+                          next.micMode == HostMicMode.unavailable))) {
+                _stopMic();
+              }
               _hostStatus = next;
               if (!next.inputAllowed && _request?.extendedDisplay == false) {
                 _viewOnlyLocked = true;
@@ -1803,7 +1813,6 @@ class RemoteSessionController extends ChangeNotifier {
                   _emitToast('被控端虚拟音频驱动未就绪，无法启用');
                 }
               }
-              if (!canUseMic && _micEnabled) _setMic(false);
               if (next.requiresSecureDesktopInput && _pointerCaptureActive) {
                 releaseHeldInput();
                 unawaited(togglePointerCapture());
@@ -1825,6 +1834,9 @@ class RemoteSessionController extends ChangeNotifier {
                 }
               }
               _virtualSpeaker = next.virtualSpeakerActive;
+              if (_micEnabled && prev.micMode == HostMicMode.unknown && next.supportsVirtualMic) {
+                _setVirtualSpeaker(_virtualSpeaker);
+              }
               final wantSpeaker =
                   profile.virtualSpeaker ??
                   (_settings.enableAudio && _settings.muteHostSpeakers
@@ -2403,10 +2415,18 @@ class RemoteSessionController extends ChangeNotifier {
     );
   }
 
-  void switchDisplay(int displayIndex) {
+  void switchDisplay(int displayIndex) =>
+      _switchDisplay(displayIndex, remember: true);
+
+  void _switchDisplay(int displayIndex, {required bool remember}) {
     if (_sessionHandle == null || isExtendedDisplay) return;
     engine.switchDisplay(_sessionHandle, displayIndex);
+    if (!remember) return;
     profile.displayIndex = displayIndex;
+    profile.displayKey = _hostStatus.displays
+        .where((d) => d.index == displayIndex)
+        .firstOrNull
+        ?.displayKey;
     _saveProfile();
     _emitToast('正在切换显示器${displayIndex + 1}');
   }
@@ -2443,8 +2463,12 @@ class RemoteSessionController extends ChangeNotifier {
     final enabled = !_micEnabled;
     if (enabled) {
       final session = _sessionHandle;
+      final generation = ++_micGeneration;
       final granted = await platformBridge.requestMicrophonePermission();
-      if (!canUseMic || _sessionHandle != session || _disposed) return;
+      if (!canUseMic || _sessionHandle != session || _disposed ||
+          generation != _micGeneration) {
+        return;
+      }
       if (!granted) {
         _emitToast('请授予麦克风权限');
         return;
@@ -2454,15 +2478,24 @@ class RemoteSessionController extends ChangeNotifier {
       _emitToast('无法启动麦克风');
       return;
     }
-    profile.micEnabled = enabled;
-    _saveProfile();
+    if (_hostStatus.supportsVirtualMic ||
+        (!enabled && profile.micEnabled == true)) {
+      profile.micEnabled = enabled;
+      _saveProfile();
+    }
     notifyListeners();
+  }
+
+  void _stopMic() {
+    _micGeneration++;
+    if (_micEnabled) _setMic(false);
   }
 
   bool _setMic(bool enabled) {
     if (!engine.setMicCaptureEnabled(_sessionHandle, enabled)) return false;
     _micEnabled = enabled;
-    if (_hostStatus.supportsVirtualMic) {
+    if (_hostStatus.supportsVirtualMic ||
+        (_hostStatus.micMode == HostMicMode.unknown && _hostStatus.platform == 'windows')) {
       engine.setVirtualAudio(
         _sessionHandle,
         virtualSpeaker: _virtualSpeaker,
@@ -2507,8 +2540,8 @@ class RemoteSessionController extends ChangeNotifier {
     _viewOnly = !_viewOnly;
     _publishAuxSettings();
     if (_viewOnly) {
+      _stopMic();
       releaseHeldInput();
-      if (_micEnabled) _setMic(false);
     }
     _syncMouseMode();
     if (_settings.captureSystemKeys) {
@@ -2546,11 +2579,19 @@ class RemoteSessionController extends ChangeNotifier {
     }
     _profileRestored = true;
     if (isExtendedDisplay) return;
-    final display = profile.displayIndex;
-    if (display != null &&
-        display != _hostStatus.activeDisplayIndex &&
-        _hostStatus.displays.any((d) => d.index == display)) {
-      switchDisplay(display);
+    final preferred = profile.displayIndex;
+    final displays = _hostStatus.displays;
+    if (preferred != null && preferred >= 0 && displays.isNotEmpty) {
+      final key = profile.displayKey;
+      final match = key == null
+          ? displays.where((d) => d.index == preferred).firstOrNull
+          : displays.where((d) => d.displayKey == key).singleOrNull;
+      final target = match ??
+          displays.where((d) => d.isPrimary).firstOrNull ??
+          displays.first;
+      if (target.index != _hostStatus.activeDisplayIndex) {
+        _switchDisplay(target.index, remember: false);
+      }
     }
     if (profile.privacyScreen == true &&
         canTogglePrivacyScreen &&
@@ -2558,10 +2599,11 @@ class RemoteSessionController extends ChangeNotifier {
       sendSystemAction(6);
     }
     if (profile.audioMuted == true && !_audioMuted) toggleMute();
-    // Linux plays the microphone through the host's output. Require a deliberate start.
-    if (profile.micEnabled == true &&
+    // Only a known virtual input can be restored without a deliberate start.
+    if (_micGeneration == _micGenerationAtConnect &&
+        profile.micEnabled == true &&
         !_micEnabled &&
-        _hostStatus.platform != 'linux') {
+        _hostStatus.supportsVirtualMic) {
       unawaited(toggleMicPassthrough());
     }
   }
@@ -2592,7 +2634,7 @@ class RemoteSessionController extends ChangeNotifier {
     final clipboard = _clipboard;
     final sent = await clipboard?.push();
     if (identical(_clipboard, clipboard) && !_viewOnly) {
-      _emitToast(sent == true ? '已发送到远端剪贴板' : '无可发送的剪贴板内容');
+      _emitToast(sent == true ? '已发送到远端剪贴板' : '未发送到远端剪贴板');
     }
   }
 
@@ -2637,7 +2679,7 @@ class RemoteSessionController extends ChangeNotifier {
     _resetGamepadMouse();
     _clipboard?.dispose();
     _clipboard = null;
-    if (_micEnabled) _setMic(false);
+    _stopMic();
     _eventPollTimer?.cancel();
     _eventPollTimer = null;
     _textFocusTimer?.cancel();

@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import '../../core/constants/osmium_constants.dart';
 import '../../core/models/osmium_settings.dart';
 
@@ -6,6 +8,8 @@ import '../../core/models/osmium_settings.dart';
 class HostCaptureConfig {
   const HostCaptureConfig({
     this.displayIndex = 0,
+    this.x11Monitor = '',
+    this.macDisplayId,
     this.maxWidth = 0,
     this.maxHeight = 0,
     this.maxFps = 0,
@@ -20,6 +24,8 @@ class HostCaptureConfig {
 
   /// Index into the host's display order: primary first, then left to right.
   final int displayIndex;
+  final String x11Monitor;
+  final int? macDisplayId;
 
   /// 0 keeps the native size.
   final int maxWidth;
@@ -67,6 +73,7 @@ class HostCaptureConfig {
   factory HostCaptureConfig.fromSettings(
     OsmiumSettings s, {
     required bool viewOnly,
+    int? macDisplayId,
     String? privacyWallpaperPath,
   }) {
     final limit = s.hostLimitVideoRates;
@@ -74,6 +81,8 @@ class HostCaptureConfig {
         s.hostAllowPrivacyScreen && s.hostAllowInputControl && !viewOnly;
     return HostCaptureConfig(
       displayIndex: s.hostDisplayIndex < 0 ? 0 : s.hostDisplayIndex,
+      x11Monitor: s.hostX11Monitor,
+      macDisplayId: macDisplayId,
       maxWidth: s.hostMaxHeight > 0 ? s.hostMaxWidth : 0,
       maxHeight: s.hostMaxWidth > 0 ? s.hostMaxHeight : 0,
       maxFps: limit ? s.hostMaxFps.clamp(10, fpsOptions.last) : 0,
@@ -81,7 +90,9 @@ class HostCaptureConfig {
           ? s.hostMaxBitrateKbps.clamp(minBitrateKbps, maxBitrateKbps_)
           : 0,
       codec: codecId(s.hostCodec),
-      encoder: s.hostEncoderMode.index,
+      encoder: Platform.isLinux
+          ? HostEncoderMode.software.index
+          : s.hostEncoderMode.index,
       udpVideoMtu: s.udpVideoMtu == 0
           ? 0
           : s.udpVideoMtu.clamp(minUdpVideoMtu, maxUdpVideoMtu),

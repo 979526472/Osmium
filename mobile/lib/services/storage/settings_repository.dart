@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:osmium_mobile/core/models/device_identity.dart';
 import 'package:osmium_mobile/core/models/osmium_settings.dart';
 import 'package:osmium_mobile/core/models/remote_session_profile.dart';
+import 'package:osmium_mobile/core/models/stream_display_options.dart';
 
 class SettingsRepository {
   static const _kDeviceId = 'osmium_device_id';
@@ -14,7 +15,7 @@ class SettingsRepository {
   static const _kSettings = 'osmium_settings_v1';
   static const _defaultSettings = OsmiumSettings(
     resolutionSource: StreamDisplaySource.host,
-    frameRateSource: StreamDisplaySource.controller,
+    frameRateSource: StreamDisplaySource.host,
   );
   static const _kHistory = 'osmium_conn_history_v1';
   static const _kSessionProfiles = 'osmium_session_profiles_v1';
@@ -97,7 +98,7 @@ class SettingsRepository {
     if (raw == null || raw.isEmpty) return _defaultSettings;
     try {
       final map = jsonDecode(raw) as Map<String, dynamic>;
-      return OsmiumSettings.fromJson(map);
+      return OsmiumSettings.fromJson(map).forStreamSession();
     } catch (_) {
       return _defaultSettings;
     }

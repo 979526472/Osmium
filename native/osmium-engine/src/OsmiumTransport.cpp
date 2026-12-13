@@ -3612,7 +3612,8 @@ namespace osmium
         {
             std::lock_guard<std::mutex> lock(m_SendMutex);
             const bool useEncryption = m_EncryptionEnabled.load(std::memory_order_acquire);
-            if ((useEncryption && !m_EncKey) || m_Closed.load(std::memory_order_acquire))
+            if ((useEncryption && !m_EncKey) || (!useEncryption && pktType == proto::AppPacketType::InputLockPin) ||
+                m_Closed.load(std::memory_order_acquire))
             {
                 if (payloadLen <= 256 || pktType == proto::AppPacketType::AuthRequest)
                 {

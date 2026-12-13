@@ -125,8 +125,16 @@ public static class Program
             }
 
             startApp:
-            var startupUpdate = StartupWindowsUpdate.Check(LaunchedAtStartup);
+            var startupUpdate = StartupWindowsUpdate.Check(LaunchedAtStartup,
+                args?.Contains("--skip-update", StringComparer.OrdinalIgnoreCase) == true);
             StartupUpdateChecked = startupUpdate != StartupUpdateResult.Legacy;
+            if (startupUpdate == StartupUpdateResult.RecoveryFailed)
+            {
+                MessageBox(IntPtr.Zero, LocalizationService.GetString("Startup_UpdateRecoveryFailed"),
+                    LocalizationService.GetString("Startup_ErrorCaption"), MbOk | MbIconError);
+                Environment.ExitCode = 2;
+                return;
+            }
             if (startupUpdate == StartupUpdateResult.HandedOff)
             {
                 AppInstance.GetCurrent().UnregisterKey();

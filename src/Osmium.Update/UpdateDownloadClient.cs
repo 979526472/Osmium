@@ -24,7 +24,7 @@ public sealed class UpdateDownloadClient(HttpClient client)
         using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
         request.Headers.TryAddWithoutValidation("X-Client-Version", installedVersion);
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
-        if (response.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.UpgradeRequired)
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
             throw new NotSupportedException();
         response.EnsureSuccessStatusCode();
         byte[] bytes = await ReadBoundedAsync(response.Content, ReleaseIndex.EnvelopeLimit, null, token).ConfigureAwait(false);

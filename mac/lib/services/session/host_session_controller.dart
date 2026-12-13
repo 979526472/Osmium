@@ -247,8 +247,6 @@ class HostSessionController extends ChangeNotifier {
   bool get _usesLinuxAuthorization =>
       _usesWaylandPortal || _authorization == _HostAuthorization.x11;
 
-  bool get requiresExactDisplayIndex => _usesLinuxAuthorization;
-
   String? get authorizationPrompt {
     if (!_settings().allowRemoteControl) return null;
     if (_usesSystemSettings) {
@@ -1381,8 +1379,16 @@ class HostSessionController extends ChangeNotifier {
         return;
       }
       final tag = material.authTag32;
+      int? macDisplayId;
+      if (Platform.isMacOS && settings.hostMacDisplayUuid.isNotEmpty) {
+        // Zero requests the primary display without reusing the UUID's old index.
+        macDisplayId =
+            await _platform.macDisplayId(settings.hostMacDisplayUuid) ?? 0;
+        if (!attempt.active) return;
+      }
       final capture = HostCaptureConfig.fromSettings(
         settings,
+        macDisplayId: macDisplayId,
         viewOnly: viewOnly,
         privacyWallpaperPath:
             settings.hostAllowPrivacyScreen &&
@@ -1525,7 +1531,7 @@ class HostSessionController extends ChangeNotifier {
             if (Platform.isMacOS) endReason = 'HOST_CAPTURE_INIT_FAILED';
             _error = Platform.isLinux
                 ? '屏幕共享已中止，请检查授权或重新开启「允许远程控制」。'
-                : '无法共享屏幕，请检查录制与辅助功能权限。';
+                : '无法共享屏幕，请检查显示器连接、屏幕录制和辅助功能权限。';
           }
           break;
         }

@@ -106,7 +106,7 @@
   <data name="Host_SecVideo" xml:space="preserve"><value>Capture &amp; Encoding</value></data>
   <data name="Host_SecSecurity" xml:space="preserve"><value>Access &amp; Security</value></data>
   <data name="Host_SecPermissions" xml:space="preserve"><value>Audio &amp; Permissions</value></data>
-  <data name="Host_RowDisplay" xml:space="preserve"><value>Captured Display</value></data>
+  <data name="Host_RowDisplay" xml:space="preserve"><value>Preferred Display</value></data>
   <data name="Host_RowMaxRes" xml:space="preserve"><value>Max Output Resolution</value></data>
   <data name="Host_RowMaxResDesc" xml:space="preserve"><value>Caps the stream encoding size (scales down proportionally; does not change display resolution)</value></data>
   <data name="Host_ResNative" xml:space="preserve"><value>Native Display Resolution</value></data>
@@ -182,13 +182,12 @@
   <data name="Tray_TooltipControlling" xml:space="preserve"><value>Osmium - Remote Control Active</value></data>
   <data name="Set_ResTitle" xml:space="preserve"><value>Resolution</value></data>
   <data name="Set_ResDesc" xml:space="preserve"><value>Stream encoding size cap; scales down proportionally without changing the remote display mode</value></data>
-  <data name="Set_ResAutoHost" xml:space="preserve"><value>Follow Host Native Resolution</value></data>
+  <data name="Set_ResAutoHost" xml:space="preserve"><value>Follow host resolution</value></data>
   <data name="Set_ResNativeLabel" xml:space="preserve"><value>Display {0} - {1}×{2}</value></data>
   <data name="Set_ResCustomLabel" xml:space="preserve"><value>Custom - {0}×{1}</value></data>
   <data name="Set_FpsTitle" xml:space="preserve"><value>Frame Rate Limit</value></data>
   <data name="Set_FpsNativeLabel" xml:space="preserve"><value>{0} FPS - Native</value></data>
   <data name="Set_FpsFollowHost" xml:space="preserve"><value>Follow host refresh rate</value></data>
-  <data name="Set_FpsLocalDisplay" xml:space="preserve"><value>Cap at local display refresh rate</value></data>
   <data name="Session_TitlePacketLossFmt" xml:space="preserve"><value>{0:F2}% loss</value></data>
   <data name="Session_WeakNetworkNotice" xml:space="preserve"><value>Poor network connection. Audio and video may stutter, and input may be delayed.</value></data>
   <data name="Session_AutomaticRelayFallback" xml:space="preserve"><value>Switch to relay during a session</value></data>
@@ -333,6 +332,7 @@
   <data name="Conn_InvalidId" xml:space="preserve"><value>Please enter a valid target Device ID</value></data>
   <data name="Conn_EmptyCode" xml:space="preserve"><value>Please enter an access code</value></data>
   <data name="Conn_Offline" xml:space="preserve"><value>Device is offline; please check network or server URL</value></data>
+  <data name="Conn_UpdateInProgress" xml:space="preserve"><value>Osmium is updating. Try again after the update.</value></data>
   <data name="Conn_CooldownWait" xml:space="preserve"><value>Please wait {0}s before connecting again</value></data>
   <data name="Conn_Probing" xml:space="preserve"><value>Detecting network path...</value></data>
   <data name="Conn_EstablishingBridge" xml:space="preserve"><value>Coordinating connection with the remote device…</value></data>
@@ -427,6 +427,7 @@
   <data name="Common_On" xml:space="preserve"><value>On</value></data>
   <data name="Common_Off" xml:space="preserve"><value>Off</value></data>
   <data name="Startup_ErrorCaption" xml:space="preserve"><value>Osmium Startup Error</value></data>
+  <data name="Startup_UpdateRecoveryFailed" xml:space="preserve"><value>The updater could not start to recover an interrupted update. Keep the original installation folder intact. Extract the full portable package to a new folder and run Osmium.exe there.</value></data>
   <data name="Startup_ErrorTitleFmt" xml:space="preserve"><value>Osmium failed to start - {0}</value></data>
   <data name="Startup_CrashLogSavedFmt" xml:space="preserve"><value>Crash log saved to:</value></data>
   <data name="Crash_ErrorCaption" xml:space="preserve"><value>Osmium Error</value></data>
@@ -447,7 +448,7 @@
   <data name="Session_ViewResTitle" xml:space="preserve"><value>View Resolution</value></data>
   <data name="Session_NativeResUnknown" xml:space="preserve"><value>Host native resolution: --</value></data>
   <data name="Session_NativeResFmt" xml:space="preserve"><value>Host native resolution: {0} × {1}</value></data>
-  <data name="Session_ScaleNativeFmt" xml:space="preserve"><value>100% Native Quality - {0}×{1}</value></data>
+  <data name="Session_ScaleFixedFmt" xml:space="preserve"><value>Fixed resolution limit - {0}×{1}</value></data>
   <data name="Session_ScalePercentFmt" xml:space="preserve"><value>{0}% Downscale - {1}×{2}</value></data>
   <data name="Session_ScaleBoxFmt" xml:space="preserve"><value>≤ {0}×{1} Aspect Fit - {2}×{3}</value></data>
   <data name="Session_FpsColorTitle" xml:space="preserve"><value>Frame Rate &amp; Color</value></data>
@@ -500,6 +501,18 @@
   <data name="Session_OsdDetailed" xml:space="preserve"><value>Detailed</value></data>
   <data name="Session_SysControlTitle" xml:space="preserve"><value>System Control</value></data>
   <data name="Session_ScreenLocked" xml:space="preserve"><value>Screen Locked</value></data>
+  <data name="Session_LockPin" xml:space="preserve"><value>Automatic PIN unlock</value></data>
+  <data name="Session_LockPinHint" xml:space="preserve"><value>Store this PC’s numeric Windows Hello PIN encrypted on this device only. On future connections, fill it once if the PC is locked and PIN sign-in is selected.</value></data>
+  <data name="Session_LockPinEnabled" xml:space="preserve"><value>Enabled. The PIN is encrypted on this device only. Enter a new PIN to replace it or delete it to turn off automatic unlock.</value></data>
+  <data name="Session_LockPinPaused" xml:space="preserve"><value>The last unlock was not confirmed. Autofill is paused. Check and save the PIN again, or delete it from this device.</value></data>
+  <data name="Session_LockPinDigits" xml:space="preserve"><value>Enter a 4–127 digit PIN</value></data>
+  <data name="Session_LockPinSave" xml:space="preserve"><value>Save and enable</value></data>
+  <data name="Session_LockPinDelete" xml:space="preserve"><value>Delete</value></data>
+  <data name="Session_LockPinManual" xml:space="preserve"><value>Automatic unlock was not confirmed. Sign in manually and check your PIN settings.</value></data>
+  <data name="Session_LockPinNotReady" xml:space="preserve"><value>No PIN field detected. Check that the PC’s system input service is running and PIN sign-in is selected.</value></data>
+  <data name="Session_LockPinStorageError" xml:space="preserve"><value>Could not access secure storage on this device. Check your PIN settings.</value></data>
+  <data name="Session_LockPinSaved" xml:space="preserve"><value>PIN saved securely on this device for future connections.</value></data>
+  <data name="Session_LockPinRemoved" xml:space="preserve"><value>PIN removed from this device.</value></data>
   <data name="Session_SecureDesktop" xml:space="preserve"><value>Secure desktop</value></data>
   <data name="Session_TaskManagerBtn" xml:space="preserve"><value>Task Manager</value></data>
   <data name="Session_WindowControlTitle" xml:space="preserve"><value>Session Window</value></data>
@@ -508,6 +521,7 @@
   <data name="Session_FullscreenExit" xml:space="preserve"><value>Exit Fullscreen</value></data>
   <data name="Session_ImmersiveFullscreen" xml:space="preserve"><value>Immersive fullscreen</value></data>
   <data name="Session_ImmersiveFullscreenShortcut" xml:space="preserve"><value>Ctrl+Alt+Shift+I</value></data>
+  <data name="Session_DesktopPairUnavailable" xml:space="preserve"><value>Could not determine the dual-monitor layout. Continuing in immersive fullscreen on one display.</value></data>
   <data name="Set_BossKey" xml:space="preserve"><value>Quick hide shortcut</value></data>
   <data name="Set_BossKeyPrompt" xml:space="preserve"><value>Hold a modifier and press a letter, number, or function key</value></data>
   <data name="Set_BossKeyInvalid" xml:space="preserve"><value>Choose a key combination that is available for this shortcut.</value></data>
@@ -1256,6 +1270,9 @@
   <data name="Host_VddDriverUninstallTitle" xml:space="preserve"><value>Uninstall Virtual Display Driver</value></data>
   <data name="Host_VddDriverUninstallConfirm" xml:space="preserve"><value>Uninstall the Osmium virtual extended display driver? Active wireless extended displays will be disconnected first.</value></data>
   <data name="Tab_Advanced" xml:space="preserve"><value>Advanced</value></data>
+  <data name="Adv_AllowCaptureSettings" xml:space="preserve"><value>Allow capture settings to be changed during remote control</value></data>
+  <data name="Adv_AllowCaptureSettingsDesc" xml:space="preserve"><value>Changes to image quality, frame rate and encoding take effect on the next connection. Disconnect before changing access permissions or security settings.</value></data>
+  <data name="Host_VideoNextConnection" xml:space="preserve"><value>Capture settings take effect on the next connection.</value></data>
   <data name="Adv_EnableTitle" xml:space="preserve"><value>Enable Advanced Settings</value></data>
   <data name="Adv_ResetTitle" xml:space="preserve"><value>Reset Parameters</value></data>
   <data name="Adv_ResetBtn" xml:space="preserve"><value>Reset</value></data>
@@ -1572,6 +1589,7 @@
   <data name="FastUpdate_Installing" xml:space="preserve"><value>Installing the update</value></data>
   <data name="FastUpdate_Waiting" xml:space="preserve"><value>Waiting for Osmium to become idle</value></data>
   <data name="FastUpdate_Cancel" xml:space="preserve"><value>Cancel and exit</value></data>
+  <data name="FastUpdate_Skip" xml:space="preserve"><value>Skip this update</value></data>
   <data name="FastUpdate_Cancelling" xml:space="preserve"><value>Exiting safely</value></data>
   <data name="FastUpdate_Retry" xml:space="preserve"><value>Retry</value></data>
   <data name="FastUpdate_ServiceRestartFailed" xml:space="preserve"><value>Could not start the service. Retry or repair with the full installer.</value></data>

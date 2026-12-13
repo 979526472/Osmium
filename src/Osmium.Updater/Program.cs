@@ -34,9 +34,17 @@ internal static class Program
                 long.TryParse(args[2], out long started)) return Update(pid, started, startup);
             return 2;
         }
-        catch (Exception)
+        catch (Exception error)
         {
-            return Application.Current == null ? Show(null, (_, _) => Task.FromResult(2)) : 2;
+            UpdaterDiagnostics.Record("Startup", error);
+            if (args is ["--update" or "--launch", _, _, ..] || Application.Current != null) return 2;
+            try
+            {
+                MessageBox.Show(UpdaterStrings.Format("FastUpdate_Failed", $"0x{error.HResult:X8}"),
+                    UpdaterStrings.Get("FastUpdate_Title"), MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            catch (Exception dialogError) { UpdaterDiagnostics.Record("StartupDialog", dialogError); }
+            return 2;
         }
     }
 
@@ -63,9 +71,10 @@ internal static class Program
         var envelope = UpdateHandoff.ReadAsync(State, CancellationToken.None).GetAwaiter().GetResult()?.Envelope ?? throw new InvalidDataException();
         var release = ReleaseIndex.Verify(envelope, Architecture);
         string workspace = UpdateHandoff.PackageDirectory(State, release);
-        return Show(release.Version, async (progress, token) =>
+        int result = Show(release.Version, async (progress, token) =>
         {
-            await WaitForParentAsync(pid, started, token);
+            await WaitForParentAsync(pid, started, CancellationToken.None);
+            token.ThrowIfCancellationRequested();
             ReleaseIndex.RequirePlainPath(UpdateHandoff.LockPath(State));
             using (var gate = new FileStream(UpdateHandoff.LockPath(State), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
             {
@@ -96,7 +105,10 @@ internal static class Program
             token.ThrowIfCancellationRequested();
             StartOsmium(startup);
             return 0;
-        });
+        }, canSkip: true);
+        if (result == 1 && !WindowsUpdateLocation.IsInstalling(Root) && !WindowsUpdateLocation.RequiresRecovery(Root))
+            StartOsmium(startup, skipUpdate: true);
+        return result;
     }
 
     private static int Commit(string state)
@@ -173,10 +185,11 @@ internal static class Program
         catch (UnauthorizedAccessException) { }
     }
 
-    private static int Show(string? version, Func<IProgress<UpdateProgress>, CancellationToken, Task<int>> action)
+    private static int Show(string? version, Func<IProgress<UpdateProgress>, CancellationToken, Task<int>> action,
+        bool canSkip = false)
     {
         var app = new Application();
-        return app.Run(new MainWindow(version, action));
+        return app.Run(new MainWindow(version, action, canSkip));
     }
 
     private static async Task<int> ElevatedAsync(params string[] args)
@@ -209,11 +222,12 @@ internal static class Program
         catch (InvalidOperationException) { }
     }
 
-    private static void StartOsmium(bool startup)
+    private static void StartOsmium(bool startup, bool skipUpdate = false)
     {
         string executable = ReleaseIndex.FilePath(Root, "Osmium.exe");
         var info = new ProcessStartInfo(executable) { WorkingDirectory = Root, UseShellExecute = false };
         if (startup) info.ArgumentList.Add("--startup");
+        if (skipUpdate) info.ArgumentList.Add("--skip-update");
         using var process = Process.Start(info) ?? throw new IOException();
     }
 }

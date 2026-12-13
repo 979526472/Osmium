@@ -519,26 +519,22 @@ final class OsmiumNativePlugin: NSObject, FlutterPlugin {
         }
       } else if includeFormats, let item = board.pasteboardItems?.first {
         let limit = min(args["maxBytes"] as? Int ?? NativeClipboardFormat.maxBytes, NativeClipboardFormat.maxBytes)
-        var remaining = limit
-        var formats: [String: FlutterStandardTypedData] = [:]
-        var order: [String] = []
-        for type in item.types {
-          guard let name = NativeClipboardFormat.name(for: type.rawValue), formats[name] == nil else { continue }
-          guard let data = item.data(forType: type) else {
-            result(["revision": revision, "retry": true]); return
+        let copy = NativeClipboardFormat.Snapshot(item.types.map(\.rawValue), limit: limit)
+        Task { @MainActor in
+          let retry = ["revision": revision, "retry": true] as [String: Any]
+          for type in copy.types where copy.shouldRead(type) {
+            guard board.changeCount == revision, let data = item.data(forType: .init(type.identifier)) else {
+              result(retry); return
+            }
+            let accepted = type.isTIFF
+                ? await Task.detached { copy.append(type, data) }.value
+                : copy.append(type, data)
+            guard board.changeCount == revision else { result(retry); return }
+            guard accepted else { result(["revision": revision, "tooLarge": true]); return }
           }
-          guard NativeClipboardFormat.canPublish(data, as: type.rawValue), !data.isEmpty else { continue }
-          guard data.count <= remaining, order.count < NativeClipboardFormat.maxCount else {
-            result(["revision": revision, "tooLarge": true]); return
-          }
-          remaining -= data.count
-          formats[name] = FlutterStandardTypedData(bytes: data)
-          order.append(name)
+          result(board.changeCount == revision ? copy.result(revision: revision) ?? snapshot : retry)
         }
-        if !formats.isEmpty {
-          snapshot["formats"] = formats
-          snapshot["formatOrder"] = order
-        }
+        return
       }
       if snapshot.count == 1 && includeFiles && board.availableType(from: [.fileURL]) != nil {
         snapshot["retry"] = true
@@ -669,7 +665,13 @@ final class OsmiumNativePlugin: NSObject, FlutterPlugin {
         if a.y != b.y { return a.y < b.y }
         return lhs.0 < rhs.0
       }
-      result(displays.map { $0.1 })
+      let keys = OsmiumDisplayKeys(displays.map { NSNumber(value: $0.0) })
+      result(displays.indices.map { i -> [String: Any] in
+        let (id, label) = displays[i]
+        let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue()
+        let legacy = uuid.map { CFUUIDCreateString(nil, $0) as String } ?? ""
+        return ["label": label, "displayKey": keys[i], "displayUUID": legacy, "displayID": Int(id)]
+      })
     case "hostPermissionStatus":
       result([
         "screen": hasHostScreenAccess(request: false),

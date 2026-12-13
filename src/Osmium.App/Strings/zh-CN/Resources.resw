@@ -106,7 +106,7 @@
   <data name="Host_SecVideo" xml:space="preserve"><value>采集与编码</value></data>
   <data name="Host_SecSecurity" xml:space="preserve"><value>访问与安全</value></data>
   <data name="Host_SecPermissions" xml:space="preserve"><value>声音与权限</value></data>
-  <data name="Host_RowDisplay" xml:space="preserve"><value>共享显示器</value></data>
+  <data name="Host_RowDisplay" xml:space="preserve"><value>首选显示器</value></data>
   <data name="Host_RowMaxRes" xml:space="preserve"><value>最大输出分辨率</value></data>
   <data name="Host_RowMaxResDesc" xml:space="preserve"><value>仅限制串流编码尺寸上限，超出时等比缩小，不会改变显示器物理分辨率</value></data>
   <data name="Host_ResNative" xml:space="preserve"><value>保持显示器原生分辨率</value></data>
@@ -188,7 +188,6 @@
   <data name="Set_FpsTitle" xml:space="preserve"><value>帧率上限</value></data>
   <data name="Set_FpsNativeLabel" xml:space="preserve"><value>{0} FPS - 原生</value></data>
   <data name="Set_FpsFollowHost" xml:space="preserve"><value>跟随被控端刷新率</value></data>
-  <data name="Set_FpsLocalDisplay" xml:space="preserve"><value>本机显示器刷新率上限</value></data>
   <data name="Session_TitlePacketLossFmt" xml:space="preserve"><value>{0:F2}% 丢包</value></data>
   <data name="Session_WeakNetworkNotice" xml:space="preserve"><value>网络连接质量不佳，音视频可能卡顿，操作可能延迟</value></data>
   <data name="Session_AutomaticRelayFallback" xml:space="preserve"><value>会话中自动切换中转</value></data>
@@ -333,6 +332,7 @@
   <data name="Conn_InvalidId" xml:space="preserve"><value>请输入有效的对方设备ID</value></data>
   <data name="Conn_EmptyCode" xml:space="preserve"><value>请输入远控代码</value></data>
   <data name="Conn_Offline" xml:space="preserve"><value>本机尚未连接到服务，请检查网络或服务器地址</value></data>
+  <data name="Conn_UpdateInProgress" xml:space="preserve"><value>本机正在更新 Osmium，请在更新完成后重试。</value></data>
   <data name="Conn_CooldownWait" xml:space="preserve"><value>操作过于频繁，请等待{0}秒后再试</value></data>
   <data name="Conn_Probing" xml:space="preserve"><value>正在探测网络路径...</value></data>
   <data name="Conn_EstablishingBridge" xml:space="preserve"><value>正在与目标设备协调连接…</value></data>
@@ -427,6 +427,7 @@
   <data name="Common_On" xml:space="preserve"><value>开启</value></data>
   <data name="Common_Off" xml:space="preserve"><value>关闭</value></data>
   <data name="Startup_ErrorCaption" xml:space="preserve"><value>Osmium启动错误</value></data>
+  <data name="Startup_UpdateRecoveryFailed" xml:space="preserve"><value>上次更新尚未恢复，更新器无法启动。请保留原安装目录，将完整便携版解压到新目录后运行Osmium.exe。</value></data>
   <data name="Startup_ErrorTitleFmt" xml:space="preserve"><value>Osmium启动失败 - {0}</value></data>
   <data name="Startup_CrashLogSavedFmt" xml:space="preserve"><value>崩溃日志已保存至：</value></data>
   <data name="Crash_ErrorCaption" xml:space="preserve"><value>Osmium运行错误</value></data>
@@ -447,7 +448,7 @@
   <data name="Session_ViewResTitle" xml:space="preserve"><value>画面查看分辨率</value></data>
   <data name="Session_NativeResUnknown" xml:space="preserve"><value>被控端原生分辨率: --</value></data>
   <data name="Session_NativeResFmt" xml:space="preserve"><value>被控端当前原生分辨率: {0} × {1}</value></data>
-  <data name="Session_ScaleNativeFmt" xml:space="preserve"><value>100%原生画质 - {0}×{1}</value></data>
+  <data name="Session_ScaleFixedFmt" xml:space="preserve"><value>固定分辨率上限 - {0}×{1}</value></data>
   <data name="Session_ScalePercentFmt" xml:space="preserve"><value>{0}%缩小传输 - {1}×{2}</value></data>
   <data name="Session_ScaleBoxFmt" xml:space="preserve"><value>≤ {0}×{1}等比缩小 - {2}×{3}</value></data>
   <data name="Session_FpsColorTitle" xml:space="preserve"><value>帧率上限与色彩传输</value></data>
@@ -500,6 +501,18 @@
   <data name="Session_OsdDetailed" xml:space="preserve"><value>详细</value></data>
   <data name="Session_SysControlTitle" xml:space="preserve"><value>系统控制</value></data>
   <data name="Session_ScreenLocked" xml:space="preserve"><value>当前已锁屏</value></data>
+  <data name="Session_LockPin" xml:space="preserve"><value>锁屏PIN自动解锁</value></data>
+  <data name="Session_LockPinHint" xml:space="preserve"><value>仅在本机加密保存这台电脑的Windows Hello数字PIN。下次连接时，若电脑已锁屏且选中PIN登录，将自动填写一次。</value></data>
+  <data name="Session_LockPinEnabled" xml:space="preserve"><value>已启用，PIN仅加密保存在本机。输入新PIN可替换，删除后停止自动解锁。</value></data>
+  <data name="Session_LockPinPaused" xml:space="preserve"><value>上次未确认解锁成功，自动填写已暂停。请核对并重新保存PIN，或删除本机记录。</value></data>
+  <data name="Session_LockPinDigits" xml:space="preserve"><value>请输入4至127位数字PIN</value></data>
+  <data name="Session_LockPinSave" xml:space="preserve"><value>保存并启用</value></data>
+  <data name="Session_LockPinDelete" xml:space="preserve"><value>删除</value></data>
+  <data name="Session_LockPinManual" xml:space="preserve"><value>未能确认自动解锁，请手动登录并检查PIN设置。</value></data>
+  <data name="Session_LockPinNotReady" xml:space="preserve"><value>未检测到PIN登录框。请确认被控端已启用系统输入服务并选择PIN登录。</value></data>
+  <data name="Session_LockPinStorageError" xml:space="preserve"><value>无法访问本机加密存储，请检查PIN设置。</value></data>
+  <data name="Session_LockPinSaved" xml:space="preserve"><value>PIN已加密保存在本机，下次连接时生效。</value></data>
+  <data name="Session_LockPinRemoved" xml:space="preserve"><value>已删除本机保存的PIN。</value></data>
   <data name="Session_SecureDesktop" xml:space="preserve"><value>安全桌面</value></data>
   <data name="Session_TaskManagerBtn" xml:space="preserve"><value>任务管理器</value></data>
   <data name="Session_WindowControlTitle" xml:space="preserve"><value>会话窗口控制</value></data>
@@ -508,6 +521,7 @@
   <data name="Session_FullscreenExit" xml:space="preserve"><value>退出全屏</value></data>
   <data name="Session_ImmersiveFullscreen" xml:space="preserve"><value>沉浸式全屏</value></data>
   <data name="Session_ImmersiveFullscreenShortcut" xml:space="preserve"><value>Ctrl+Alt+Shift+I</value></data>
+  <data name="Session_DesktopPairUnavailable" xml:space="preserve"><value>无法获取有效的双屏布局，将使用单屏沉浸式全屏。</value></data>
   <data name="Set_BossKey" xml:space="preserve"><value>老板键</value></data>
   <data name="Set_BossKeyPrompt" xml:space="preserve"><value>按住修饰键，再按字母、数字或功能键</value></data>
   <data name="Set_BossKeyInvalid" xml:space="preserve"><value>请使用可用的组合键，避开远控快捷键。</value></data>
@@ -1256,6 +1270,9 @@
   <data name="Host_VddDriverUninstallTitle" xml:space="preserve"><value>卸载虚拟扩展显示器驱动</value></data>
   <data name="Host_VddDriverUninstallConfirm" xml:space="preserve"><value>确定卸载Osmium虚拟扩展显示器驱动吗？卸载前将断开所有正在使用的无线扩展屏幕。</value></data>
   <data name="Tab_Advanced" xml:space="preserve"><value>高级设置</value></data>
+  <data name="Adv_AllowCaptureSettings" xml:space="preserve"><value>被控时允许修改采集设置</value></data>
+  <data name="Adv_AllowCaptureSettingsDesc" xml:space="preserve"><value>允许调整画质、帧率和编码设置，下次连接生效。访问权限和安全设置仍需在断开后修改。</value></data>
+  <data name="Host_VideoNextConnection" xml:space="preserve"><value>采集设置将在下次连接时生效。</value></data>
   <data name="Adv_EnableTitle" xml:space="preserve"><value>启用高级设置</value></data>
   <data name="Adv_ResetTitle" xml:space="preserve"><value>复原原始参数</value></data>
   <data name="Adv_ResetBtn" xml:space="preserve"><value>一键复原</value></data>
@@ -1572,6 +1589,7 @@
   <data name="FastUpdate_Installing" xml:space="preserve"><value>正在安装更新</value></data>
   <data name="FastUpdate_Waiting" xml:space="preserve"><value>等待Osmium空闲后更新</value></data>
   <data name="FastUpdate_Cancel" xml:space="preserve"><value>取消并退出</value></data>
+  <data name="FastUpdate_Skip" xml:space="preserve"><value>跳过本次更新</value></data>
   <data name="FastUpdate_Cancelling" xml:space="preserve"><value>正在安全退出</value></data>
   <data name="FastUpdate_Retry" xml:space="preserve"><value>重试</value></data>
   <data name="FastUpdate_ServiceRestartFailed" xml:space="preserve"><value>系统辅助服务启动失败。请重试或使用完整安装包修复。</value></data>

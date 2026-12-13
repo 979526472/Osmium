@@ -957,6 +957,28 @@ class OsmiumEngine {
     _bindings?.sendSystemAction(session, action);
   }
 
+  bool get supportsLockPin => _bindings?.sendLockPin != null;
+
+  bool sendLockPin(Pointer<Void>? session, int readyAt, String pin) {
+    final send = _bindings?.sendLockPin;
+    if (send == null || session == null || session == nullptr || readyAt <= 0 ||
+        pin.length < 4 || pin.length > 127) {
+      return false;
+    }
+    final digits = calloc<Uint8>(pin.length);
+    try {
+      for (var i = 0; i < pin.length; i++) {
+        final value = pin.codeUnitAt(i);
+        if (value < 48 || value > 57) return false;
+        digits[i] = value;
+      }
+      return send(session, readyAt, digits, pin.length) == 1;
+    } finally {
+      digits.asTypedList(pin.length).fillRange(0, pin.length, 0);
+      calloc.free(digits);
+    }
+  }
+
   void requestIdr(Pointer<Void>? session) {
     if (session == null || session == nullptr) return;
     _bindings?.requestIdr(session);

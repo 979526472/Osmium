@@ -1,4 +1,5 @@
 #include "MobileTransport.h"
+#include <mbedtls/platform_util.h>
 
 #include <android/log.h>
 #include <algorithm>
@@ -2793,10 +2794,12 @@ namespace osmium::mobile
         bool ok = false;
         {
             std::lock_guard<std::mutex> lock(m_SendMutex);
-            ok = m_EncryptionEnabled.load(std::memory_order_acquire)
-                     ? EncryptFrame(plainPtr, len, wirePtr, wireLen)
-                     : FramePlaintext(plainPtr, len, wirePtr, wireLen);
+            if (m_EncryptionEnabled.load(std::memory_order_acquire))
+                ok = EncryptFrame(plainPtr, len, wirePtr, wireLen);
+            else if (type != proto::AppPacketType::InputLockPin)
+                ok = FramePlaintext(plainPtr, len, wirePtr, wireLen);
         }
+        if (type == proto::AppPacketType::InputLockPin) mbedtls_platform_zeroize(plainPtr, len);
         if (!ok) return false;
 
         if (forceRelay || m_RelayMode.load(std::memory_order_acquire))

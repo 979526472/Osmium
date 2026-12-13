@@ -456,6 +456,7 @@ OSMIUM_API void Osmium_ClientSetDisplayMode(void* clientHandle, int32_t mode);
 /// describe how far the hidden overflow is scrolled (0 = centred).
 OSMIUM_API void Osmium_ClientSetViewPan(void* clientHandle, float panX, float panY);
 OSMIUM_API void Osmium_ClientSetViewRotation(void* clientHandle, int32_t quarterTurns);
+OSMIUM_API uint32_t Osmium_ClientPresentedFrameId(void* clientHandle);
 OSMIUM_API void Osmium_ClientSwitchDisplay(void* clientHandle, int32_t displayIndex);
 OSMIUM_API void Osmium_ClientRequestDesktopPair(void* clientHandle, uint32_t requestId, int32_t enabled);
 OSMIUM_API void Osmium_ClientSetDesktopPairViews(void* clientHandle, int32_t enabled,
@@ -485,6 +486,7 @@ OSMIUM_API void Osmium_ClientSetVirtualAudio(
 // 0 = off, 1 = waiting for host or capture, 2 = capturing.
 OSMIUM_API int32_t Osmium_ClientGetMicState(void* clientHandle);
 OSMIUM_API void Osmium_ClientSendSystemAction(void* clientHandle, int32_t action);
+OSMIUM_API int32_t Osmium_ClientSendLockPin(void* clientHandle, uint64_t readyAtMs, const uint8_t* digits, int32_t length);
 OSMIUM_API void Osmium_ClientSendKey(void* clientHandle, uint16_t vkCode, uint16_t scanCode, int32_t isDown,
                                      int32_t isExtended);
 OSMIUM_API void Osmium_ClientSendKeyboardKey(void* clientHandle, uint16_t scanCode, uint16_t vkCode, int32_t edge, int32_t mapping);

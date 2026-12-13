@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:osmium_mobile/core/theme/osmium_motion.dart';
@@ -32,6 +31,7 @@ class SessionRail extends StatefulWidget {
 
   /// Content height in portrait (excluding bottom safe-area padding).
   static const double portraitHeight = 60;
+  static const double foldedExtent = 34;
 
   static const Key railKey = ValueKey('session-rail');
   static const Key foldButtonKey = ValueKey('session-rail-fold');
@@ -42,16 +42,12 @@ class SessionRail extends StatefulWidget {
     required this.actions,
     required this.folded,
     required this.onFoldChanged,
-    required this.keyboardBar,
-    this.avoidKeyboard = false,
     this.visible = true,
   });
 
   final List<SessionRailAction> actions;
   final bool folded;
   final ValueChanged<bool> onFoldChanged;
-  final ValueListenable<double> keyboardBar;
-  final bool avoidKeyboard;
   final bool visible;
 
   @override
@@ -109,10 +105,8 @@ class _SessionRailState extends State<SessionRail>
       duration: OsmiumMotion.durationOr(context, OsmiumMotion.small),
       switchInCurve: Curves.easeOutCubic,
       switchOutCurve: Curves.easeInCubic,
-      layoutBuilder: (current, previous) => Stack(
-        alignment: align,
-        children: [...previous, ?current],
-      ),
+      layoutBuilder: (current, previous) =>
+          Stack(alignment: align, children: [...previous, ?current]),
       transitionBuilder: (child, animation) => FadeTransition(
         opacity: animation,
         child: SlideTransition(
@@ -166,22 +160,13 @@ class _SessionRailState extends State<SessionRail>
       child: switcher,
     );
 
-    final imeInset = widget.avoidKeyboard
-        ? MediaQuery.viewInsetsOf(context).bottom
-        : 0.0;
-    return ValueListenableBuilder<double>(
-      valueListenable: widget.keyboardBar,
+    return Positioned(
+      key: SessionRail.railKey,
+      top: isLandscape ? 0 : null,
+      bottom: MediaQuery.viewInsetsOf(context).bottom,
+      left: isLandscape ? null : 0,
+      right: 0,
       child: animated,
-      builder: (context, keyboardHeight, child) => Positioned(
-        key: SessionRail.railKey,
-        top: isLandscape ? 0 : null,
-        bottom: widget.avoidKeyboard
-            ? (imeInset + keyboardHeight).clamp(0.0, screen.height)
-            : 0.0,
-        left: isLandscape ? null : 0,
-        right: 0,
-        child: child!,
-      ),
     );
   }
 }
@@ -236,25 +221,27 @@ class _DockedRailBody extends StatelessWidget {
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final buttons = [
-                  for (final action in actions)
-                    _RailButton(
-                      action: action,
-                      landscape: true,
-                      onTap: () => onAction(action),
+                return SingleChildScrollView(
+                  primary: false,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: constraints.maxHeight,
                     ),
-                ];
-                if (constraints.maxHeight < actions.length * 60) {
-                  return SingleChildScrollView(
                     child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: buttons,
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final action in actions)
+                          _RailButton(
+                            action: action,
+                            landscape: true,
+                            compact:
+                                constraints.maxHeight < actions.length * 60,
+                            onTap: () => onAction(action),
+                          ),
+                      ],
                     ),
-                  );
-                }
-                return Column(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: buttons,
+                  ),
                 );
               },
             ),
@@ -265,12 +252,12 @@ class _DockedRailBody extends StatelessWidget {
               behavior: HitTestBehavior.opaque,
               onTap: onFold,
               child: SizedBox(
-                width: 14,
+                width: 20,
                 height: 72,
                 child: Icon(
                   Icons.keyboard_arrow_right_rounded,
-                  size: 16,
-                  color: Colors.white.withValues(alpha: 0.36),
+                  size: 20,
+                  color: Colors.white.withValues(alpha: 0.72),
                 ),
               ),
             ),
@@ -304,7 +291,7 @@ class _DockedRailBody extends StatelessWidget {
               child: Icon(
                 Icons.keyboard_arrow_down_rounded,
                 size: 17,
-                color: Colors.white.withValues(alpha: 0.42),
+                color: Colors.white.withValues(alpha: 0.72),
               ),
             ),
           ),
@@ -319,11 +306,13 @@ class _RailButton extends StatefulWidget {
     required this.action,
     required this.landscape,
     required this.onTap,
+    this.compact = false,
   });
 
   final SessionRailAction action;
   final bool landscape;
   final VoidCallback onTap;
+  final bool compact;
 
   @override
   State<_RailButton> createState() => _RailButtonState();
@@ -366,23 +355,30 @@ class _RailButtonState extends State<_RailButton> {
           mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(action.icon, size: 23, color: fg),
-            const SizedBox(height: 5),
-            Text(
-              action.label,
-              maxLines: widget.landscape ? 2 : 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontFamily: OsmiumTheme.fontFamily,
-                fontSize: 11,
-                fontWeight: FontWeight.w400,
-                height: 1.2,
-                color: action.active
-                    ? OsmiumColors.accentOnGlass
-                    : Colors.white.withValues(alpha: 0.80),
-              ),
+            Icon(
+              action.icon,
+              size: 23,
+              color: fg,
+              semanticLabel: widget.compact ? action.label : null,
             ),
+            if (!widget.compact) ...[
+              const SizedBox(height: 5),
+              Text(
+                action.label,
+                maxLines: widget.landscape ? 2 : 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontFamily: OsmiumTheme.fontFamily,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w400,
+                  height: 1.2,
+                  color: action.active
+                      ? OsmiumColors.accentOnGlass
+                      : Colors.white.withValues(alpha: 0.80),
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -424,7 +420,7 @@ class _FoldedArrow extends StatelessWidget {
             behavior: HitTestBehavior.opaque,
             onTap: onTap,
             child: SizedBox(
-              width: 34,
+              width: SessionRail.foldedExtent,
               height: 72,
               child: Align(
                 alignment: Alignment.centerRight,
@@ -448,7 +444,7 @@ class _FoldedArrow extends StatelessWidget {
           onTap: onTap,
           child: SizedBox(
             width: 72,
-            height: 34,
+            height: SessionRail.foldedExtent,
             child: Align(
               alignment: Alignment.bottomCenter,
               child: Padding(

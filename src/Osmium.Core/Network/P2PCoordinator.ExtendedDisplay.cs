@@ -723,9 +723,12 @@ public sealed partial class P2PCoordinator : IDisposable
                     WakeDisplayOnConnect = 0
                 };
 
-                negotiatedProfile.TargetWidth = vddInfo.Width;
-                negotiatedProfile.TargetHeight = vddInfo.Height;
-                negotiatedProfile.Fps = hostCfg.MaxFps;
+                if (negotiatedProfile.TargetWidth <= 0 || negotiatedProfile.TargetHeight <= 0)
+                {
+                    negotiatedProfile.TargetWidth = vddInfo.Width;
+                    negotiatedProfile.TargetHeight = vddInfo.Height;
+                }
+                if (negotiatedProfile.Fps <= 0) negotiatedProfile.Fps = hostCfg.MaxFps;
                 if (negotiatedProfile.BitrateKbps <= 0)
                 {
                     negotiatedProfile.BitrateKbps = transportRoute == 4 ? 12000 : 25000;

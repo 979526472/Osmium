@@ -123,6 +123,8 @@ class OsmiumSettings {
     this.hiddenSidebarDeviceIds = const [],
     this.unlockBitrate = false,
     this.hostDisplayIndex = 0,
+    this.hostX11Monitor = '',
+    this.hostMacDisplayUuid = '',
     this.hostMaxWidth = 0,
     this.hostMaxHeight = 0,
     this.hostLimitVideoRates = false,
@@ -136,6 +138,7 @@ class OsmiumSettings {
     this.hostUsePrivacyWallpaper = false,
     this.hostNotifyOnConnect = true,
     this.hostFlashDockOnConnect = true,
+    this.allowCaptureSettingsWhileControlled = false,
     this.hostLockWindowDuringRemote = false,
     this.hostLockScreenAfterSession = false,
   });
@@ -173,8 +176,13 @@ class OsmiumSettings {
   }) {
     final effW = width > 0 ? width : 1920;
     final effH = height > 0 ? height : 1080;
-    final fpsFactor = (fps <= 60 ? fps : math.sqrt(fps / 60.0) * 60.0) / 30.0;
     final pixels = effW * effH;
+    final highResWeight = ((pixels - 1920 * 1080) / (2560 * 1440 - 1920 * 1080))
+        .clamp(0.0, 1.0);
+    final linearFpsLimit = 60.0 + 120.0 * highResWeight;
+    final fpsFactor = fps <= linearFpsLimit
+        ? fps / 30.0
+        : linearFpsLimit / 30.0 * math.pow(fps / linearFpsLimit, 0.75);
     const table = <(int, double)>[
       (640 * 360, 1.0),
       (854 * 480, 2.0),
@@ -282,8 +290,12 @@ class OsmiumSettings {
   /// Raises the manual bitrate slider ceiling from 150 to 500 Mbps.
   final bool unlockBitrate;
 
-  /// Shared display, in the host's order (primary first, then left to right).
+  /// Preferred starting display. A temporary fallback never changes this index.
   final int hostDisplayIndex;
+
+  /// XRandR monitor name for an explicit selection, independent of layout and mode.
+  final String hostX11Monitor;
+  final String hostMacDisplayUuid;
 
   /// 0×0 keeps the display's native resolution.
   final int hostMaxWidth;
@@ -309,6 +321,7 @@ class OsmiumSettings {
 
   /// Windows HostFlashTaskbarOnConnect: badge and bounce the Dock icon.
   final bool hostFlashDockOnConnect;
+  final bool allowCaptureSettingsWhileControlled;
   final bool hostLockWindowDuringRemote;
   final bool hostLockScreenAfterSession;
 
@@ -372,6 +385,8 @@ class OsmiumSettings {
     List<String>? hiddenSidebarDeviceIds,
     bool? unlockBitrate,
     int? hostDisplayIndex,
+    String? hostX11Monitor,
+    String? hostMacDisplayUuid,
     int? hostMaxWidth,
     int? hostMaxHeight,
     bool? hostLimitVideoRates,
@@ -385,6 +400,7 @@ class OsmiumSettings {
     bool? hostUsePrivacyWallpaper,
     bool? hostNotifyOnConnect,
     bool? hostFlashDockOnConnect,
+    bool? allowCaptureSettingsWhileControlled,
     bool? hostLockWindowDuringRemote,
     bool? hostLockScreenAfterSession,
   }) {
@@ -463,6 +479,8 @@ class OsmiumSettings {
           hiddenSidebarDeviceIds ?? this.hiddenSidebarDeviceIds,
       unlockBitrate: unlockBitrate ?? this.unlockBitrate,
       hostDisplayIndex: hostDisplayIndex ?? this.hostDisplayIndex,
+      hostX11Monitor: hostX11Monitor ?? this.hostX11Monitor,
+      hostMacDisplayUuid: hostMacDisplayUuid ?? this.hostMacDisplayUuid,
       hostMaxWidth: hostMaxWidth ?? this.hostMaxWidth,
       hostMaxHeight: hostMaxHeight ?? this.hostMaxHeight,
       hostLimitVideoRates: hostLimitVideoRates ?? this.hostLimitVideoRates,
@@ -480,6 +498,8 @@ class OsmiumSettings {
       hostNotifyOnConnect: hostNotifyOnConnect ?? this.hostNotifyOnConnect,
       hostFlashDockOnConnect:
           hostFlashDockOnConnect ?? this.hostFlashDockOnConnect,
+      allowCaptureSettingsWhileControlled:
+          allowCaptureSettingsWhileControlled ?? this.allowCaptureSettingsWhileControlled,
       hostLockWindowDuringRemote:
           hostLockWindowDuringRemote ?? this.hostLockWindowDuringRemote,
       hostLockScreenAfterSession:
@@ -547,6 +567,8 @@ class OsmiumSettings {
     'hiddenSidebarDeviceIds': hiddenSidebarDeviceIds,
     'unlockBitrate': unlockBitrate,
     'hostDisplayIndex': hostDisplayIndex,
+    if (hostX11Monitor.isNotEmpty) 'hostX11Monitor': hostX11Monitor,
+    if (hostMacDisplayUuid.isNotEmpty) 'hostMacDisplayUuid': hostMacDisplayUuid,
     'hostMaxWidth': hostMaxWidth,
     'hostMaxHeight': hostMaxHeight,
     'hostLimitVideoRates': hostLimitVideoRates,
@@ -560,6 +582,7 @@ class OsmiumSettings {
     'hostUsePrivacyWallpaper': hostUsePrivacyWallpaper,
     'hostNotifyOnConnect': hostNotifyOnConnect,
     'hostFlashDockOnConnect': hostFlashDockOnConnect,
+    'allowCaptureSettingsWhileControlled': allowCaptureSettingsWhileControlled,
     'hostLockWindowDuringRemote': hostLockWindowDuringRemote,
     'hostLockScreenAfterSession': hostLockScreenAfterSession,
   };
@@ -684,6 +707,8 @@ class OsmiumSettings {
         0,
         (json['hostDisplayIndex'] as num?)?.toInt() ?? 0,
       ),
+      hostX11Monitor: json['hostX11Monitor'] as String? ?? '',
+      hostMacDisplayUuid: json['hostMacDisplayUuid'] as String? ?? '',
       hostMaxWidth: math.max(0, (json['hostMaxWidth'] as num?)?.toInt() ?? 0),
       hostMaxHeight: math.max(0, (json['hostMaxHeight'] as num?)?.toInt() ?? 0),
       hostLimitVideoRates: json['hostLimitVideoRates'] == true,
@@ -716,6 +741,8 @@ class OsmiumSettings {
       hostUsePrivacyWallpaper: json['hostUsePrivacyWallpaper'] == true,
       hostNotifyOnConnect: json['hostNotifyOnConnect'] != false,
       hostFlashDockOnConnect: json['hostFlashDockOnConnect'] != false,
+      allowCaptureSettingsWhileControlled:
+          json['allowCaptureSettingsWhileControlled'] == true,
       hostLockWindowDuringRemote: json['hostLockWindowDuringRemote'] == true,
       hostLockScreenAfterSession: json['hostLockScreenAfterSession'] == true,
     );

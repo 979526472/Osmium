@@ -185,6 +185,8 @@ class _LayoutDetailsPageState extends State<LayoutDetailsPage> {
         1 => l10n.mouseLeft,
         2 => l10n.mouseMiddle,
         3 => l10n.mouseRight,
+        4 => l10n.mouseX1,
+        5 => l10n.mouseX2,
         _ => button.label,
       },
       TouchButtonAction.joystick =>

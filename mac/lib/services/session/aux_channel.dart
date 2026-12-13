@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../core/models/osmium_settings.dart' show FileTransferDirection;
 import 'pinned_clipboard_file.dart';
+import 'received_file_folders.dart';
 
 export 'package:osmium_clipboard/clipboard_control.dart'
     show ClipboardCopyHistory, ClipboardStamp;
@@ -241,6 +242,7 @@ class _ClipboardFileSelection {
 
   final int revision;
   final handles = <int, PinnedClipboardFile>{};
+  final emptyFiles = <PinnedClipboardFile>[];
   final directories = <String>[];
   ClipboardFileProgress? progress;
   final Future<bool> Function() ownsClipboard;
@@ -254,6 +256,7 @@ class _ClipboardFileSelection {
       handle.close();
     }
     handles.clear();
+    emptyFiles.clear();
   }
 }
 
@@ -627,6 +630,7 @@ class AuxTransferChannel {
   final Map<int, (int chunks, int endedAt, bool superseded, bool rejected)> _finishedPortPackets = {};
 
   Future<int?> Function()? readClipboardRevision;
+  void Function(bool enabled)? onClipboardSharingChanged;
   ClipboardWrite? writeClipboard;
   final _filesReceivedCtrl = StreamController<List<String>>.broadcast();
   final _desktopWallpaperCtrl = StreamController<Uint8List>.broadcast();
@@ -647,6 +651,9 @@ class AuxTransferChannel {
     // A file-only AUX channel does not negotiate or initialize the clipboard.
     unawaited(_clipboardIdentity);
     final policyChanged = _clipboardEnabled != sharedClipboard || _fileEnabled != fileTransfer;
+    if (_clipboardEnabled != sharedClipboard && (!_isHost || _peerClipboard)) {
+      onClipboardSharingChanged?.call(sharedClipboard);
+    }
     _clipboardEnabled = sharedClipboard;
     _fileEnabled = fileTransfer;
     if (!_isHost) _fileDirection = direction;
@@ -871,7 +878,9 @@ class AuxTransferChannel {
     try {
       final batch = await _fileManifest(paths, allowed, () => _maxClipboardFileBytes, (file, index) async {
         final stat = await file.stat();
-        selection.handles[index] = PinnedClipboardFile.open(file.path, stat.size, stat.modified);
+        final handle = PinnedClipboardFile.open(file.path, stat.size, stat.modified);
+        selection.handles[index] = handle;
+        if (stat.size == 0) selection.emptyFiles.add(handle);
         return stat.size;
       }, onDirectory: selection.directories.add);
       if (batch == null) return false;
@@ -990,7 +999,9 @@ class AuxTransferChannel {
     try {
       if (offer.directories.any((path) =>
           FileSystemEntity.typeSync(path, followLinks: false) != FileSystemEntityType.directory)) return false;
-      for (final file in offer.handles.values) {
+      // Finder opens a lease per item. Native reads check the pinned file before
+      // and after each range. Empty files never issue a range, so verify them here.
+      for (final file in offer.emptyFiles) {
         file.verify();
       }
     } on FileSystemException {
@@ -1208,7 +1219,11 @@ class AuxTransferChannel {
           final seq = config.getUint32(1, Endian.little);
           if (_isHost && seq > _lastPeerConfigSeq) {
             _lastPeerConfigSeq = seq;
-            _peerClipboard = data[5] != 0;
+            final sharedClipboard = data[5] != 0;
+            if (_clipboardEnabled && _peerClipboard != sharedClipboard) {
+              onClipboardSharingChanged?.call(sharedClipboard);
+            }
+            _peerClipboard = sharedClipboard;
             _readPeerClipboard(data, 12);
             final direction = FileTransferDirection.values.elementAtOrNull(
               data[7],
@@ -1749,6 +1764,7 @@ class AuxTransferChannel {
             await batchDir.delete(recursive: true);
             return false;
           }
+          ReceivedFileFolders.reveal(savedPaths.first);
           _filesReceivedCtrl.add(savedPaths.toList());
           _progressCtrl.add(
             AuxTransferProgressEvent(
@@ -1972,7 +1988,9 @@ class AuxTransferChannel {
 
   void _sendTransferStart(_OutgoingTransfer tr) {
     final nameBytes = utf8.encode(tr.summaryName);
-    final buf = Uint8List(24 + nameBytes.length + (tr.grant == 0 ? 0 : 4));
+    final directUpload = tr.type == AuxTransferType.fileBatch;
+    final extra = directUpload ? 5 : (tr.grant == 0 ? 0 : 4);
+    final buf = Uint8List(24 + nameBytes.length + extra);
     final bd = ByteData.sublistView(buf);
     bd.setUint8(0, _kindTransferStart);
     bd.setUint32(1, tr.id, Endian.little);
@@ -1982,8 +2000,11 @@ class AuxTransferChannel {
     bd.setInt32(18, tr.itemCount, Endian.little);
     bd.setUint16(22, nameBytes.length, Endian.little);
     buf.setAll(24, nameBytes);
-    if (tr.grant != 0)
+    if (directUpload) {
+      buf[24 + nameBytes.length + 4] = 1;
+    } else if (tr.grant != 0) {
       bd.setUint32(24 + nameBytes.length, tr.grant, Endian.little);
+    }
     _sendRaw(buf);
   }
 
@@ -2123,6 +2144,7 @@ class AuxTransferChannel {
     }
     _finishedPortPackets.clear();
     writeClipboard = null;
+    onClipboardSharingChanged = null;
     readClipboardRevision = null;
     publishClipboardFileOffer = null;
     outgoingClipboardFileStatus = null;

@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:ffi/ffi.dart';
 
 import 'aux_channel.dart';
+import 'received_file_folders.dart';
 
 final _random = Random.secure();
 
@@ -20,6 +21,7 @@ class WorkspaceFileSink implements AuxWorkspaceFile {
     temporary.createSync(exclusive: true);
     try {
       _file = temporary.openSync(mode: FileMode.writeOnly);
+      _finishReceipt = ReceivedFileFolders.begin(target);
     } on FileSystemException {
       temporary.deleteSync();
       rethrow;
@@ -32,6 +34,7 @@ class WorkspaceFileSink implements AuxWorkspaceFile {
   final void Function(bool committed) finished;
   final File temporary;
   late final RandomAccessFile _file;
+  late final void Function(bool) _finishReceipt;
   Future<void>? _writing;
   bool _active = true;
   bool _committing = false;
@@ -109,6 +112,7 @@ class WorkspaceFileSink implements AuxWorkspaceFile {
     } on FileSystemException {
       // The committed file already has its own name.
     }
+    _finishReceipt(_committed);
     finished(_committed);
   }
 

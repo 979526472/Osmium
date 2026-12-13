@@ -11,6 +11,8 @@ namespace Osmium.Core.Network;
 
 public sealed class HostStatusDisplayDto
 {
+    [JsonPropertyName("displayKey")] public string? DisplayKey { get; set; }
+
     [JsonPropertyName("left")] public int? Left { get; set; }
     [JsonPropertyName("top")] public int? Top { get; set; }
     [JsonPropertyName("index")]
@@ -153,6 +155,8 @@ public sealed class HostSessionStatusDto
     [JsonPropertyName("transportRoute")]
     public int TransportRoute { get; set; }
 
+    [JsonPropertyName("displayFirstFrameId")] public uint DisplayFirstFrameId { get; set; }
+
     [JsonPropertyName("activeDisplayIndex")]
     public int ActiveDisplayIndex
     {
@@ -269,6 +273,12 @@ public sealed class HostSessionStatusDto
 
     [JsonPropertyName("secureDesktopActive")]
     public bool SecureDesktopActive { get; set; }
+
+    [JsonPropertyName("lockPinSupported")]
+    public bool LockPinSupported { get; set; }
+
+    [JsonPropertyName("lockPinReadyAt")]
+    public long LockPinReadyAt { get; set; }
 
     [JsonIgnore]
     public bool RequiresSecureDesktopInput => ScreenLocked || SecureDesktopActive;
@@ -406,6 +416,7 @@ public sealed class RemoteSessionLaunchArgs
 
     public bool Encrypted { get; init; }
     public bool IsLan { get; init; }
+    public string? LockPinOwner { get; init; }
     public bool ViewOnly { get; init; }
 
     public Action<IntPtr>? OnClientHandleReady
@@ -635,6 +646,17 @@ public sealed partial class P2PCoordinator : IDisposable
     public event Action<string, string>? ClientSessionEnded;
     public event Action<int>? ConnectCooldownChanged;
     public event Action? RemoteSessionStateChanged;
+    public event Action? HostSettingsLockChanged;
+
+    // Native input can start before the host handle is published or the session is confirmed.
+    public bool IsHostSettingsLocked
+    {
+        get
+        {
+            lock (_clientLock) return HasActiveHostPipeline || _pendingIncomingPeers.Values.Any(peer => peer.StartingWithInput);
+        }
+    }
+
     public bool HasActiveHostPipeline => _activeHostHandle != IntPtr.Zero || _stoppingHost;
     public bool IsHostStreaming => _activeHostHandle != IntPtr.Zero && _hostSessionEstablished;
     public bool IsHostViewOnly => _hostViewOnlySession;
@@ -1262,6 +1284,9 @@ public sealed partial class P2PCoordinator : IDisposable
         bool firstClientSession;
         lock (_clientLock)
         {
+            if (fileTransferOnly && _updateHandoff)
+                return (false, Tr("Conn_UpdateInProgress", "Osmium is updating. Try again after the update."));
+
             if (!fileTransferOnly && HasIncomingSessionLocked(normalizedTarget))
             {
                 return (false, ReverseSessionMessage());
@@ -1336,6 +1361,8 @@ public sealed partial class P2PCoordinator : IDisposable
             try
             {
                 bool clientEncrypt = fileTransferOnly || _signaling.EncryptionRequired || _settings.Settings.EnableEncryption;
+                string? pinOwner = sameAccountConnect && clientEncrypt && _account.IsLoggedIn
+                    ? _account.CurrentUserId : null;
                 ReportStage(Tr("Conn_Requesting", "Connecting to {0}...",
                     DeviceIdentity.FormatDeviceId(normalizedTarget)));
 
@@ -2042,6 +2069,8 @@ public sealed partial class P2PCoordinator : IDisposable
                         ViewOnly = viewer,
                         KcpEnabled = effectiveKcp,
                         Encrypted = clientEncrypt,
+                        LockPinOwner = !viewer && !string.IsNullOrWhiteSpace(challenge.SameAccountAuthSecret)
+                            ? pinOwner : null,
                     };
 
                     lock (_clientLock)

@@ -1,7 +1,11 @@
 #include "HostSystemAgent.h"
 #include "HostInputInjector.h"
 #include "DriverSetupHelper.h"
+#include "OsmiumProtocol.h"
 
+#include <ole2.h>
+#include <UIAutomation.h>
+#include <wrl/client.h>
 #include <wtsapi32.h>
 #include <userenv.h>
 #include <shellapi.h>
@@ -128,10 +132,12 @@ namespace osmium
             return NormalizeWin32Path(std::wstring(p, end));
         }
 
-        bool IsAuthorizedPipeClient(HANDLE pipe, DWORD* outClientSessionId = nullptr, DWORD* outClientPid = nullptr)
+        bool IsOsmiumPipePeer(HANDLE pipe, bool server, DWORD* outClientSessionId, DWORD* outClientPid)
         {
             ULONG clientPid = 0;
-            if (!GetNamedPipeClientProcessId(pipe, &clientPid) || clientPid == 0)
+            const BOOL found = server ? GetNamedPipeServerProcessId(pipe, &clientPid)
+                                      : GetNamedPipeClientProcessId(pipe, &clientPid);
+            if (!found || clientPid == 0)
             {
                 return false;
             }
@@ -168,6 +174,11 @@ namespace osmium
             std::wstring normalizedClient = NormalizeWin32Path(std::wstring(clientPath.data(), len));
             std::wstring selfPath = GetCurrentExePath();
             return AreSameFile(normalizedClient, selfPath);
+        }
+
+        bool IsAuthorizedPipeClient(HANDLE pipe, DWORD* session, DWORD* pid)
+        {
+            return IsOsmiumPipePeer(pipe, false, session, pid);
         }
 
         std::wstring GetInputAgentStopEventName(DWORD sessionId)
@@ -438,6 +449,16 @@ namespace osmium
             }
             if (hPipe == INVALID_HANDLE_VALUE) return false;
 
+            if (op == AgentInputOp::PrepareLockPin || op == AgentInputOp::FillLockPin)
+            {
+                DWORD agentSession = 0;
+                if (!IsOsmiumPipePeer(hPipe, true, &agentSession, nullptr) || agentSession != sid)
+                {
+                    CloseHandle(hPipe);
+                    return false;
+                }
+            }
+
             bool ok = false;
             DWORD mode = PIPE_READMODE_MESSAGE;
             if (SetNamedPipeHandleState(hPipe, &mode, nullptr, nullptr))
@@ -459,6 +480,7 @@ namespace osmium
                 {
                     ok = true;
                 }
+                if (op == AgentInputOp::FillLockPin) SecureZeroMemory(packet.data(), packet.size());
             }
             CloseHandle(hPipe);
             return ok;
@@ -1820,6 +1842,129 @@ namespace osmium
             std::atomic<bool> done{false};
         };
 
+        bool OnLockedDesktop(bool requireLogin = true)
+        {
+            wchar_t active[128]{}, current[128]{};
+            return HostSystemAgent::IsSessionLocked() &&
+                QueryInputDesktopName(active, ARRAYSIZE(active)) && QueryThreadDesktopName(current, ARRAYSIZE(current)) &&
+                _wcsicmp(current, active) == 0 && (!requireLogin || _wcsicmp(active, L"Winlogon") == 0);
+        }
+
+        bool IsLoginWindow(HWND hwnd, bool lockScreen)
+        {
+            DWORD pid = 0;
+            if (!hwnd || !GetWindowThreadProcessId(hwnd, &pid)) return false;
+            HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+            if (!process) return false;
+            wchar_t path[MAX_PATH]{}, base[MAX_PATH]{};
+            DWORD length = ARRAYSIZE(path);
+            const BOOL ok = QueryFullProcessImageNameW(process, 0, path, &length);
+            CloseHandle(process);
+            const UINT baseLength = lockScreen ? GetWindowsDirectoryW(base, ARRAYSIZE(base))
+                                               : GetSystemDirectoryW(base, ARRAYSIZE(base));
+            if (!ok || !baseLength || baseLength >= ARRAYSIZE(base)) return false;
+            const auto expected = std::wstring(base) + (lockScreen
+                ? L"\\SystemApps\\Microsoft.LockApp_cw5n1h2txyewy\\LockApp.exe"
+                : L"\\LogonUI.exe");
+            return _wcsicmp(path, expected.c_str()) == 0;
+        }
+
+        bool HasPinLabel(const wchar_t* label)
+        {
+            if (!label) return false;
+            const auto letter = [](wchar_t c) { return (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z'); };
+            for (auto p = StrStrIW(label, L"PIN"); p; p = StrStrIW(p + 3, L"PIN"))
+                if ((p == label || !letter(p[-1])) && !letter(p[3])) return true;
+            return false;
+        }
+
+        bool IsPinFocused(IUIAutomation* automation, HWND login)
+        {
+            if (!IsLoginWindow(login, false)) return false;
+            DWORD pid = 0;
+            GetWindowThreadProcessId(login, &pid);
+            Microsoft::WRL::ComPtr<IUIAutomationElement> field;
+            int owner = 0;
+            BOOL secret = FALSE, focused = FALSE, enabled = FALSE;
+            if (FAILED(automation->GetFocusedElement(&field)) || !field ||
+                FAILED(field->get_CurrentProcessId(&owner)) || static_cast<DWORD>(owner) != pid ||
+                FAILED(field->get_CurrentHasKeyboardFocus(&focused)) || !focused ||
+                FAILED(field->get_CurrentIsEnabled(&enabled)) || !enabled ||
+                FAILED(field->get_CurrentIsPassword(&secret)) || !secret) return false;
+            BSTR name = nullptr, id = nullptr;
+            field->get_CurrentName(&name);
+            field->get_CurrentAutomationId(&id);
+            const bool pin = HasPinLabel(name) || HasPinLabel(id);
+            SysFreeString(name);
+            SysFreeString(id);
+            return pin && OnLockedDesktop() && GetForegroundWindow() == login;
+        }
+
+        bool HandleLockPin(HDESK& desktop, IUIAutomation* automation, const uint8_t* digits, size_t length)
+        {
+            if (digits)
+            {
+                if (length > proto::kMaxLockPinDigits || !proto::ValidLockPin(digits, static_cast<int>(length)) ||
+                    !IsPinFocused(automation, GetForegroundWindow())) return false;
+                for (int key : {VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN})
+                    if (GetAsyncKeyState(key) & 0x8000) return false;
+                INPUT input[proto::kMaxLockPinDigits * 2]{};
+                for (size_t i = 0; i < length; ++i)
+                {
+                    auto& down = input[i * 2];
+                    down.type = INPUT_KEYBOARD;
+                    down.ki.wVk = digits[i];
+                    input[i * 2 + 1] = down;
+                    input[i * 2 + 1].ki.dwFlags = KEYEVENTF_KEYUP;
+                }
+                const auto count = static_cast<UINT>(length * 2);
+                const bool sent = SendInput(count, input, sizeof(INPUT)) == count;
+                SecureZeroMemory(input, sizeof(input));
+                return sent;
+            }
+
+            const auto start = NowMillis();
+            bool dismissed = false;
+            while (NowMillis() - start < 2200 && HostSystemAgent::IsSessionLocked())
+            {
+                if (!OnLockedDesktop(false) &&
+                    !HostSystemAgent::SyncThreadDesktopToInput(&desktop, DESKTOP_JOURNALPLAYBACK)) return false;
+                HWND window = GetForegroundWindow();
+                if (IsPinFocused(automation, window)) return true;
+                if (!dismissed && IsLoginWindow(window, true) && OnLockedDesktop(false) && window == GetForegroundWindow())
+                {
+                    INPUT space[2]{};
+                    space[0].type = space[1].type = INPUT_KEYBOARD;
+                    space[0].ki.wVk = space[1].ki.wVk = VK_SPACE;
+                    space[1].ki.dwFlags = KEYEVENTF_KEYUP;
+                    if (SendInput(2, space, sizeof(INPUT)) != 2) return false;
+                    dismissed = true;
+                }
+                Sleep(100);
+            }
+            return false;
+        }
+
+        bool RunLockPinCommand(HDESK& desktop, const uint8_t* digits, size_t length)
+        {
+            if (!HostSystemAgent::SyncThreadDesktopToInput(&desktop, DESKTOP_JOURNALPLAYBACK) ||
+                !OnLockedDesktop(digits != nullptr)) return false;
+            const HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+            if (FAILED(hr)) return false;
+            Microsoft::WRL::ComPtr<IUIAutomation2> automation;
+            bool ok = false;
+            if (SUCCEEDED(CoCreateInstance(__uuidof(CUIAutomation8), nullptr, CLSCTX_INPROC_SERVER,
+                                           IID_PPV_ARGS(&automation))))
+            {
+                automation->put_ConnectionTimeout(300);
+                automation->put_TransactionTimeout(300);
+                ok = HandleLockPin(desktop, automation.Get(), digits, length);
+            }
+            automation.Reset();
+            CoUninitialize();
+            return ok;
+        }
+
         void ServeInputAgentClient(HANDLE pipe, HANDLE stopEvent, std::atomic<bool>* doneFlag)
         {
             HostInputInjector injector(/*allowAgentForwarding=*/false);
@@ -1929,6 +2074,16 @@ namespace osmium
                         clientAlive = WritePipeWithTimeout(pipe, frameBuf.data(), replyLen, 3000);
                     }
                     break;
+                case AgentInputOp::PrepareLockPin:
+                case AgentInputOp::FillLockPin:
+                {
+                    const bool fill = static_cast<AgentInputOp>(hdr->op) == AgentInputOp::FillLockPin;
+                    const bool ok = (fill || !hdr->payloadLen) &&
+                        RunLockPinCommand(captureDesk, fill ? payload : nullptr, hdr->payloadLen);
+                    SecureZeroMemory(msgBuf.data(), bytesRead);
+                    clientAlive = WritePipeWithTimeout(pipe, ok ? "OK" : "NO", 2, 500);
+                    break;
+                }
                 case AgentInputOp::WakeDisplay:
                     HostSystemAgent::SyncThreadDesktopToInput(&captureDesk, DESKTOP_WRITEOBJECTS);
                     PulseDisplayWakeLocal();
@@ -2047,6 +2202,16 @@ namespace osmium
         }
         CloseHandle(hPipe);
         return ok && rd >= 2 && strncmp(reply, "OK", 2) == 0;
+    }
+
+    bool HostSystemAgent::PrepareLockPin()
+    {
+        return IsSessionLocked() && SendOneShotInputAgentCommand(AgentInputOp::PrepareLockPin, false, 3000);
+    }
+
+    bool HostSystemAgent::FillLockPin(const uint8_t* digits, size_t length)
+    {
+        return IsSessionLocked() && SendOneShotInputAgentCommand(AgentInputOp::FillLockPin, false, 1000, digits, length);
     }
 
     bool HostSystemAgent::WakeDisplay(bool forcePulse)

@@ -113,6 +113,8 @@ public partial class App : Application
         try
         {
             if (StartupWindowsUpdate.HasSignedUpdater) Engine.Signaling.RemoteUpdateRequested = QueueRemoteUpdate;
+            if (StartupWindowsUpdate.StartupFailure is { } failure)
+                Engine.Logging.Warn($"Startup update skipped: {failure}");
             Engine.Initialize(LocalizationService.GetString("Set_KeepAwake"));
         }
         catch (Exception ex)

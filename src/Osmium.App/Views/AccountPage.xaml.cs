@@ -120,8 +120,8 @@ public sealed partial class AccountPage : Page
     private void OnAccountSessionChanged()
         => DispatcherQueue.TryEnqueue(RefreshViewState);
 
-    private void OnSameAccountDevicesChanged(IReadOnlyList<AccountDeviceDto> devices)
-        => DispatcherQueue.TryEnqueue(() => RenderDevicesList(devices));
+    private void OnSameAccountDevicesChanged(IReadOnlyList<AccountDeviceDto> _)
+        => DispatcherQueue.TryEnqueue(() => RenderDevicesList(App.Engine.AccountService.SameAccountDevices));
 
     private void OnHostSessionChanged(Osmium.Core.Network.HostSessionActiveInfo _)
         => DispatcherQueue.TryEnqueue(ApplyHostSecurityLockdown);

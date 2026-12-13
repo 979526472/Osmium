@@ -118,6 +118,33 @@ const char* StringArg(FlMethodCall* call, const char* key) {
   return value && fl_value_get_type(value) == FL_VALUE_TYPE_STRING ? fl_value_get_string(value) : nullptr;
 }
 
+void RevealInFileManager(const DesktopBridge& bridge, const char* path) {
+  if (!path || !g_path_is_absolute(path)) return;
+  g_autofree gchar* folder = g_path_get_dirname(path);
+  if (!g_file_test(folder, G_FILE_TEST_IS_DIR)) return;
+  g_autofree gchar* parent_uri = g_filename_to_uri(folder, nullptr, nullptr);
+  if (!parent_uri) return;
+  auto* bus = bridge.application ? g_application_get_dbus_connection(G_APPLICATION(bridge.application)) : nullptr;
+  g_autofree gchar* uri = g_filename_to_uri(path, nullptr, nullptr);
+  if (!bus || !uri) {
+    gtk_show_uri_on_window(bridge.window, parent_uri, GDK_CURRENT_TIME, nullptr);
+    return;
+  }
+  const gchar* items[] = {uri, nullptr};
+  g_dbus_connection_call(bus, "org.freedesktop.FileManager1", "/org/freedesktop/FileManager1",
+      "org.freedesktop.FileManager1", "ShowItems", g_variant_new("(^ass)", items, ""),
+      nullptr, G_DBUS_CALL_FLAGS_NONE, 5000, nullptr,
+      [](GObject* source, GAsyncResult* result, gpointer data) {
+        g_autofree gchar* fallback = static_cast<gchar*>(data);
+        g_autoptr(GError) error = nullptr;
+        g_autoptr(GVariant) reply = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), result, &error);
+        if (!reply && !g_error_matches(error, G_IO_ERROR, G_IO_ERROR_TIMED_OUT) &&
+            !g_error_matches(error, G_DBUS_ERROR, G_DBUS_ERROR_NO_REPLY)) {
+          g_app_info_launch_default_for_uri_async(fallback, nullptr, nullptr, nullptr, nullptr);
+        }
+      }, g_steal_pointer(&parent_uri));
+}
+
 void ChooseClipboardFileDestination(GtkWindow* window, FlMethodCall* call) {
   auto* dialog = gtk_file_chooser_native_new("选择粘贴位置", window,
       GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, "粘贴到此处", "取消");
@@ -366,12 +393,20 @@ void Methods(FlMethodChannel*, FlMethodCall* call, gpointer data) {
   } else if (method == "hostDisplays") {
     using namespace osmium::linux_desktop;
     g_autoptr(FlValue) value = fl_value_new_list();
-    const auto displays = IsWaylandSession() ? WaylandDisplays() : X11Displays();
+    const bool wayland = IsWaylandSession();
+    const auto displays = wayland ? WaylandDisplays() : X11Displays();
     for (const auto& display : displays) {
       auto label = display.name;
       if (display.width > 0 && display.height > 0)
         label += " · " + std::to_string(display.width) + " × " + std::to_string(display.height);
-      fl_value_append_take(value, fl_value_new_string(label.c_str()));
+      if (wayland) {
+        fl_value_append_take(value, fl_value_new_string(label.c_str()));
+      } else {
+        auto* item = fl_value_new_map();
+        fl_value_set_string_take(item, "label", fl_value_new_string(label.c_str()));
+        fl_value_set_string_take(item, "x11Monitor", fl_value_new_string(display.name.c_str()));
+        fl_value_append_take(value, item);
+      }
     }
     Respond(call, value);
   } else if (method == "getComputerName") {
@@ -393,12 +428,7 @@ void Methods(FlMethodChannel*, FlMethodCall* call, gpointer data) {
     const bool allowed = g_strcmp0(scheme, "https") == 0 || g_strcmp0(scheme, "http") == 0;
     RespondBool(call, allowed && gtk_show_uri_on_window(bridge.window, url, GDK_CURRENT_TIME, nullptr));
   } else if (method == "revealInFinder") {
-    const auto* path = StringArg(call, "path");
-    if (path && g_path_is_absolute(path)) {
-      g_autofree gchar* folder = g_file_test(path, G_FILE_TEST_IS_DIR) ? g_strdup(path) : g_path_get_dirname(path);
-      g_autofree gchar* uri = g_filename_to_uri(folder, nullptr, nullptr);
-      if (uri) gtk_show_uri_on_window(bridge.window, uri, GDK_CURRENT_TIME, nullptr);
-    }
+    RevealInFileManager(bridge, StringArg(call, "path"));
     Respond(call);
   } else if (method == "chooseClipboardFileDestination") {
     ChooseClipboardFileDestination(bridge.window, call);

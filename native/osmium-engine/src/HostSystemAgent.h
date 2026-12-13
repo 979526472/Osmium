@@ -17,7 +17,9 @@ namespace osmium
         ReleaseAllInputs = 4,
         CaptureSecureDesktop = 5,
         WakeDisplay = 6,
-        RestoreForeground = 7
+        RestoreForeground = 7,
+        PrepareLockPin = 8,
+        FillLockPin = 9
     };
 
     enum class AgentInputProtocol : uint8_t
@@ -91,6 +93,8 @@ namespace osmium
         static bool SyncThreadDesktopToInput(HDESK* inOutLastDesk = nullptr, ACCESS_MASK additionalAccess = 0);
         static bool IsSessionLocked();
         static bool IsInputDesktopSecure();
+        static bool PrepareLockPin();
+        static bool FillLockPin(const uint8_t* digits, size_t length);
         void UpdateDesktopForeground(bool locked, bool secureDesktop);
 
         bool SendCtrlAltDel();

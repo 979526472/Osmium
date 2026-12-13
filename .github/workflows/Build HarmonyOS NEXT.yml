@@ -58,12 +58,16 @@ jobs:
           echo "$tools/bin" >> "$GITHUB_PATH"
           echo "DEVECO_SDK_HOME=$tools/sdk" >> "$GITHUB_ENV"
 
-      - name: Build unsigned release HAP
+      - name: Prepare unsigned build and install dependencies
         run: |
           set -euo pipefail
           jq 'del(.app.products[].signingConfig)' build-profile.json5 > "$RUNNER_TEMP/build-profile.json5"
           mv "$RUNNER_TEMP/build-profile.json5" build-profile.json5
           ohpm install --all
+
+      - name: Build unsigned release HAP
+        run: |
+          set -euo pipefail
           hvigorw --mode module -p product=default -p module=entry@default \
             -p buildMode=release assembleHap --no-daemon
 

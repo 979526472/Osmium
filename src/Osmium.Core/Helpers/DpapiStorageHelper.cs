@@ -109,7 +109,12 @@ public static class DpapiStorageHelper
             }
             finally
             {
-                if (blobOut.Data != IntPtr.Zero) LocalFree(blobOut.Data);
+                if (blobOut.Data != IntPtr.Zero)
+                {
+                    System.Security.Cryptography.CryptographicOperations.ZeroMemory(
+                        new Span<byte>((void*)blobOut.Data, blobOut.Size));
+                    LocalFree(blobOut.Data);
+                }
             }
         }
     }

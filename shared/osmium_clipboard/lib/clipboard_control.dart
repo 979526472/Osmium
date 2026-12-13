@@ -182,7 +182,7 @@ class ClipboardExchange {
       // Native access can end while reading the clipboard.
     }
     if (stillCurrent()) status(true, receipt.name);
-    return receipt != ClipboardReceipt.failed;
+    return receipt == ClipboardReceipt.synced;
   }
 }
 

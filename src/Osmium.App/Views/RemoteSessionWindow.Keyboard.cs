@@ -77,6 +77,7 @@ public sealed partial class RemoteSessionWindow
             return;
         }
         if (!CanForwardKeyboard) return;
+        CancelPendingLockPin();
 
         if (_pressedKeyboardKeys.TryGetValue(id, out var held))
         {
@@ -257,7 +258,11 @@ public sealed partial class RemoteSessionWindow
             if (await dialog.ShowAsync() != ContentDialogResult.Primary || _clientHandle == IntPtr.Zero ||
                 _remoteSessionEnded || _linkInterrupted || _hostStatus.Keyboard?.InputAllowed == false) return;
             byte[] utf8 = Encoding.UTF8.GetBytes(text.Text);
-            if (utf8.Length != 0) NativeMethods.Osmium_ClientSendUnicodeText(_clientHandle, utf8, utf8.Length);
+            if (utf8.Length != 0)
+            {
+                CancelPendingLockPin();
+                NativeMethods.Osmium_ClientSendUnicodeText(_clientHandle, utf8, utf8.Length);
+            }
         }
         finally
         {

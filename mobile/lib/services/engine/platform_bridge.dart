@@ -53,6 +53,11 @@ class NativeSurfaceChangedEvent extends NativeInputEvent {
   final int surfaceHandleId;
 }
 
+class NativeDisplayRateEvent extends NativeInputEvent {
+  const NativeDisplayRateEvent(this.metrics);
+  final Map<String, num> metrics;
+}
+
 class NativePointerDeltaEvent extends NativeInputEvent {
   const NativePointerDeltaEvent(this.dx, this.dy);
   final double dx;
@@ -162,30 +167,6 @@ class PlatformBridge {
         'sessionId': sessionId,
         'active': active,
       });
-    } on PlatformException {
-      return;
-    } on MissingPluginException {
-      return;
-    }
-  }
-
-  /// 串流会话期间按设置的目标帧率向系统投票（仅 Android 生效）。
-  Future<void> setSessionFrameRate(int fps) async {
-    if (!_hasMobileBridge) return;
-    try {
-      await _methodChannel.invokeMethod<bool>('setSessionFrameRate', {'fps': fps});
-    } on PlatformException {
-      return;
-    } on MissingPluginException {
-      return;
-    }
-  }
-
-  /// 离开串流会话时撤掉帧率投票。
-  Future<void> clearSessionFrameRate() async {
-    if (!_hasMobileBridge) return;
-    try {
-      await _methodChannel.invokeMethod<bool>('clearSessionFrameRate');
     } on PlatformException {
       return;
     } on MissingPluginException {
@@ -423,6 +404,14 @@ class PlatformBridge {
         return sessionId is String && sessionId.isNotEmpty
             ? NativeRemoteDisconnectRequestedEvent(sessionId)
             : null;
+      case 'display_rate':
+        final metrics = raw['metrics'];
+        if (metrics is! Map) return null;
+        return NativeDisplayRateEvent({
+          for (final entry in metrics.entries)
+            if (entry.key is String && entry.value is num && (entry.value as num).isFinite)
+              entry.key as String: entry.value as num,
+        });
       case 'surface_changed':
         return NativeSurfaceChangedEvent(
           (raw['surfaceHandleId'] as num?)?.toInt() ?? 0,

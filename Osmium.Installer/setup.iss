@@ -22,15 +22,6 @@
 #ifndef SrcDir
   #define SrcDir      "..\src\Osmium.App\bin\" + TargetPlatform + "\Release\net10.0-windows10.0.26100.0\" + TargetRid
 #endif
-#if FileExists(SrcDir + "\updater\Osmium.Updater.exe")
-  #define LaunchExe "updater\Osmium.Updater.exe"
-  #define LaunchArguments "--launch"
-  #define StartupArguments "--launch --startup"
-#else
-  #define LaunchExe AppExe
-  #define LaunchArguments ""
-  #define StartupArguments "--startup"
-#endif
 #define IconFile      "..\assets\osmium.ico"
 #define FontName      "Microsoft YaHei UI"
 #ifndef OutDir
@@ -108,7 +99,7 @@ chs.RuntimeExecFailed=必要组件安装程序无法执行。请稍后手动安�
 chs.InstallingDrivers=正在部署虚拟外设与手柄驱动，请稍候...
 chs.InstallingService=正在注册系统辅助服务，请稍候...
 chs.UpdateBusy=无法锁定安装目录。请等待正在进行的 Osmium 更新结束后重试。
-chs.RecoveryPending=上次 Osmium 更新尚未恢复。请先从原快捷方式启动 Osmium，待恢复完成后再重试安装。
+chs.RecoveryPending=上次Osmium更新尚未恢复。请先运行原安装目录中的updater\Osmium.Updater.exe，待恢复完成后再重试安装。
 
 en.DownloadingWebView2=Retrieving prerequisite (Microsoft Edge WebView2 Runtime)...
 en.InstallingWebView2=Deploying prerequisite (Microsoft Edge WebView2 Runtime), please wait...
@@ -119,7 +110,7 @@ en.RuntimeExecFailed=The prerequisite installer failed to execute. Please instal
 en.InstallingDrivers=Deploying virtual USB and gamepad drivers, please wait...
 en.InstallingService=Registering Osmium system service, please wait...
 en.UpdateBusy=Setup could not lock the installation folder. Wait for any Osmium update to finish and try again.
-en.RecoveryPending=An interrupted Osmium update needs recovery. Start Osmium from its existing shortcut, wait for recovery to finish, then retry Setup.
+en.RecoveryPending=An interrupted Osmium update needs recovery. Run updater\Osmium.Updater.exe in the existing installation folder, wait for recovery to finish, then retry Setup.
 
 chs.TaskDesktopShortcut=创建桌面快捷方式
 en.TaskDesktopShortcut=Create a desktop shortcut
@@ -159,19 +150,19 @@ Source: "{#SrcDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SrcDir}\*";          DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "*.pdb,*.lib,*.exp,*.xml,BuildHost-*,obj\*"
 
 [Icons]
-Name: "{group}\{#AppName}";          Filename: "{app}\{#LaunchExe}"; Parameters: "{#LaunchArguments}"; IconFilename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: startmenu
+Name: "{group}\{#AppName}";          Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: startmenu
 Name: "{group}\{cm:UninstallShortcut}";     Filename: "{uninstallexe}"; Tasks: startmenu
-Name: "{autodesktop}\{#AppName}";    Filename: "{app}\{#LaunchExe}"; Parameters: "{#LaunchArguments}"; IconFilename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autodesktop}\{#AppName}";    Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Registry]
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; \
-    ValueType: string; ValueName: "{#AppName}"; ValueData: """{app}\{#LaunchExe}"" {#StartupArguments}"; \
+    ValueType: string; ValueName: "{#AppName}"; ValueData: """{app}\{#AppExe}"" --startup"; \
     Flags: uninsdeletevalue; Tasks: autostart
 
 [Run]
 Filename: "{app}\{#AppExe}"; Parameters: "--install-service"; StatusMsg: "{cm:InstallingService}"; Flags: runhidden waituntilterminated
 Filename: "{app}\{#AppExe}"; Parameters: "--install-drivers"; StatusMsg: "{cm:InstallingDrivers}"; Flags: runhidden waituntilterminated; Tasks: installdrivers
-Filename: "{app}\{#LaunchExe}"; Parameters: "{#LaunchArguments}"; Description: "{cm:LaunchOsmium}"; Flags: nowait postinstall skipifsilent runasoriginaluser
+Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Description: "{cm:LaunchOsmium}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallRun]
 Filename: "{app}\{#AppExe}"; Parameters: "--restore-wol"; Flags: runhidden waituntilterminated skipifdoesntexist; RunOnceId: "RestoreOsmiumWol"

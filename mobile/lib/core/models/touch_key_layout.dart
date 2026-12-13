@@ -1,7 +1,8 @@
 import 'dart:math';
 
-import 'package:osmium_mobile/core/constants/osmium_constants.dart';
 import 'package:osmium_mobile/core/constants/osmium_strings.dart';
+
+export 'package:osmium_mobile/core/models/touch_key_catalog.dart';
 
 /// What a virtual on-screen button does when it is used (#11).
 enum TouchButtonAction {
@@ -11,7 +12,6 @@ enum TouchButtonAction {
   /// A key combination, e.g. Ctrl+C.
   combo,
 
-  /// A mouse button: 1 = left, 2 = middle, 3 = right.
   mouse,
 
   /// A virtual stick mapped to up to four direction keys, e.g. WASD.
@@ -315,67 +315,6 @@ class TouchLayoutSnapshot {
   }
 }
 
-/// Maps a key label to the virtual key the host injector expects.
-WinKeySpec? resolveTouchKey(String label) {
-  final trimmed = label.trim();
-  if (trimmed.isEmpty) return null;
-  final named = _namedTouchKeys[trimmed.toLowerCase()];
-  if (named != null) return named;
-  return WinKeys.byLabel[trimmed];
-}
-
-const Map<String, WinKeySpec> _namedTouchKeys = {
-  'ctrl': WinKeys.lCtrl,
-  'control': WinKeys.lCtrl,
-  'lctrl': WinKeys.lCtrl,
-  'rctrl': WinKeys.rCtrl,
-  'alt': WinKeys.lAlt,
-  'lalt': WinKeys.lAlt,
-  'ralt': WinKeys.rAlt,
-  'shift': WinKeys.lShift,
-  'lshift': WinKeys.lShift,
-  'rshift': WinKeys.rShift,
-  'win': WinKeys.lWin,
-  'lwin': WinKeys.lWin,
-  'rwin': WinKeys.rWin,
-  'meta': WinKeys.lWin,
-  'space': WinKeys.space,
-  'esc': WinKeys.esc,
-  'escape': WinKeys.esc,
-  'enter': WinKeys.enter,
-  'return': WinKeys.enter,
-  'tab': WinKeys.tab,
-  'backspace': WinKeys.backspace,
-  'delete': WinKeys.delete,
-  'insert': WinKeys.insert,
-  'capslock': WinKeys.capsLock,
-  'numlock': WinKeys.numLock,
-  'scrolllock': WinKeys.scrollLock,
-  'pause': WinKeys.pause,
-  'printscreen': WinKeys.printScreen,
-  'menu': WinKeys.contextMenu,
-  'home': WinKeys.home,
-  'end': WinKeys.end,
-  'pageup': WinKeys.pageUp,
-  'pagedown': WinKeys.pageDown,
-  'up': WinKeys.arrowUp,
-  'down': WinKeys.arrowDown,
-  'left': WinKeys.arrowLeft,
-  'right': WinKeys.arrowRight,
-  'f1': WinKeys.f1,
-  'f2': WinKeys.f2,
-  'f3': WinKeys.f3,
-  'f4': WinKeys.f4,
-  'f5': WinKeys.f5,
-  'f6': WinKeys.f6,
-  'f7': WinKeys.f7,
-  'f8': WinKeys.f8,
-  'f9': WinKeys.f9,
-  'f10': WinKeys.f10,
-  'f11': WinKeys.f11,
-  'f12': WinKeys.f12,
-};
-
 /// Default direction labels of a virtual stick.
 const List<String> touchStickPalette = <String>['W', 'A', 'S', 'D'];
 
@@ -396,6 +335,10 @@ String describeTouchButton(TouchButtonSpec button) {
           return OsmiumStrings.mouseMiddle;
         case 3:
           return OsmiumStrings.mouseRight;
+        case 4:
+          return OsmiumStrings.mouseX1;
+        case 5:
+          return OsmiumStrings.mouseX2;
         default:
           return OsmiumStrings.unbound;
       }

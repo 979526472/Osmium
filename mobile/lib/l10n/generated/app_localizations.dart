@@ -524,6 +524,32 @@ abstract class AppLocalizations {
 
   String get touchComboHint;
 
+  String get touchKeysAll;
+
+  String get touchKeysMain;
+
+  String get touchKeysModifiers;
+
+  String get touchKeysSymbols;
+
+  String get touchKeysNavigation;
+
+  String get touchKeysFunction;
+
+  String get touchKeysNumpad;
+
+  String get touchKeysMedia;
+
+  String get touchKeysBrowser;
+
+  String get touchKeysInputMethod;
+
+  String get touchKeysExtra;
+
+  String get mouseX1;
+
+  String get mouseX2;
+
   /// No description provided for @mouse.
   ///
   /// In en, this message translates to:
@@ -1301,6 +1327,12 @@ abstract class AppLocalizations {
   /// **'Microphone'**
   String get microphone;
 
+  /// No description provided for @micPlaybackHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Your voice may play on the remote device.'**
+  String get micPlaybackHint;
+
   /// No description provided for @virtualAudioDevice.
   ///
   /// In en, this message translates to:
@@ -1342,6 +1374,17 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Lock'**
   String get lock;
+  String get lockPin;
+  String get lockPinHint;
+  String get lockPinEnabled;
+  String get lockPinPaused;
+  String get lockPinDigits;
+  String get lockPinSave;
+  String get lockPinManual;
+  String get lockPinNotReady;
+  String get lockPinStorageError;
+  String get lockPinSaved;
+  String get lockPinRemoved;
 
   /// No description provided for @restartHost.
   ///

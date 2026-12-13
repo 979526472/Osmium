@@ -463,8 +463,8 @@ class VideoSettingsPage extends ConsumerWidget {
       ref.read(appControllerProvider).updateSettings(next);
     }
 
-    final resolutionOptions = s.streamResolutionOptions;
-    final frameRateOptions = s.streamFrameRateOptions;
+    final resolutionOptions = s.streamResolutionOptions();
+    final frameRateOptions = s.streamFrameRateOptions();
 
     final bitrateOptions = s.unlockBitrate
         ? _bitratesUnlocked

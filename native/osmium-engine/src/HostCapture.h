@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <atomic>
 #include <array>
+#include <functional>
 #include <memory>
 #include <span>
 #include <string>
@@ -54,18 +55,20 @@ namespace osmium
 
         void SetCaptureCursor(bool captureCursor) { m_CaptureCursor.store(captureCursor, std::memory_order_relaxed); }
 
-        void SetYuv420OutputSize(int width, int height, DXGI_FORMAT format, ID3D11Device* encoderDevice)
+        void SetYuv420OutputSize(int width, int height, DXGI_FORMAT format, ID3D11Device* encoderDevice,
+                                 bool releaseAfterGpuCopy)
         {
             m_Yuv420Width = width;
             m_Yuv420Height = height;
             m_Yuv420Format = format;
             m_EncoderDevice = encoderDevice;
+            m_ReleaseAfterGpuCopy = releaseAfterGpuCopy;
         }
 
         ID3D11Device* GetDevice() const { return m_Device.Get(); }
         bool CaptureNextFrame(CapturedFrame& outFrame, int initialWaitMs, bool preferPqHdr = false,
                               const std::atomic<bool>* privacyScreenActive = nullptr, int cachedFrameWaitMs = -1,
-                              uint64_t pairDeadlineMs = 0);
+                              uint64_t pairDeadlineMs = 0, const std::function<void()>& beforeBlockingAcquire = {});
         CapturedCursorShape GetCursorShape(HCURSOR cursor) const;
         bool OnSecureDesktop() const { return m_OnSecureDesktop.load(std::memory_order_relaxed); }
         bool HasDesktopDuplication() const
@@ -100,6 +103,7 @@ namespace osmium
         static constexpr int kMaxCursorBoxSize = 512;
 
         bool InitDuplication();
+        void ReleaseDuplicationFrame();
         void ReleaseD3DResources();
         bool EnsureCursorScratch(int minSize);
         void ReleaseCursorScratch();
@@ -117,7 +121,7 @@ namespace osmium
         bool EnsureHdrTonemapPipeline(UINT width, UINT height, DXGI_FORMAT srcFmt, DXGI_FORMAT dstFmt);
         bool IsHdrCaptureFormat(DXGI_FORMAT format) const;
         bool ConvertAcquiredTexture(ID3D11Texture2D* srcTex, const D3D11_TEXTURE2D_DESC& srcDesc, bool outputPqHdr,
-                                    bool copyToStaging = true);
+                                    bool copyToStaging = true, ID3D11RenderTargetView* target = nullptr);
         bool StageRgbTexture(ID3D11Texture2D* source);
         bool CaptureHdrFrame(ID3D11Texture2D* source, const D3D11_TEXTURE2D_DESC& desc,
                              bool wantYuv420, bool keepOnGpu, bool captureCursor);
@@ -168,6 +172,10 @@ namespace osmium
         uint32_t m_DiagTimeouts = 0;
         uint32_t m_DiagPointerOnly = 0;
         uint32_t m_DiagNewFrames = 0;
+        uint64_t m_DiagDesktopUpdates = 0;
+        uint64_t m_DiagMergedUpdates = 0;
+        uint64_t m_DiagAcquireUs = 0;
+        uint64_t m_DiagMaxAcquireUs = 0;
         uint64_t m_DiagLastLogMs = 0;
         int m_DiagLastWaitMs = 0;
         DXGI_FORMAT m_LastLoggedAcqFmt = DXGI_FORMAT_UNKNOWN;
@@ -215,6 +223,7 @@ namespace osmium
         int m_Yuv420Height = 0;
         DXGI_FORMAT m_Yuv420Format = DXGI_FORMAT_UNKNOWN;
         ID3D11Device* m_EncoderDevice = nullptr;
+        bool m_ReleaseAfterGpuCopy = false;
 
         struct Yuv420Conversion
         {

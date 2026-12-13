@@ -15,6 +15,8 @@ import 'package:osmium_mobile/core/theme/osmium_theme.dart';
 import 'package:osmium_mobile/services/session/remote_session_controller.dart';
 import 'package:osmium_mobile/services/session/touch_input_router.dart';
 import 'package:osmium_mobile/ui/session/widgets/session_signals.dart';
+import 'package:osmium_mobile/ui/session/widgets/virtual_keyboard_overlay.dart'
+    show KeyboardCover;
 import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 
 enum _TwoFingerMode { undecided, pinch, scroll }
@@ -75,7 +77,7 @@ class TouchControlLayer extends StatefulWidget {
     this.devicePixelRatio = 1.0,
     required this.enableHaptics,
     required this.onUserInteraction,
-    this.keyboardBar,
+    this.keyboardCover,
     this.gesturesEnabled = true,
     this.inputOverlayBuilder,
   });
@@ -109,9 +111,7 @@ class TouchControlLayer extends StatefulWidget {
   )?
   inputOverlayBuilder;
 
-  /// Visible height of the keyboard bar above the system IME; with the IME
-  /// it is what the picture lifts the host caret clear of.
-  final ValueListenable<double>? keyboardBar;
+  final ValueListenable<KeyboardCover>? keyboardCover;
 
   @override
   State<TouchControlLayer> createState() => TouchControlLayerState();
@@ -148,10 +148,11 @@ class TouchControlLayerState extends State<TouchControlLayer>
   final Object _lockedDragOwner = Object();
   final Object _physicalMouseOwner = Object();
 
-  // How far the picture is raised to keep the host caret above a keyboard.
+  // Vertical shift to keep the host caret clear of the keyboard.
   double _lift = 0.0;
   double _liftGoal = 0.0;
-  double _imeInset = 0.0;
+  EdgeInsets _padding = EdgeInsets.zero;
+  Rect? _restingVideo;
   late final AnimationController _liftAnim;
 
   // Virtual cursor normalized coordinates [0..1] for precisionMouse mode.
@@ -310,18 +311,19 @@ class TouchControlLayerState extends State<TouchControlLayer>
       ..addListener(_onLiftTick);
     _cursorRepaint = Listenable.merge([_cursorNorm, _loupe]);
     widget.signals.textFocus.addListener(_updateLift);
+    widget.signals.video.addListener(_updateLift);
     widget.signals.hostStatus.addListener(_handleHostDesktopChanged);
     widget.signals.revision.addListener(_checkPhysicalMouse);
-    widget.keyboardBar?.addListener(_updateLift);
+    widget.keyboardCover?.addListener(_followKeyboard);
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final ime = MediaQuery.viewInsetsOf(context).bottom;
-    if (ime != _imeInset) {
-      _imeInset = ime;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _updateLift());
+    final padding = MediaQuery.paddingOf(context);
+    if (padding != _padding) {
+      _padding = padding;
+      _restingVideo = null;
     }
   }
 
@@ -342,14 +344,17 @@ class TouchControlLayerState extends State<TouchControlLayer>
     if (widget.signals != oldWidget.signals) {
       oldWidget.signals.textFocus.removeListener(_updateLift);
       widget.signals.textFocus.addListener(_updateLift);
+      oldWidget.signals.video.removeListener(_updateLift);
+      widget.signals.video.addListener(_updateLift);
       oldWidget.signals.hostStatus.removeListener(_handleHostDesktopChanged);
       widget.signals.hostStatus.addListener(_handleHostDesktopChanged);
       oldWidget.signals.revision.removeListener(_checkPhysicalMouse);
       widget.signals.revision.addListener(_checkPhysicalMouse);
     }
-    if (widget.keyboardBar != oldWidget.keyboardBar) {
-      oldWidget.keyboardBar?.removeListener(_updateLift);
-      widget.keyboardBar?.addListener(_updateLift);
+    if (widget.keyboardCover != oldWidget.keyboardCover) {
+      oldWidget.keyboardCover?.removeListener(_followKeyboard);
+      widget.keyboardCover?.addListener(_followKeyboard);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _followKeyboard());
     }
     if (widget.magnifierEnabled != oldWidget.magnifierEnabled) {
       _setLoupe(
@@ -413,9 +418,10 @@ class TouchControlLayerState extends State<TouchControlLayer>
     _rippleTicker.dispose();
     _rippleRepaint.dispose();
     widget.signals.textFocus.removeListener(_updateLift);
+    widget.signals.video.removeListener(_updateLift);
     widget.signals.hostStatus.removeListener(_handleHostDesktopChanged);
     widget.signals.revision.removeListener(_checkPhysicalMouse);
-    widget.keyboardBar?.removeListener(_updateLift);
+    widget.keyboardCover?.removeListener(_followKeyboard);
     _loupe.dispose();
     _zoomSpring.dispose();
     _liftAnim.dispose();
@@ -424,35 +430,72 @@ class TouchControlLayerState extends State<TouchControlLayer>
     super.dispose();
   }
 
-  /// Raises the picture just enough for the host caret to clear whatever
-  /// keyboard covers the bottom of the screen, and lets it back down after.
-  void _updateLift() {
+  void _followKeyboard() => _updateLift(trackKeyboard: true);
+
+  void _updateLift({bool trackKeyboard = false}) {
     if (!mounted) return;
     final goal = _liftTarget();
-    if ((goal - _liftGoal).abs() < 0.5) return;
+    if (goal == _liftGoal || (goal > 0 && (goal - _liftGoal).abs() < 0.5)) {
+      return;
+    }
     _liftGoal = goal;
-    if (OsmiumMotion.reduced(context)) {
+    final followFrame = trackKeyboard && _lift - goal <= 48;
+    if (followFrame || OsmiumMotion.reduced(context)) {
       _liftAnim.value = goal;
     } else {
       _liftAnim.animateTo(
         goal,
-        duration: const Duration(milliseconds: 220),
+        duration: trackKeyboard ? OsmiumMotion.quick : OsmiumMotion.small,
         curve: Curves.easeOutCubic,
       );
     }
   }
 
   double _liftTarget() {
+    final cover = widget.keyboardCover?.value;
+    if (cover == null || _lastViewport.isEmpty) return 0;
+    final floating = cover.floating;
+    if (floating == null && cover.height <= 0) return 0;
+    final resting = _restingRect(_lastViewport, _videoPixels());
+    final visibleBottom = math.max(
+      _padding.top,
+      _lastViewport.height - cover.height,
+    );
+    final visibleHeight = visibleBottom - _padding.top;
+    final bottomLift = math.max(
+      0.0,
+      math.min(resting.bottom, _lastViewport.height) - visibleBottom,
+    );
     final focus = widget.signals.textFocus.value;
     final caret = focus.caret;
-    final cover = _imeInset + (widget.keyboardBar?.value ?? 0.0);
-    if (!focus.active || caret == null || cover <= 0 || _lastViewport.isEmpty) {
-      return 0.0;
+    if (!focus.active ||
+        caret == null ||
+        !caret.isFinite ||
+        caret.height <= 0 ||
+        caret.bottom <= 0 ||
+        caret.top >= 1) {
+      return floating == null ? bottomLift : 0;
     }
-    final resting = _computeVideoRect(_lastViewport).translate(0, _lift);
-    final caretBottom = resting.top + caret.bottom * resting.height;
-    final clearance = _lastViewport.height - cover - 16;
-    return (caretBottom - clearance).clamp(0.0, cover);
+    final top = resting.top + caret.top.clamp(0.0, 1.0) * resting.height;
+    final bottom = resting.top + caret.bottom.clamp(0.0, 1.0) * resting.height;
+    if (floating != null) {
+      // Use the unshifted video so avoiding the keyboard doesn't undo itself.
+      final left = resting.left + caret.left * resting.width;
+      final right = resting.left + caret.right * resting.width;
+      if (!floating.overlaps(Rect.fromLTRB(left, top, right, bottom))) return 0;
+      final above = floating.top - _padding.top;
+      final below = _lastViewport.height - _padding.bottom - floating.bottom;
+      final spare = math.max(above, below) - (bottom - top);
+      if (spare < 0) return 0;
+      final gap = math.min(12.0, spare / 2);
+      return above >= below
+          ? bottom + gap - floating.top
+          : top - gap - floating.bottom;
+    }
+    final gap = math.min(12.0, visibleHeight / 6);
+    final minLift = math.max(0.0, bottom + gap - visibleBottom);
+    final maxLift = math.max(minLift, top - _padding.top - gap);
+    return bottomLift.clamp(minLift, maxLift);
   }
 
   void _onLiftTick() {
@@ -532,12 +575,15 @@ class TouchControlLayerState extends State<TouchControlLayer>
     }
   }
 
-  Rect _rectForPixels(Size viewport, Size video) {
+  Rect _rectForPixels(Size viewport, Size video) =>
+      _restingRect(viewport, video).translate(0, -_lift);
+
+  Rect _restingRect(Size viewport, Size video) {
     final base = _baseSize(viewport, video);
     final scaledW = base.width * _zoom;
     final scaledH = base.height * _zoom;
     final cx = viewport.width / 2 + _pan.dx;
-    final cy = viewport.height / 2 + _pan.dy - _lift;
+    final cy = viewport.height / 2 + _pan.dy;
     return Rect.fromCenter(
       center: Offset(cx, cy),
       width: scaledW,
@@ -1031,7 +1077,7 @@ class TouchControlLayerState extends State<TouchControlLayer>
       // A little rubber-band below 1.0; the release springs it back.
       final nextZoom = (_initialZoom * ratio).clamp(0.88, 4.0);
       // Keep the content under the fingers anchored while it scales.
-      final center = viewport.center(Offset.zero);
+      final center = viewport.center(Offset(0, -_lift));
       final anchored =
           focal - center - (prevFocal - center - _pan) * (nextZoom / _zoom);
       setState(() {
@@ -1601,9 +1647,22 @@ class TouchControlLayerState extends State<TouchControlLayer>
     return LayoutBuilder(
       builder: (context, constraints) {
         final viewport = Size(constraints.maxWidth, constraints.maxHeight);
-        if (viewport != _lastViewport) {
+        final viewportChanged = viewport != _lastViewport;
+        if (viewportChanged) {
           _pan = _clampPan(_pan, _zoom, viewport);
           _lastViewport = viewport;
+        }
+        final cover = widget.keyboardCover?.value;
+        if (cover != null && (cover.height > 0 || cover.floating != null)) {
+          final resting = _restingRect(viewport, _videoPixels());
+          if (viewportChanged || _restingVideo != resting) {
+            _restingVideo = resting;
+            WidgetsBinding.instance.addPostFrameCallback(
+              (_) => _followKeyboard(),
+            );
+          }
+        } else {
+          _restingVideo = null;
         }
         final zoomVisible = _zoom > 1.05 && _zoomBadgeVisible;
 

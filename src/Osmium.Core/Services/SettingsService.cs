@@ -96,22 +96,13 @@ public sealed partial class SettingsService
                 Settings = new OsmiumSettings();
             }
 
-            if (Settings.SettingsSchemaVersion < 2)
-            {
-                if (Settings.TargetWidth == 1920 && Settings.TargetHeight == 1080)
-                {
-                    Settings.TargetWidth = 0;
-                    Settings.TargetHeight = 0;
-                }
-
-                Settings.SettingsSchemaVersion = 2;
-            }
-
             if (Settings.SettingsSchemaVersion < 3)
             {
                 Settings.HostAllowPrivacyScreen = true;
                 Settings.SettingsSchemaVersion = 3;
             }
+
+            NormalizeStreamPreferences();
 
             DeviceIdentity? loadedIdentity = TryLoadEncryptedIdentity(_identityPath, _isServiceHostMode);
             if (loadedIdentity == null && File.Exists(_legacyIdentityPath))
@@ -129,6 +120,32 @@ public sealed partial class SettingsService
             Identity.EnsureValid();
             SaveIdentity();
             SaveSettings();
+        }
+    }
+
+    private void NormalizeStreamPreferences()
+    {
+        const int legacyControllerFps = -2;
+        static bool InvalidSize(int width, int height) =>
+            (width != 0 || height != 0) && (width <= 0 || height <= 0);
+
+        if (InvalidSize(Settings.TargetWidth, Settings.TargetHeight))
+        {
+            Settings.TargetWidth = OsmiumSettings.DefaultStreamWidth;
+            Settings.TargetHeight = OsmiumSettings.DefaultStreamHeight;
+        }
+        if (Settings.Fps == legacyControllerFps) Settings.Fps = OsmiumSettings.FollowHostFps;
+
+        Settings.RemoteSessionProfiles ??= new(StringComparer.Ordinal);
+        foreach (var profile in Settings.RemoteSessionProfiles.Values)
+        {
+            if (profile == null) continue;
+            if (InvalidSize(profile.TargetWidth, profile.TargetHeight))
+            {
+                profile.TargetWidth = Settings.TargetWidth;
+                profile.TargetHeight = Settings.TargetHeight;
+            }
+            if (profile.Fps == legacyControllerFps) profile.Fps = OsmiumSettings.FollowHostFps;
         }
     }
 

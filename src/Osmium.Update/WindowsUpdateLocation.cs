@@ -6,19 +6,25 @@ namespace Osmium.Update;
 [SupportedOSPlatform("windows")]
 public static class WindowsUpdateLocation
 {
+    private const int SharingViolation = unchecked((int)0x80070020);
+    private const int LockViolation = unchecked((int)0x80070021);
+
     public static string InstallLock(string root) => Path.Combine(root, ".osmium-update.lock");
     public static string ServiceRestartPath(string root) => Path.Combine(root, ".osmium-update.restart");
 
     public static bool RequiresRecovery(string root) =>
         File.Exists(Path.Combine(root, ".osmium-update", "journal.json")) || File.Exists(ServiceRestartPath(root));
 
-    public static bool IsInstalling(string root)
+    public static bool IsInstalling(string root) => IsLocked(InstallLock(root));
+
+    public static bool IsLocked(string path)
     {
-        string path = InstallLock(root);
-        ReleaseIndex.RequirePlainPath(path);
         if (!File.Exists(path)) return false;
-        try { using var gate = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read); }
-        catch (IOException) { return true; }
+        ReleaseIndex.RequirePlainPath(path);
+        try { using var gate = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); }
+        catch (FileNotFoundException) { return false; }
+        catch (DirectoryNotFoundException) { return false; }
+        catch (IOException error) when (error.HResult is SharingViolation or LockViolation) { return true; }
         return false;
     }
 

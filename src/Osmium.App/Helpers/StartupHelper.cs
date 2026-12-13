@@ -154,8 +154,6 @@ internal static class StartupHelper
     {
         string? exePath = Environment.ProcessPath;
         if (string.IsNullOrWhiteSpace(exePath)) return string.Empty;
-        string updater = Path.Combine(AppContext.BaseDirectory, "updater", "Osmium.Updater.exe");
-        if (File.Exists(updater)) return $"\"{updater}\" --launch --startup";
         return $"\"{exePath}\" --startup";
     }
 }

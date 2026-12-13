@@ -71,6 +71,13 @@ class SessionSignals {
   final ValueNotifier<int> revision = ValueNotifier(0);
 
   Timer? _toastTimer;
+  bool _weakNetworkDismissed = false;
+
+  void dismissWeakNetwork() {
+    if (_disposed || !weakNetwork.value) return;
+    _weakNetworkDismissed = true;
+    weakNetwork.value = false;
+  }
 
   void _apply() {
     if (_disposed) return;
@@ -105,7 +112,8 @@ class SessionSignals {
 
     final nextStats = _controller.stats;
     if (!_statsEqual(stats.value, nextStats)) stats.value = nextStats;
-    weakNetwork.value = _controller.weakNetwork;
+    if (phaseNow != SessionPhase.streaming) _weakNetworkDismissed = false;
+    weakNetwork.value = !_weakNetworkDismissed && _controller.weakNetwork;
 
     final nextTransfer = _controller.lastTransferProgress;
     if (!_transferEqual(transfer.value, nextTransfer)) {
@@ -143,9 +151,12 @@ class SessionSignals {
       _controller.audioVolume,
       _controller.virtualSpeaker,
       _controller.micEnabled,
+      _controller.canUseMic,
+      nextHost.micMode,
       _controller.pointerCaptureActive,
       _controller.orientationMode,
       _controller.viewOnly,
+      _controller.canSendFiles,
       nextHost.activeDisplayIndex,
       nextHost.displays.length,
       _controller.hostDisplayScale,
@@ -169,7 +180,10 @@ class SessionSignals {
     bool,
     bool,
     bool,
+    HostMicMode,
+    bool,
     int,
+    bool,
     bool,
     int,
     int,
@@ -248,6 +262,7 @@ class SessionSignals {
           a.virtualSpeakerActive == b.virtualSpeakerActive &&
           a.screenLocked == b.screenLocked &&
           a.secureDesktopActive == b.secureDesktopActive &&
+          a.lockPinSupported == b.lockPinSupported &&
           a.touchInput == b.touchInput &&
           a.touchTap == b.touchTap &&
           a.mouseClick == b.mouseClick &&

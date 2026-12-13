@@ -65,6 +65,15 @@ namespace osmium::mobile
         m_HasSurface.store(false, std::memory_order_release);
     }
 
+    void AndroidVideoDecoder::ResetPendingLocked()
+    {
+        m_InFlightFrames.store(0, std::memory_order_relaxed);
+        m_ConsecutiveNoOutput = 0;
+        m_InputTimeouts = 0;
+        m_FirstInputUs = 0;
+        m_OutputStarted = false;
+    }
+
     void AndroidVideoDecoder::DestroyCodecLocked()
     {
         if (m_Codec)
@@ -75,10 +84,9 @@ namespace osmium::mobile
         }
         m_CodecId.store(0, std::memory_order_relaxed);
         m_ConfiguredMaxInput = 0;
-        m_ConsecutiveNoOutput = 0;
         m_FlushAttempts = 0;
         m_IsYuv444 = false;
-        m_InFlightFrames.store(0, std::memory_order_relaxed);
+        ResetPendingLocked();
     }
 
     void AndroidVideoDecoder::ReportYuv444DecodeFailureLocked()
@@ -109,8 +117,7 @@ namespace osmium::mobile
             if (st == AMEDIA_OK)
             {
                 m_FlushAttempts++;
-                m_ConsecutiveNoOutput = 0;
-                m_InFlightFrames.store(0, std::memory_order_relaxed);
+                ResetPendingLocked();
                 LOGW("AMediaCodec flushed for stall recovery (attempt=%u)", m_FlushAttempts);
                 return;
             }
@@ -183,8 +190,11 @@ namespace osmium::mobile
             AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_HEIGHT, height);
             if (profile <= 1)
             {
-                AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_MAX_WIDTH, std::max<int32_t>(3840, width));
-                AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_MAX_HEIGHT, std::max<int32_t>(2160, height));
+                if (profile == 1)
+                {
+                    AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_MAX_WIDTH, std::max<int32_t>(3840, width));
+                    AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_MAX_HEIGHT, std::max<int32_t>(2160, height));
+                }
                 AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_MAX_INPUT_SIZE, maxInputSize);
                 AMediaFormat_setInt32(fmt, "color-standard", 1);
                 AMediaFormat_setInt32(fmt, "color-transfer", 3);
@@ -249,9 +259,6 @@ namespace osmium::mobile
         m_Height.store(height, std::memory_order_relaxed);
         m_IsYuv444 = isYuv444;
         m_ConfiguredMaxInput = (usedProfile <= 1) ? static_cast<size_t>(maxInputSize) : 0;
-        m_ConsecutiveNoOutput = 0;
-        m_FlushAttempts = 0;
-        m_InFlightFrames.store(0, std::memory_order_relaxed);
         m_WaitForKeyFrame.store(true, std::memory_order_relaxed);
         LOGI("AMediaCodec started: %s %ux%u yuv444=%d (profile=%d, maxIn=%d)",
              mime, width, height, isYuv444 ? 1 : 0, usedProfile, maxInputSize);
@@ -276,6 +283,11 @@ namespace osmium::mobile
                 if (relSt == AMEDIA_OK)
                 {
                     ++rendered;
+                    m_OutputStarted = true;
+                    m_FirstInputUs = 0;
+                    m_InputTimeouts = 0;
+                    m_ConsecutiveNoOutput = 0;
+                    m_FlushAttempts = 0;
                     m_Yuv444Rebuilds = 0;
                     if (info.presentationTimeUs > 0)
                     {
@@ -346,8 +358,6 @@ namespace osmium::mobile
         }
         if (rendered > 0)
         {
-            m_ConsecutiveNoOutput = 0;
-            m_FlushAttempts = 0;
             outDecodeTimeUs = static_cast<uint32_t>(MobileTransport::NowMicros() - t0);
         }
         return rendered;
@@ -375,12 +385,6 @@ namespace osmium::mobile
                 *outH264DecodeFailure = isH264420 && m_Window && frame.isKeyFrame;
             return 0;
         }
-        if (m_WaitForKeyFrame.load(std::memory_order_relaxed))
-        {
-            if (!frame.isKeyFrame) return 0;
-            m_WaitForKeyFrame.store(false, std::memory_order_relaxed);
-        }
-
         uint64_t t0 = MobileTransport::NowMicros();
         bool fatalError = false;
         uint64_t lastPtsUs = 0;
@@ -400,43 +404,60 @@ namespace osmium::mobile
             return rendered;
         }
 
-        ssize_t inIdx = AMediaCodec_dequeueInputBuffer(m_Codec, 8000);
-        if (inIdx < 0 && inIdx != AMEDIACODEC_INFO_TRY_AGAIN_LATER)
+        if (m_WaitForKeyFrame.load(std::memory_order_relaxed) && !frame.isKeyFrame)
         {
             if (outRenderedCaptureUs && lastPtsUs > 0) *outRenderedCaptureUs = lastPtsUs;
-            LOGW("AMediaCodec_dequeueInputBuffer fatal error (%zd); rebuilding codec", inIdx);
-            rebuildAfterCodecError();
+            if (rendered) outDecodeTimeUs = static_cast<uint32_t>(MobileTransport::NowMicros() - t0);
             return rendered;
         }
-        if (inIdx < 0)
+
+        const int fps = m_RequestedFps.load(std::memory_order_relaxed);
+        const int64_t frameUs = 1000000 / fps;
+        const int64_t inputWaitUs = std::min<int64_t>(8000, frameUs / 2);
+        constexpr uint64_t startupBudgetUs = 250000;
+        const uint64_t steadyBudgetUs = hasBacklog ? std::clamp<int64_t>(frameUs * 2, 16000, 32000)
+                                                   : std::clamp<int64_t>(frameUs * 4, 48000, 64000);
+        const uint64_t budgetUs = m_OutputStarted ? steadyBudgetUs : startupBudgetUs;
+        const uint64_t deadlineUs = MobileTransport::NowMicros() + budgetUs;
+        ssize_t inIdx = AMediaCodec_dequeueInputBuffer(m_Codec, inputWaitUs);
+        while (inIdx == AMEDIACODEC_INFO_TRY_AGAIN_LATER)
         {
-            rendered += DrainOutputsLocked(2000, fatalError, lastPtsUs);
+            const uint64_t beforeDrain = MobileTransport::NowMicros();
+            const auto drainWaitUs = beforeDrain < deadlineUs
+                ? std::min<uint64_t>(deadlineUs - beforeDrain, std::min<int64_t>(2000, frameUs / 4)) : 0;
+            rendered += DrainOutputsLocked(drainWaitUs, fatalError, lastPtsUs);
             if (fatalError)
             {
                 if (outRenderedCaptureUs && lastPtsUs > 0) *outRenderedCaptureUs = lastPtsUs;
                 rebuildAfterCodecError();
                 return rendered;
             }
-            inIdx = AMediaCodec_dequeueInputBuffer(m_Codec, 4000);
-            if (inIdx < 0)
+            const uint64_t nowUs = MobileTransport::NowMicros();
+            const int64_t remainingUs = nowUs < deadlineUs ? static_cast<int64_t>(deadlineUs - nowUs) : 0;
+            inIdx = AMediaCodec_dequeueInputBuffer(m_Codec, std::min(inputWaitUs, remainingUs));
+            if (!remainingUs) break;
+        }
+        if (inIdx < 0)
+        {
+            if (outRenderedCaptureUs && lastPtsUs > 0) *outRenderedCaptureUs = lastPtsUs;
+            if (rendered) outDecodeTimeUs = static_cast<uint32_t>(MobileTransport::NowMicros() - t0);
+            if (inIdx != AMEDIACODEC_INFO_TRY_AGAIN_LATER)
             {
-                if (outRenderedCaptureUs && lastPtsUs > 0) *outRenderedCaptureUs = lastPtsUs;
-                if (inIdx != AMEDIACODEC_INFO_TRY_AGAIN_LATER)
-                {
-                    LOGW("AMediaCodec_dequeueInputBuffer retry error (%zd); rebuilding codec", inIdx);
-                    rebuildAfterCodecError();
-                }
-                else if (++m_ConsecutiveNoOutput >= 6)
-                {
-                    LOGW("AMediaCodec input ring wedged (%u consecutive); rebuilding codec", m_ConsecutiveNoOutput);
-                    rebuildAfterCodecError();
-                }
-                else
-                {
-                    m_WaitForKeyFrame.store(true, std::memory_order_relaxed);
-                }
-                return rendered;
+                LOGW("AMediaCodec_dequeueInputBuffer failed (%zd); rebuilding codec", inIdx);
+                rebuildAfterCodecError();
             }
+            else if (++m_InputTimeouts >= 3)
+            {
+                LOGW("AMediaCodec input timed out %u times without progress; rebuilding codec", m_InputTimeouts);
+                rebuildAfterCodecError();
+            }
+            else
+            {
+                LOGW("AMediaCodec missed input deadline: fps=%d started=%d inFlight=%d",
+                     fps, m_OutputStarted ? 1 : 0, m_InFlightFrames.load(std::memory_order_relaxed));
+                m_WaitForKeyFrame.store(true, std::memory_order_relaxed);
+            }
+            return rendered;
         }
 
         size_t inCap = 0;
@@ -468,9 +489,13 @@ namespace osmium::mobile
             rebuildAfterCodecError();
             return rendered;
         }
+        if (!m_FirstInputUs) m_FirstInputUs = MobileTransport::NowMicros();
+        m_InputTimeouts = 0;
+        if (frame.isKeyFrame) m_WaitForKeyFrame.store(false, std::memory_order_relaxed);
         m_InFlightFrames.fetch_add(1, std::memory_order_relaxed);
 
-        rendered += DrainOutputsLocked(hasBacklog ? 0 : 4000, fatalError, lastPtsUs);
+        const int64_t outputWaitUs = hasBacklog ? 0 : std::min<int64_t>(4000, frameUs / 3);
+        rendered += DrainOutputsLocked(outputWaitUs, fatalError, lastPtsUs);
         if (outRenderedCaptureUs && lastPtsUs > 0) *outRenderedCaptureUs = lastPtsUs;
         if (fatalError)
         {
@@ -480,22 +505,19 @@ namespace osmium::mobile
 
         if (rendered > 0)
         {
-            m_ConsecutiveNoOutput = 0;
-            m_FlushAttempts = 0;
             outDecodeTimeUs = static_cast<uint32_t>(MobileTransport::NowMicros() - t0);
         }
         else
         {
             m_ConsecutiveNoOutput++;
-            if (m_ConsecutiveNoOutput >= 8)
+            if (m_ConsecutiveNoOutput >= 8 && MobileTransport::NowMicros() - m_FirstInputUs >= budgetUs)
             {
                 if (m_FlushAttempts < 1 && AMediaCodec_flush(m_Codec) == AMEDIA_OK)
                 {
                     m_FlushAttempts++;
-                    m_ConsecutiveNoOutput = 0;
-                    m_InFlightFrames.store(0, std::memory_order_relaxed);
+                    ResetPendingLocked();
                     m_WaitForKeyFrame.store(true, std::memory_order_relaxed);
-                    LOGW("AMediaCodec produced no output for 8 frames; flushed and requesting IDR");
+                    LOGW("AMediaCodec stalled after input; flushed and requesting IDR");
                 }
                 else
                 {

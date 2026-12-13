@@ -813,6 +813,10 @@ public static partial class NativeMethods
 
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial uint Osmium_ClientPresentedFrameId(IntPtr clientHandle);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial void Osmium_ClientSwitchDisplay(IntPtr clientHandle, int displayIndex);
 
     [LibraryImport(DllName)]
@@ -880,6 +884,10 @@ public static partial class NativeMethods
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial void Osmium_ClientSendSystemAction(IntPtr clientHandle, int action);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial int Osmium_ClientSendLockPin(IntPtr clientHandle, ulong readyAtMs, [In] byte[] digits, int length);
 
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]

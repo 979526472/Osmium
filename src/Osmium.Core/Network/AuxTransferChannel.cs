@@ -1475,6 +1475,9 @@ public sealed class AuxTransferChannel : IDisposable
 
         AcknowledgeIncoming(inc);
 
+        if (inc.ReceivedDirectory is { } directory)
+            ReceivedFileFolders.Reveal(directory);
+
         if (inc.TransferType == AuxTransferType.FileWorkspaceData)
         {
             _incoming.TryRemove(inc.TransferId, out _);
@@ -2333,6 +2336,7 @@ public sealed class AuxTransferChannel : IDisposable
     {
         public uint? ClipboardSequenceAtStart { get; set; }
         public WorkspaceFileSink? WorkspaceSink { get; init; }
+        public string? ReceivedDirectory { get; }
 
         public object Sync
         {
@@ -2453,6 +2457,7 @@ public sealed class AuxTransferChannel : IDisposable
                 string batchDir = Path.Combine(directory,
                     $"{DateTime.UtcNow:yyyyMMdd_HHmmss}_{transferId}_{Guid.NewGuid().ToString("N")[..6]}");
                 _fileSink = new FileBatchWriteSink(batchDir, totalBytes);
+                if (directUpload) ReceivedDirectory = _fileSink.BatchRootDir;
             }
             else if (transferType != AuxTransferType.FileWorkspaceData)
             {

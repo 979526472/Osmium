@@ -811,7 +811,8 @@ public sealed partial class SignalingClient : IDisposable
     private int _disposed;
     private volatile bool _isTransportRegistered;
     private volatile ClientWebSocket? _peerSessionSocket;
-    private volatile bool _accountAuthenticated;
+    private sealed record AuthenticatedLogin(ClientWebSocket Socket, long Generation);
+    private volatile AuthenticatedLogin? _authenticatedLogin;
     private volatile bool _registerInFlight;
     private volatile bool _statusPending;
     private int _consecutiveFailures;
@@ -837,7 +838,8 @@ public sealed partial class SignalingClient : IDisposable
     private LocalPowerProfile? _powerProfile;
 
     internal Func<bool> CanHostStandaloneFiles { private get; set; } = static () => false;
-    public bool IsAccountAuthenticated => _isTransportRegistered && _accountAuthenticated;
+    public bool IsAccountAuthenticated => _isTransportRegistered &&
+                                          _authenticatedLogin is { } login && login.Socket == _ws;
     public bool SupportsPeerSessionActions => _isTransportRegistered && _peerSessionSocket is { } socket && socket == _ws;
     internal bool IsTransportRegistered => _isTransportRegistered;
     internal Func<bool> CanHostInput { private get; set; } = static () => false;
@@ -849,8 +851,9 @@ public sealed partial class SignalingClient : IDisposable
                string.Equals(normalized, _rejectedAuthDeviceId, StringComparison.Ordinal);
     }
 
-    public void ClearRejectedAuthDeviceId()
+    internal void ResetAccountAuth()
     {
+        _authenticatedLogin = null;
         _rejectedAuthDeviceId = string.Empty;
     }
 
@@ -956,8 +959,9 @@ public sealed partial class SignalingClient : IDisposable
 
     public const string PeerOfflineReason = "PEER_SIGNALING_OFFLINE";
     public event Action<string, string>? SignalingErrorReceived;
-    public event Action<IReadOnlyList<AccountDeviceDto>>? AccountDevicesSyncReceived;
-    public event Action<string>? AccountRevokedReceived;
+    internal event Action<long, IReadOnlyList<AccountDeviceDto>>? AccountDevicesSyncReceived;
+    internal Func<string, long?>? GetLoginGeneration { private get; set; }
+    internal event Action<long>? AccountRevokedReceived;
     public event Action<PowerCommandEventArgs>? PowerCommandReceived;
     public event Action<PowerWolRelayEventArgs>? PowerWolRelayReceived;
     public event Action? QuickLaunchAppsSyncReceived;
@@ -1017,7 +1021,7 @@ public sealed partial class SignalingClient : IDisposable
         _allowQuickLaunch = allowQuickLaunch;
         if (ltoken != null) _ltoken = ltoken;
         if (powerProfile != null) _powerProfile = powerProfile;
-        _accountAuthenticated = false;
+        _authenticatedLogin = null;
         _registerInFlight = false;
         _registeredLtoken = string.Empty;
         _lastRegisterDeviceId = string.Empty;
@@ -1047,7 +1051,7 @@ public sealed partial class SignalingClient : IDisposable
 
         if (idChanged)
         {
-            _accountAuthenticated = false;
+            _authenticatedLogin = null;
             if (_isTransportRegistered)
             {
                 _ = ReRegisterActiveSocketAsync();
@@ -1063,7 +1067,7 @@ public sealed partial class SignalingClient : IDisposable
         string reqDeviceId = _deviceId;
         string reqLtoken = _ltoken;
         _registerInFlight = true;
-        _accountAuthenticated = false;
+        _authenticatedLogin = null;
         _previousRegisterDeviceId = _lastRegisterDeviceId;
         _lastRegisterDeviceId = reqDeviceId;
         _lastRegisterLtoken = reqLtoken;
@@ -1111,7 +1115,7 @@ public sealed partial class SignalingClient : IDisposable
     private void StopInternal(bool resetState)
     {
         _isTransportRegistered = false;
-        _accountAuthenticated = false;
+        _authenticatedLogin = null;
         _registerInFlight = false;
         CompletePendingRegister(false);
         CompletePendingPong(false);
@@ -1141,9 +1145,9 @@ public sealed partial class SignalingClient : IDisposable
         if (string.Equals(next, _ltoken, StringComparison.Ordinal) &&
             _isTransportRegistered &&
             (string.IsNullOrEmpty(next)
-                ? !_accountAuthenticated
+                ? !IsAccountAuthenticated
                 : (string.Equals(next, _registeredLtoken, StringComparison.Ordinal) &&
-                   (_accountAuthenticated || _registerInFlight))))
+                   (IsAccountAuthenticated || _registerInFlight))))
         {
             return;
         }
@@ -1151,7 +1155,7 @@ public sealed partial class SignalingClient : IDisposable
         _ltoken = next;
         if (string.IsNullOrEmpty(next))
         {
-            _accountAuthenticated = false;
+            _authenticatedLogin = null;
             _rejectedAuthDeviceId = string.Empty;
         }
 

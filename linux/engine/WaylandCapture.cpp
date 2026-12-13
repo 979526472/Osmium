@@ -1,4 +1,5 @@
 #include "WaylandCapture.h"
+#include "PixelBufferCache.h"
 #include "VideoStreamLimits.h"
 
 #include <pipewire/pipewire.h>
@@ -102,7 +103,9 @@ struct WaylandCapture::State {
         pw_stream* handle = nullptr;
         spa_hook listener{};
         DisplayInfo display;
-        DesktopFrame frame;
+        AVPixelFormat format = AV_PIX_FMT_NONE;
+        PixelBufferCache<DesktopFrame, &DesktopFrame::pixels> buffers;
+        std::shared_ptr<const DesktopFrame> frame;
         Cursor cursor;
         bool failed = false;
     };
@@ -145,8 +148,8 @@ struct WaylandCapture::State {
             static_cast<uint64_t>(format.size.width) * format.size.height > kMaxFramePixels) return;
         stream.display.width = format.size.width;
         stream.display.height = format.size.height;
-        stream.frame.pixels.clear();
-        stream.frame.format = PixelFormat(format.format);
+        stream.frame.reset();
+        stream.format = PixelFormat(format.format);
 
         uint8_t bytes[512];
         spa_pod_builder builder = SPA_POD_BUILDER_INIT(bytes, sizeof(bytes));
@@ -168,7 +171,7 @@ struct WaylandCapture::State {
         while (auto* packet = pw_stream_dequeue_buffer(stream.handle)) {
             const auto* buffer = packet->buffer;
             stream.cursor.Update(buffer);
-            if (buffer->n_datas && stream.frame.format != AV_PIX_FMT_NONE) {
+            if (buffer->n_datas && stream.format != AV_PIX_FMT_NONE) {
                 const auto& source = buffer->datas[0];
                 const auto* chunk = source.chunk;
                 const size_t rowBytes = stream.display.width * 4;
@@ -177,12 +180,17 @@ struct WaylandCapture::State {
                     const size_t used = (stream.display.height - 1) * static_cast<size_t>(chunk->stride) + rowBytes;
                     if (used <= std::min(chunk->size, source.maxsize - chunk->offset)) {
                         const auto* pixels = static_cast<const uint8_t*>(source.data) + chunk->offset;
-                        stream.frame.stride = rowBytes;
-                        stream.frame.pixels.resize(rowBytes * stream.display.height + 64);
+                        // Start with one buffer. After overlapping reads, rotate
+                        // the spare instead of freeing it on every idle frame.
+                        if (!stream.buffers.HasSpare()) stream.frame.reset();
+                        auto frame = stream.buffers.Make(rowBytes * stream.display.height + 64);
+                        frame->format = stream.format;
+                        frame->stride = rowBytes;
                         for (int row = 0; row < stream.display.height; ++row) {
-                            std::memcpy(stream.frame.pixels.data() + row * rowBytes,
+                            std::memcpy(frame->pixels.data() + row * rowBytes,
                                 pixels + row * static_cast<size_t>(chunk->stride), rowBytes);
                         }
+                        stream.frame = std::move(frame);
                     }
                 }
             }
@@ -191,7 +199,7 @@ struct WaylandCapture::State {
         pw_thread_loop_signal(stream.owner->loop, false);
     }
 
-    bool OpenStream(const PortalMonitor& monitor) {
+    void OpenStream(const PortalMonitor& monitor) {
         static const pw_stream_events events{
             .version = PW_VERSION_STREAM_EVENTS,
             .state_changed = StreamState,
@@ -204,7 +212,10 @@ struct WaylandCapture::State {
         stream.handle = pw_stream_new(core, "Osmium screen capture", pw_properties_new(
             PW_KEY_MEDIA_TYPE, "Video", PW_KEY_MEDIA_CATEGORY, "Capture",
             PW_KEY_MEDIA_ROLE, "Screen", nullptr));
-        if (!stream.handle) return false;
+        if (!stream.handle) {
+            stream.failed = true;
+            return;
+        }
         pw_stream_add_listener(stream.handle, &stream.listener, &events, &stream);
         uint8_t bytes[512];
         spa_pod_builder builder = SPA_POD_BUILDER_INIT(bytes, sizeof(bytes));
@@ -215,7 +226,8 @@ struct WaylandCapture::State {
             SPA_FORMAT_VIDEO_format, SPA_POD_CHOICE_ENUM_Id(5, SPA_VIDEO_FORMAT_BGRx,
                 SPA_VIDEO_FORMAT_BGRx, SPA_VIDEO_FORMAT_BGRA, SPA_VIDEO_FORMAT_RGBx, SPA_VIDEO_FORMAT_RGBA)));
         const auto flags = static_cast<pw_stream_flags>(PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS);
-        return pw_stream_connect(stream.handle, PW_DIRECTION_INPUT, monitor.logical.node, flags, &format, 1) == 0;
+        if (pw_stream_connect(stream.handle, PW_DIRECTION_INPUT, monitor.logical.node, flags, &format, 1) < 0)
+            stream.failed = true;
     }
 };
 
@@ -251,13 +263,13 @@ bool WaylandCapture::Open(int fd, const std::vector<PortalMonitor>& monitors) {
         }
     };
     pw_core_add_listener(state.core, &state.coreListener, &coreEvents, &state);
-    for (const auto& monitor : monitors) {
-        if (!state.OpenStream(monitor)) return false;
-    }
+    // Failed monitors retain their slots without blocking other authorized streams.
+    for (const auto& monitor : monitors) state.OpenStream(monitor);
     timespec deadline{};
     pw_thread_loop_get_time(state.loop, &deadline, 4 * SPA_NSEC_PER_SEC);
-    const auto hasFrame = [](const auto& s) { return !s->failed && !s->frame.pixels.empty(); };
-    while (!state.failed && !std::all_of(state.streams.begin(), state.streams.end(), hasFrame)) {
+    const auto hasFrame = [](const auto& s) { return !s->failed && s->frame; };
+    const auto pending = [](const auto& s) { return !s->failed && !s->frame; };
+    while (!state.failed && std::any_of(state.streams.begin(), state.streams.end(), pending)) {
         if (pw_thread_loop_timed_wait_full(state.loop, &deadline) < 0) break;
     }
     return !state.failed && std::any_of(state.streams.begin(), state.streams.end(), hasFrame);
@@ -272,7 +284,7 @@ std::vector<DisplayInfo> WaylandCapture::Displays() {
         // Portal indices are also used for saved selections and switch requests.
         // Keep the slot and node even while the first frame is pending.
         auto& display = displays.emplace_back(stream->display);
-        display.waitingForFrame = !stream->failed && stream->frame.pixels.empty();
+        display.waitingForFrame = !stream->failed && !stream->frame;
         if (stream->failed || display.waitingForFrame) display.width = display.height = 0;
     }
     return displays;
@@ -280,17 +292,24 @@ std::vector<DisplayInfo> WaylandCapture::Displays() {
 
 bool WaylandCapture::Capture(const DisplayInfo& display, bool withCursor, DesktopFrame& frame) {
     auto& state = *state_;
-    LoopLock lock(state.loop);
-    if (state.failed) return false;
-    for (const auto& stream : state.streams) {
-        if (stream->display.node != display.node) continue;
-        if (stream->failed || stream->frame.pixels.empty() || stream->display.width != display.width ||
-            stream->display.height != display.height) return false;
-        frame = stream->frame;
-        if (withCursor) stream->cursor.Draw(frame, display.width, display.height);
-        return true;
+    std::shared_ptr<const DesktopFrame> snapshot;
+    Cursor cursor;
+    {
+        LoopLock lock(state.loop);
+        if (state.failed) return false;
+        for (const auto& stream : state.streams) {
+            if (stream->display.node != display.node) continue;
+            if (stream->failed || !stream->frame || stream->display.width != display.width ||
+                stream->display.height != display.height) return false;
+            snapshot = stream->frame;
+            if (withCursor && stream->cursor.visible) cursor = stream->cursor;
+            break;
+        }
     }
-    return false;
+    if (!snapshot) return false;
+    frame = *snapshot;
+    if (withCursor) cursor.Draw(frame, display.width, display.height);
+    return true;
 }
 
 } // namespace osmium::linux_desktop

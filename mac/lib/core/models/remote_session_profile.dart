@@ -7,6 +7,7 @@ class RemoteSessionProfile {
   RemoteSessionProfile({
     Map<String, dynamic>? settings,
     this.displayIndex,
+    this.displayKey,
     this.privacyScreen,
     this.audioMuted,
     this.virtualSpeaker,
@@ -17,6 +18,7 @@ class RemoteSessionProfile {
   /// Only the [OsmiumSettings] JSON keys changed during sessions with this host.
   final Map<String, dynamic> settings;
   int? displayIndex;
+  String? displayKey;
   bool? privacyScreen;
   bool? audioMuted;
   bool? virtualSpeaker;
@@ -39,6 +41,7 @@ class RemoteSessionProfile {
   Map<String, dynamic> toJson() => {
     'settings': settings,
     'displayIndex': ?displayIndex,
+    'displayKey': ?displayKey,
     'privacyScreen': ?privacyScreen,
     'audioMuted': ?audioMuted,
     'virtualSpeaker': ?virtualSpeaker,
@@ -52,6 +55,7 @@ class RemoteSessionProfile {
             ? Map<String, dynamic>.from(json['settings'] as Map)
             : null,
         displayIndex: (json['displayIndex'] as num?)?.toInt(),
+        displayKey: json['displayKey'] as String?,
         privacyScreen: json['privacyScreen'] as bool?,
         audioMuted: json['audioMuted'] as bool?,
         virtualSpeaker: json['virtualSpeaker'] as bool?,

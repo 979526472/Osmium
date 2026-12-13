@@ -254,6 +254,8 @@ public sealed class RemoteSessionProfile
         set;
     }
 
+    public string? DisplayKey { get; set; }
+
     public int DisplayIndex
     {
         get;
@@ -279,22 +281,18 @@ public sealed class OsmiumSettings
 
     public const string FixedSignalingServerUrl = "wss://api.osmiumremote.org";
     public const int MinStreamFps = 10;
+    public const int DefaultStreamWidth = 1920;
+    public const int DefaultStreamHeight = 1080;
     public const int MaxStreamWidth = 8192;
     public const int MaxStreamHeight = 4320;
     public const int MaxStreamFps = 460;
     public const int FollowHostFps = -1;
-    public const int LocalDisplayFps = -2;
     public static IReadOnlyList<int> StreamFpsPresets { get; } =
-        Array.AsReadOnly<int>([30, 60, 90, 120, 144, 165, 240, 360, MaxStreamFps]);
+        Array.AsReadOnly<int>([30, 60, 90, 120, 144, 165, 180, 240, 360, MaxStreamFps]);
 
-    public static int ResolveStreamFps(int preference, int localHz = 0, int hostHz = 0)
+    public static int ResolveStreamFps(int preference, int hostHz = 0)
     {
-        int fps = preference switch
-        {
-            FollowHostFps => hostHz,
-            LocalDisplayFps => hostHz > 0 ? Math.Min(localHz > 0 ? localHz : 60, hostHz) : localHz,
-            _ => preference
-        };
+        int fps = preference == FollowHostFps ? hostHz : preference;
         return Math.Clamp(fps > 0 ? fps : 60, MinStreamFps, MaxStreamFps);
     }
 
@@ -415,13 +413,13 @@ public sealed class OsmiumSettings
         set;
     } = 100;
 
-    public int HostDisplayIndex
-    {
-        get;
-        set;
-    } = 0;
+    // -1 follows the current primary display. Older settings store an explicit index.
+    public int HostDisplayIndex { get; set; } = -1;
+    public string HostDisplayName { get; set; } = string.Empty;
 
     public HostDisplayBehavior HostDisplayBehavior { get; set; }
+
+    public bool AllowCaptureSettingsWhileControlled { get; set; }
 
     public int HostMaxWidth
     {
@@ -535,13 +533,13 @@ public sealed class OsmiumSettings
     {
         get;
         set;
-    } = 0;
+    } = DefaultStreamWidth;
 
     public int TargetHeight
     {
         get;
         set;
-    } = 0;
+    } = DefaultStreamHeight;
 
     public int Fps
     {
@@ -1099,8 +1097,12 @@ public sealed class OsmiumSettings
     {
         int effW = width > 0 ? width : 1920;
         int effH = height > 0 ? height : 1080;
-        double fpsFactor = (fps <= 60 ? fps : Math.Sqrt(fps / 60.0) * 60.0) / 30.0;
         long pixels = (long)Math.Max(1, effW) * Math.Max(1, effH);
+        double highResWeight = Math.Clamp((pixels - 1920L * 1080) / (2560.0 * 1440 - 1920.0 * 1080), 0.0, 1.0);
+        double linearFpsLimit = 60.0 + 120.0 * highResWeight;
+        double fpsFactor = fps <= linearFpsLimit
+            ? fps / 30.0
+            : linearFpsLimit / 30.0 * Math.Pow(fps / linearFpsLimit, 0.75);
         (long px, double factor)[] table =
         [
             (640L * 360L, 1.0),

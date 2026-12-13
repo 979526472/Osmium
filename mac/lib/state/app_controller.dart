@@ -206,6 +206,15 @@ class AppController extends ChangeNotifier {
   List<QuickLaunchAppDto> get quickLaunchApps => _quickLaunchApps;
 
   int _accountGeneration = 0;
+
+  DeviceListOwner? get _deviceListOwner {
+    final userId = accountService.session?.userId;
+    if (!isLoggedIn || userId == null || userId.isEmpty || userId != _account?.userId) {
+      return null;
+    }
+    return (userId: userId, generation: _accountGeneration);
+  }
+
   bool _refreshingQuickLaunch = false;
   bool get refreshingQuickLaunch => _refreshingQuickLaunch;
 
@@ -428,6 +437,7 @@ class AppController extends ChangeNotifier {
       _serverUnreachableCtrl.add(null);
     });
 
+    signaling.deviceListOwner = () => _deviceListOwner;
     _sigDevicesSub = signaling.accountDevicesStream.listen((devices) {
       _applyAccountDevices(devices);
       notifyListeners();
@@ -842,6 +852,12 @@ class AppController extends ChangeNotifier {
       );
 
   Future<void> updateSettings(OsmiumSettings next) async {
+    if (next.allowCaptureSettingsWhileControlled != _settings.allowCaptureSettingsWhileControlled &&
+        (host.streaming || host.controllerName != null)) {
+      next = next.copyWith(
+        allowCaptureSettingsWhileControlled: _settings.allowCaptureSettingsWhileControlled,
+      );
+    }
     final normalizedOverride = SignalingClient.normalizeServerOverride(
       next.signalingServerOverride,
     );
@@ -991,12 +1007,12 @@ class AppController extends ChangeNotifier {
   }
 
   Future<void> refreshAccountDevices({bool silent = false}) async {
-    if (!accountService.isLoggedIn) return;
+    final owner = _deviceListOwner;
+    if (owner == null) return;
     if (_devicesFetchInFlight) {
       _pendingDevicesRefresh = true;
       return;
     }
-    final generation = _accountGeneration;
     _devicesFetchInFlight = true;
     final showLoader = !silent || _accountDevices.isEmpty;
     if (showLoader && !_refreshingDevices) {
@@ -1005,7 +1021,7 @@ class AppController extends ChangeNotifier {
     }
     try {
       final res = await accountService.fetchDevices();
-      if (generation == _accountGeneration && res.ok && res.data != null) {
+      if (owner == _deviceListOwner && res.ok && res.data != null) {
         _applyAccountDevices(res.data!);
       }
     } finally {
@@ -1279,7 +1295,10 @@ class AppController extends ChangeNotifier {
   }
 
   Future<bool> renameRemoteDevice(String deviceId, String customName) async {
+    final owner = _deviceListOwner;
+    if (owner == null) return false;
     final res = await accountService.renameDevice(deviceId, customName);
+    if (owner != _deviceListOwner) return false;
     if (res.ok) {
       if (res.data != null) {
         _applyAccountDevices(res.data!);
@@ -1292,9 +1311,20 @@ class AppController extends ChangeNotifier {
   }
 
   Future<bool> removeRemoteDevice(String deviceId) async {
+    final owner = _deviceListOwner;
+    if (owner == null) return false;
+    final normalized = DeviceIdentity.normalizeDeviceId(deviceId);
+    final stoken = accountService.session?.stoken;
     final res = await accountService.removeDevice(deviceId);
+    if (owner != _deviceListOwner) {
+      // Removing this device can revoke its login before the HTTP reply arrives.
+      return res.ok &&
+          normalized == _identity.deviceId &&
+          accountService.session == null &&
+          _accountGeneration == owner.generation + 1;
+    }
+    if (accountService.session?.stoken != stoken) return false;
     if (res.ok) {
-      final normalized = DeviceIdentity.normalizeDeviceId(deviceId);
       if (res.data != null) {
         _applyAccountDevices(res.data!);
       } else {
@@ -1499,6 +1529,7 @@ class AppController extends ChangeNotifier {
     _sigStateSub?.cancel();
     _sigAccountAuthSub?.cancel();
     _sigAccountRevokedSub?.cancel();
+    signaling.deviceListOwner = null;
     _sigDevicesSub?.cancel();
     _sigUnreachableSub?.cancel();
     _sigQuickLaunchSyncSub?.cancel();

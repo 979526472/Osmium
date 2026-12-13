@@ -146,8 +146,16 @@ public sealed partial class RemoteConnectPage : Page
         });
     }
 
+    private void OnHostSettingsLockChanged() =>
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (IsLoaded) RefreshLocalDeviceCredentials();
+        });
+
     private void RemoteConnectPage_Loaded(object sender, RoutedEventArgs e)
     {
+        App.Engine.Coordinator.HostSettingsLockChanged -= OnHostSettingsLockChanged;
+        App.Engine.Coordinator.HostSettingsLockChanged += OnHostSettingsLockChanged;
         App.Engine.Coordinator.ConnectCooldownChanged -= OnConnectCooldownChanged;
         App.Engine.Coordinator.ConnectCooldownChanged += OnConnectCooldownChanged;
         App.Engine.SettingsService.TemporaryAccessCodeChanged -= OnTemporaryAccessCodeChanged;
@@ -171,6 +179,7 @@ public sealed partial class RemoteConnectPage : Page
 
     private void RemoteConnectPage_Unloaded(object sender, RoutedEventArgs e)
     {
+        App.Engine.Coordinator.HostSettingsLockChanged -= OnHostSettingsLockChanged;
         App.Engine.Coordinator.ConnectCooldownChanged -= OnConnectCooldownChanged;
         App.Engine.SettingsService.TemporaryAccessCodeChanged -= OnTemporaryAccessCodeChanged;
         App.Engine.SettingsService.DeviceIdChanged -= OnTemporaryAccessCodeChanged;
@@ -225,7 +234,7 @@ public sealed partial class RemoteConnectPage : Page
         {
             var s = App.Engine.SettingsService.Settings;
             var id = App.Engine.SettingsService.Identity;
-            bool isHostControlled = App.Engine.Coordinator.IsHostStreaming;
+            bool isHostControlled = App.Engine.Coordinator.IsHostSettingsLocked;
 
             AllowRemoteSwitch.IsOn = App.Engine.Coordinator.EffectiveAllowRemoteControl;
             AllowRemoteSwitch.IsEnabled = !isHostControlled;
@@ -294,7 +303,7 @@ public sealed partial class RemoteConnectPage : Page
 
     private async void AllowRemoteSwitch_Toggled(object sender, RoutedEventArgs e)
     {
-        if (_isInitializing || App.Engine.Coordinator.IsHostStreaming)
+        if (_isInitializing || App.Engine.Coordinator.IsHostSettingsLocked)
             return;
         App.Engine.SettingsService.Settings.AllowRemoteControl = AllowRemoteSwitch.IsOn;
         App.Engine.Coordinator.EnforceHostPermissions();
@@ -304,7 +313,7 @@ public sealed partial class RemoteConnectPage : Page
 
     private void VerifyMethodCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_isInitializing || App.Engine.Coordinator.IsHostStreaming) return;
+        if (_isInitializing || App.Engine.Coordinator.IsHostSettingsLocked) return;
         var s = App.Engine.SettingsService.Settings;
         var id = App.Engine.SettingsService.Identity;
 
@@ -338,7 +347,7 @@ public sealed partial class RemoteConnectPage : Page
 
     private void ToggleCodeVisibility_Click(object sender, RoutedEventArgs e)
     {
-        if (App.Engine.Coordinator.IsHostStreaming) return;
+        if (App.Engine.Coordinator.IsHostSettingsLocked) return;
         _hideAccessCode = !_hideAccessCode;
         CodeVisibilityIcon.Glyph = _hideAccessCode ? "\uE5F6" : "\uE5F3";
         RefreshLocalDeviceCredentials();
@@ -346,14 +355,14 @@ public sealed partial class RemoteConnectPage : Page
 
     private void RefreshAccessCode_Click(object sender, RoutedEventArgs e)
     {
-        if (App.Engine.Coordinator.IsHostStreaming) return;
+        if (App.Engine.Coordinator.IsHostSettingsLocked) return;
         App.Engine.SettingsService.RefreshTemporaryAccessCode();
         RefreshLocalDeviceCredentials();
     }
 
     private async void CopyInviteBundle_Click(object sender, RoutedEventArgs e)
     {
-        if (App.Engine.Coordinator.IsHostStreaming) return;
+        if (App.Engine.Coordinator.IsHostSettingsLocked) return;
         var id = App.Engine.SettingsService.Identity;
         string code = (id.UseFixedAccessCode && !string.IsNullOrWhiteSpace(id.FixedAccessCode))
             ? id.FixedAccessCode

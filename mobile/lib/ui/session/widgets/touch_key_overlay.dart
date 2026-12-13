@@ -860,7 +860,7 @@ class _ButtonFace extends StatelessWidget {
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: Colors.white,
-                fontSize: 12,
+                fontSize: label == '`' ? 22 : 12,
                 fontWeight: FontWeight.w600,
               ),
             ),

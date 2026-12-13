@@ -5,13 +5,41 @@ namespace Osmium.Core.Network;
 
 public sealed partial class P2PCoordinator
 {
+    public static int PreferredHostDisplay(OsmiumSettings settings, IReadOnlyList<OsmiumDisplayInfo> displays)
+    {
+        var name = settings.HostDisplayName;
+        int primary = -1, preferred = -1, matches = 0;
+        foreach (var display in displays)
+        {
+            if (display.Width <= 0 || display.Height <= 0) continue;
+            if (display.IsPrimary != 0 || primary < 0) primary = display.Index;
+            bool sameSlot = display.Index == settings.HostDisplayIndex;
+            if (string.IsNullOrEmpty(name) ? sameSlot : display.DeviceName == name)
+            {
+                if (sameSlot) return display.Index;
+                preferred = display.Index;
+                matches++;
+            }
+        }
+        // A friendly name alone is ambiguous when multiple identical panels remain.
+        return matches == 1 ? preferred : primary;
+    }
+
+    private static int StartingDisplay(OsmiumSettings settings)
+    {
+        if (string.IsNullOrEmpty(settings.HostDisplayName)) return settings.HostDisplayIndex;
+        var displays = new OsmiumDisplayInfo[16];
+        int count = NativeMethods.Osmium_EnumDisplays(displays, displays.Length);
+        return PreferredHostDisplay(settings, new ArraySegment<OsmiumDisplayInfo>(displays, 0, count));
+    }
+
     private OsmiumHostConfig CreateHostCaptureConfig(OsmiumSettings settings, bool viewOnly, bool isWebClient)
     {
         bool allowInput = !viewOnly && settings.HostAllowInputControl && EffectiveAllowRemoteControl;
         var audioMode = isWebClient ? OsmiumHostAudioMode.Mixed : OsmiumHostAudioMode.Music;
         return new OsmiumHostConfig
         {
-            DisplayIndex = settings.HostDisplayIndex,
+            DisplayIndex = StartingDisplay(settings),
             MaxWidth = settings.HostMaxWidth,
             MaxHeight = settings.HostMaxHeight,
             MaxFps = settings.HostLimitVideoRates ? settings.HostMaxFps : 0,
@@ -36,20 +64,13 @@ public sealed partial class P2PCoordinator
         var settings = _settings.Settings;
         var profile = _settings.GetSessionProfile(target);
         int fpsPreference = profile is { Fps: not 0 } ? profile.Fps : settings.Fps;
-        int localRefreshRate = 0;
-        if (fpsPreference == OsmiumSettings.LocalDisplayFps)
-        {
-            var displays = new OsmiumDisplayInfo[16];
-            NativeMethods.Osmium_EnumDisplays(displays, displays.Length);
-            localRefreshRate = Array.Find(displays, display => display.IsPrimary != 0).RefreshRate;
-        }
-
-        int fps = OsmiumSettings.ResolveStreamFps(fpsPreference, localRefreshRate);
+        int fps = OsmiumSettings.ResolveStreamFps(fpsPreference);
         int targetWidth = profile?.TargetWidth ?? settings.TargetWidth;
         int targetHeight = profile?.TargetHeight ?? settings.TargetHeight;
         bool enableYuv444 = profile?.EnableYuv444 ?? settings.EnableYuv444;
         int bitrateKbps = (profile?.AutoAdjustBitrate ?? settings.AutoAdjustBitrate)
-            ? OsmiumSettings.GetDefaultBitrateKbps(targetWidth, targetHeight, fps, enableYuv444)
+            ? Math.Min(OsmiumSettings.GetDefaultBitrateKbps(targetWidth, targetHeight, fps, enableYuv444),
+                settings.UnlockBitrate ? 500000 : 150000)
             : profile?.BitrateKbps > 0 ? profile.BitrateKbps : settings.BitrateKbps;
         string micId = profile?.LocalMicDeviceId ?? settings.PreferredLocalMicDeviceId;
         return new OsmiumClientConfig

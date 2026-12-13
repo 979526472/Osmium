@@ -251,6 +251,45 @@ class AppLocalizationsEn extends AppLocalizations {
   String get touchComboHint => 'Select keys in press order';
 
   @override
+  String get touchKeysAll => 'All keys';
+
+  @override
+  String get touchKeysMain => 'Main keys';
+
+  @override
+  String get touchKeysModifiers => 'Modifiers';
+
+  @override
+  String get touchKeysSymbols => 'Symbols';
+
+  @override
+  String get touchKeysNavigation => 'Navigation';
+
+  @override
+  String get touchKeysFunction => 'F1-F24';
+
+  @override
+  String get touchKeysNumpad => 'Numpad';
+
+  @override
+  String get touchKeysMedia => 'Media';
+
+  @override
+  String get touchKeysBrowser => 'Browser';
+
+  @override
+  String get touchKeysInputMethod => 'IME';
+
+  @override
+  String get touchKeysExtra => 'Special keys';
+
+  @override
+  String get mouseX1 => 'Side button X1';
+
+  @override
+  String get mouseX2 => 'Side button X2';
+
+  @override
   String get mouse => 'Mouse';
 
   @override
@@ -731,6 +770,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get microphone => 'Microphone';
 
   @override
+  String get micPlaybackHint => 'Your voice may play on the remote device.';
+
+  @override
   String get virtualAudioDevice => 'Virtual audio device';
 
   @override
@@ -750,6 +792,39 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lock => 'Lock';
+
+  @override
+  String get lockPin => 'Automatic PIN unlock';
+
+  @override
+  String get lockPinHint => 'Store this PC’s numeric Windows Hello PIN encrypted on this device only. On future connections, fill it once if the PC is locked and PIN sign-in is selected.';
+
+  @override
+  String get lockPinEnabled => 'Enabled. The PIN is encrypted on this device only. Enter a new PIN to replace it or delete it to turn off automatic unlock.';
+
+  @override
+  String get lockPinPaused => 'The last unlock was not confirmed. Autofill is paused. Check and save the PIN again, or delete it from this device.';
+
+  @override
+  String get lockPinDigits => 'Enter a 4–127 digit PIN';
+
+  @override
+  String get lockPinSave => 'Save and enable';
+
+  @override
+  String get lockPinManual => 'Automatic unlock was not confirmed. Sign in manually and check your PIN settings.';
+
+  @override
+  String get lockPinNotReady => 'No PIN field detected. Check that the PC’s system input service is running and PIN sign-in is selected.';
+
+  @override
+  String get lockPinStorageError => 'Could not access secure storage on this device. Check your PIN settings.';
+
+  @override
+  String get lockPinSaved => 'PIN saved securely on this device for future connections.';
+
+  @override
+  String get lockPinRemoved => 'PIN removed from this device.';
 
   @override
   String get restartHost => 'Restart host';

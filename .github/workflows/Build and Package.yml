@@ -241,16 +241,6 @@ jobs:
               }
           }
 
-          $expectedMachine = if ($env:TARGET_ARCH -eq "arm64") { 0xAA64 } else { 0x8664 }
-          $exePath = Join-Path $dir.FullName "Osmium.exe"
-          $bytes = [System.IO.File]::ReadAllBytes($exePath)
-          $peOffset = [BitConverter]::ToInt32($bytes, 0x3C)
-          $machine = [BitConverter]::ToUInt16($bytes, $peOffset + 4)
-          if ($machine -ne $expectedMachine) {
-              Write-Output "::error::PE machine mismatch for $exePath (expected 0x$($expectedMachine.ToString('X4')), got 0x$($machine.ToString('X4')))"
-              exit 1
-          }
-
           $relPath = [System.IO.Path]::GetRelativePath($env:GITHUB_WORKSPACE, $dir.FullName).Replace('\', '/')
           "output_dir=$relPath" >> $env:GITHUB_OUTPUT
           Write-Output "Build output directory ($($env:TARGET_RID)): $relPath"
@@ -263,6 +253,33 @@ jobs:
           APP_BUILD_ID: ${{ needs.prepare.outputs.short_sha }}
         run: |
           & .\scripts\prepare-windows-update.ps1 -AppDirectory $env:APP_OUTPUT -Runtime $env:TARGET_RID -Version $env:APP_VERSION -BuildId $env:APP_BUILD_ID -Configuration $env:BUILD_CONFIGURATION
+
+      - name: Verify Windows app and updater executables
+        shell: pwsh
+        env:
+          APP_OUTPUT: ${{ steps.locate.outputs.output_dir }}
+        run: |
+          $expectedMachine = if ($env:TARGET_ARCH -eq "arm64") { "Arm64" } else { "Amd64" }
+          $extendedDllCharacteristics = 20
+          $cetCompat = 1
+          foreach ($relative in "Osmium.exe", "updater\Osmium.Updater.exe") {
+              $path = Join-Path $env:APP_OUTPUT $relative
+              $pe = [System.Reflection.PortableExecutable.PEReader]::new([System.IO.File]::OpenRead($path))
+              try {
+                  if ($pe.PEHeaders.CoffHeader.Machine.ToString() -ne $expectedMachine) {
+                      throw "Expected $expectedMachine for $relative, got $($pe.PEHeaders.CoffHeader.Machine)"
+                  }
+                  if ($env:TARGET_ARCH -eq "x64") {
+                      foreach ($entry in $pe.ReadDebugDirectory()) {
+                          if ([int]$entry.Type -ne $extendedDllCharacteristics) { continue }
+                          $flags = $pe.GetEntireImage().GetContent($entry.DataPointer, 1)[0]
+                          if ($flags -band $cetCompat) { throw "Unexpected CETCOMPAT flag on $relative" }
+                      }
+                  }
+              } finally {
+                  $pe.Dispose()
+              }
+          }
 
       - name: Upload app build output
         uses: actions/upload-artifact@v7

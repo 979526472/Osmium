@@ -94,6 +94,9 @@ public sealed partial class RemoteHomePage : Page
                 UpdateHostStatusPill();
             });
 
+        engine.Coordinator.HostSettingsLockChanged += () =>
+            DispatcherQueue.TryEnqueue(UpdateHostStatusPill);
+
         engine.Coordinator.RemoteSessionStateChanged += () =>
             DispatcherQueue.TryEnqueue(UpdateHostStatusPill);
 

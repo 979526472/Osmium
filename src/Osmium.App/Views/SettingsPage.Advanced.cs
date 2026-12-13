@@ -10,6 +10,8 @@ public sealed partial class SettingsPage : Page
 
     private void ApplyAdvancedLocalization()
     {
+        RowAllowCaptureSettings.Title = LocalizationService.GetString("Adv_AllowCaptureSettings");
+        RowAllowCaptureSettings.Description = LocalizationService.GetString("Adv_AllowCaptureSettingsDesc");
         RowAdvancedEnable.Title = LocalizationService.GetString("Adv_EnableTitle");
         RowAdvancedReset.Title = LocalizationService.GetString("Adv_ResetTitle");
         ResetAdvancedDefaultsBtn.Content = LocalizationService.GetString("Adv_ResetBtn");
@@ -65,6 +67,7 @@ public sealed partial class SettingsPage : Page
         _loading = true;
 
         var s = App.Engine.SettingsService.Settings;
+        AllowCaptureSettingsSwitch.IsOn = s.AllowCaptureSettingsWhileControlled;
         EnableAdvancedSettingsSwitch.IsOn = s.AdvancedSettingsUnlocked;
 
         AdvStunProbeTimeoutBox.Value = Math.Clamp(s.AdvStunProbeTimeoutMs, 1000, 10000);
@@ -129,6 +132,19 @@ public sealed partial class SettingsPage : Page
         AdvHostGpuZeroCopySwitch.IsEnabled = unlocked;
         AdvHostFecModeCombo.IsEnabled = unlocked;
         AdvHostCaptureModeCombo.IsEnabled = unlocked;
+    }
+
+    private void AllowCaptureSettingsSwitch_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        var service = App.Engine.SettingsService;
+        if (App.Engine.Coordinator.IsHostSettingsLocked)
+        {
+            AllowCaptureSettingsSwitch.IsOn = service.Settings.AllowCaptureSettingsWhileControlled;
+            return;
+        }
+        service.Settings.AllowCaptureSettingsWhileControlled = AllowCaptureSettingsSwitch.IsOn;
+        service.SaveSettings();
     }
 
     private async void EnableAdvancedSettingsSwitch_Toggled(object sender, RoutedEventArgs e)

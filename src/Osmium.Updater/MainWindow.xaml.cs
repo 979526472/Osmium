@@ -13,12 +13,12 @@ public partial class MainWindow : Window
     private long _lastPaint;
     private UpdateStage? _lastStage;
 
-    internal MainWindow(string? version, Func<IProgress<UpdateProgress>, CancellationToken, Task<int>> run)
+    internal MainWindow(string? version, Func<IProgress<UpdateProgress>, CancellationToken, Task<int>> run, bool canSkip)
     {
         InitializeComponent();
         _run = run;
         Title = Brand.Text = UpdaterStrings.Get("FastUpdate_Title");
-        Cancel.Content = UpdaterStrings.Get("FastUpdate_Cancel");
+        Cancel.Content = UpdaterStrings.Get(canSkip ? "FastUpdate_Skip" : "FastUpdate_Cancel");
         Retry.Content = UpdaterStrings.Get("FastUpdate_Retry");
         VersionLabel.Text = version == null ? "" : UpdaterStrings.Format("FastUpdate_Version", version);
         Stage.Text = UpdaterStrings.Get("FastUpdate_Starting");
@@ -41,8 +41,11 @@ public partial class MainWindow : Window
             Finish(exit);
         }
         catch (OperationCanceledException) when (operation.IsCancellationRequested) { Finish(1); }
-        catch (ServiceRestartException) { ShowFailure(UpdaterStrings.Get("FastUpdate_ServiceRestartFailed")); }
-        catch (Exception) { ShowFailure(); }
+        catch (Exception error)
+        {
+            UpdaterDiagnostics.Record(_lastStage?.ToString() ?? "Preparing", error);
+            ShowFailure(error is ServiceRestartException ? UpdaterStrings.Get("FastUpdate_ServiceRestartFailed") : null);
+        }
         finally { _operation = null; }
     }
 

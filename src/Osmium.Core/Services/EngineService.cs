@@ -144,13 +144,11 @@ public sealed class EngineService : IDisposable
         QuickLaunch = new QuickLaunchHostService(SettingsService, AccountService, Signaling, Coordinator, Logging);
 
         AccountService.DeviceRemoved += deviceId => DeviceWallpapers.RemoveWallpaper(deviceId);
-        AccountService.LoginSessionApplied += () => Signaling.ClearRejectedAuthDeviceId();
+        AccountService.LoginSessionApplied += Signaling.ResetAccountAuth;
 
-        Signaling.AccountDevicesSyncReceived += devices =>
-            AccountService.UpdateSameAccountDevicesFromPush(devices);
-
-        Signaling.AccountRevokedReceived += _ =>
-            AccountService.HandleRemoteRevoked();
+        Signaling.GetLoginGeneration = AccountService.GetLoginGeneration;
+        Signaling.AccountDevicesSyncReceived += AccountService.UpdateSameAccountDevices;
+        Signaling.AccountRevokedReceived += AccountService.HandleRemoteRevoked;
 
         Signaling.DeviceIdReassigned += (newDeviceId, newDeviceSecret) =>
             SettingsService.AdoptAssignedDeviceId(newDeviceId, newDeviceSecret);

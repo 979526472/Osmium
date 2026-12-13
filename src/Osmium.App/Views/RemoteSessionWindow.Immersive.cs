@@ -2,6 +2,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Osmium.App.Services;
 using Osmium.Core.Interop;
+using Osmium.Core.Network;
 using Windows.Foundation;
 using Windows.Graphics;
 
@@ -9,6 +10,7 @@ namespace Osmium.App.Views;
 
 public sealed partial class RemoteSessionWindow
 {
+    private sealed record LocalDesktopPair(RectInt32 Primary, RectInt32 Secondary, RectInt32 Bounds);
     private sealed record DesktopPairLayout(RectInt32 Bounds, OsmiumDesktopPairView First, OsmiumDesktopPairView Second);
 
     private bool _isImmersiveFullscreen;
@@ -17,6 +19,7 @@ public sealed partial class RemoteSessionWindow
     private uint _desktopPairRequestId;
     private long _desktopPairRequestAt;
     private long _desktopPairSentAt;
+    private LocalDesktopPair? _localDesktopPair;
     private DesktopPairLayout? _desktopPairLayout;
     private OverlappedPresenter? _desktopPairPresenter;
     private RectInt32? _preImmersiveWindowBounds;
@@ -61,34 +64,88 @@ public sealed partial class RemoteSessionWindow
     private DesktopPairLayout? GetDesktopPairLayout()
     {
         if (_hostStatus.DesktopPair is not { Available: true }) return null;
-        var local = DisplayArea.FindAll().OrderByDescending(display => display.IsPrimary).ToArray();
-        var remote = _hostStatus.Displays.OrderByDescending(display => display.IsPrimary).ThenBy(display => display.Index).ToArray();
-        if (local.Length != 2 || remote.Length != 2 ||
-            remote.Any(display => display.Left == null || display.Top == null ||
-                display.Width is <= 0 or > 8192 || display.Height is <= 0 or > 8192 ||
-                Math.Abs((long)display.Left.Value) > 65536 || Math.Abs((long)display.Top.Value) > 65536)) return null;
+        var local = _localDesktopPair;
+        if (local == null)
+        {
+            const int pairSize = 2;
+            var displays = new OsmiumDisplayInfo[pairSize + 1];
+            int count;
+            try
+            {
+                count = NativeMethods.Osmium_EnumDisplays(displays, displays.Length);
+            }
+            catch (Exception ex)
+            {
+                return DesktopPairLayoutUnavailable($"Display query failed ({ex.GetType().Name}, 0x{ex.HResult:X8}): {ex.Message}");
+            }
 
-        var localPrimary = local[0].OuterBounds;
-        var localSecondary = local[1].OuterBounds;
-        var remotePrimary = new RectInt32(remote[0].Left!.Value, remote[0].Top!.Value, remote[0].Width, remote[0].Height);
-        var remoteSecondary = new RectInt32(remote[1].Left!.Value, remote[1].Top!.Value, remote[1].Width, remote[1].Height);
-        if (!TryGetDesktopBounds(localPrimary, localSecondary, out var localBounds) ||
-            !TryGetDesktopBounds(remotePrimary, remoteSecondary, out var remoteBounds)) return null;
-        return new DesktopPairLayout(localBounds,
-            MapDesktopView(localPrimary, localBounds, remotePrimary, remoteBounds),
-            MapDesktopView(localSecondary, localBounds, remoteSecondary, remoteBounds));
+            if (count != pairSize)
+            {
+                if (count > 0 && !_desktopPairRequested) return null;
+                return DesktopPairLayoutUnavailable($"Local display count: {count}");
+            }
+
+            int primaryIndex = displays[0].IsPrimary != 0 ? 0 : 1;
+            ref readonly var first = ref displays[primaryIndex];
+            ref readonly var second = ref displays[1 - primaryIndex];
+            var primary = new RectInt32(first.Left, first.Top, first.Width, first.Height);
+            var secondary = new RectInt32(second.Left, second.Top, second.Width, second.Height);
+            if (first.IsPrimary == 0 || second.IsPrimary != 0 || !TryGetDesktopBounds(primary, secondary, out var bounds))
+                return DesktopPairLayoutUnavailable("Invalid local display bounds or primary display");
+            local = new LocalDesktopPair(primary, secondary, bounds);
+        }
+
+        if (_hostStatus.Displays is not [{ } firstRemote, { } secondRemote] ||
+            !TryGetRemoteDisplayRect(firstRemote, out var remotePrimary) ||
+            !TryGetRemoteDisplayRect(secondRemote, out var remoteSecondary))
+            return DesktopPairLayoutUnavailable("Invalid remote display information");
+
+        bool swapDisplays = firstRemote.IsPrimary == secondRemote.IsPrimary
+            ? firstRemote.Index > secondRemote.Index
+            : secondRemote.IsPrimary;
+        if (swapDisplays) (remotePrimary, remoteSecondary) = (remoteSecondary, remotePrimary);
+        if (!TryGetDesktopBounds(remotePrimary, remoteSecondary, out var remoteBounds))
+            return DesktopPairLayoutUnavailable("Invalid remote display bounds");
+
+        _localDesktopPair = local;
+        return new DesktopPairLayout(local.Bounds,
+            MapDesktopView(local.Primary, local.Bounds, remotePrimary, remoteBounds),
+            MapDesktopView(local.Secondary, local.Bounds, remoteSecondary, remoteBounds));
+    }
+
+    private DesktopPairLayout? DesktopPairLayoutUnavailable(string reason)
+    {
+        App.Engine.Logging.Warn($"Immersive fullscreen using one display: {reason}");
+        ShowTopToast(LocalizationService.GetString("Session_DesktopPairUnavailable"));
+        return null;
+    }
+
+    private static bool TryGetRemoteDisplayRect(HostStatusDisplayDto display, out RectInt32 rect)
+    {
+        rect = default;
+        if (display.Left is not int left || display.Top is not int top ||
+            left is < -65536 or > 65536 || top is < -65536 or > 65536 ||
+            display.Width is <= 0 or > 8192 || display.Height is <= 0 or > 8192) return false;
+        rect = new RectInt32(left, top, display.Width, display.Height);
+        return true;
     }
 
     private static bool TryGetDesktopBounds(RectInt32 first, RectInt32 second, out RectInt32 bounds)
     {
+        bounds = default;
+        if (first.Width <= 0 || first.Height <= 0 || second.Width <= 0 || second.Height <= 0) return false;
+
         int left = Math.Min(first.X, second.X), top = Math.Min(first.Y, second.Y);
-        int right = Math.Max(first.X + first.Width, second.X + second.Width);
-        int bottom = Math.Max(first.Y + first.Height, second.Y + second.Height);
-        bounds = new RectInt32(left, top, right - left, bottom - top);
-        bool overlap = Math.Max(first.X, second.X) < Math.Min(first.X + first.Width, second.X + second.Width) &&
-                       Math.Max(first.Y, second.Y) < Math.Min(first.Y + first.Height, second.Y + second.Height);
-        return !overlap && first.Width > 0 && first.Height > 0 && second.Width > 0 && second.Height > 0 &&
-            bounds.Width <= 16384 && bounds.Height <= 16384;
+        long firstRight = (long)first.X + first.Width, secondRight = (long)second.X + second.Width;
+        long firstBottom = (long)first.Y + first.Height, secondBottom = (long)second.Y + second.Height;
+        if (Math.Max(first.X, second.X) < Math.Min(firstRight, secondRight) &&
+            Math.Max(first.Y, second.Y) < Math.Min(firstBottom, secondBottom)) return false;
+
+        long width = Math.Max(firstRight, secondRight) - left;
+        long height = Math.Max(firstBottom, secondBottom) - top;
+        if (width > 16384 || height > 16384) return false;
+        bounds = new RectInt32(left, top, (int)width, (int)height);
+        return true;
     }
 
     private static OsmiumDesktopPairView MapDesktopView(RectInt32 local, RectInt32 localBounds,
@@ -122,9 +179,15 @@ public sealed partial class RemoteSessionWindow
         NativeMethods.Osmium_ClientRequestDesktopPair(_clientHandle, _desktopPairRequestId, _desktopPairRequested ? 1 : 0);
     }
 
+    private void OnLocalDisplaysChanged()
+    {
+        _localDesktopPair = null;
+        UpdateDesktopPair(displaysChanged: true);
+    }
+
     private void UpdateDesktopPair(bool displaysChanged = false)
     {
-        if (_desktopPairRequestId == 0 || _clientHandle == IntPtr.Zero || _appWindow == null || _remoteSessionEnded ||
+        if (_isClosed || _desktopPairRequestId == 0 || _clientHandle == IntPtr.Zero || _appWindow == null || _remoteSessionEnded ||
             _hiddenByBossKey) return;
         var state = _hostStatus.DesktopPair;
         var now = Environment.TickCount64;
@@ -153,7 +216,7 @@ public sealed partial class RemoteSessionWindow
             if (now - _desktopPairRequestAt >= 6000) StopDesktopPair(keepFullscreen: true);
             return;
         }
-        if (_desktopPairLayout != null && !displaysChanged) return;
+        if (_desktopPairLayout != null && _localDesktopPair != null && !displaysChanged) return;
         var layout = GetDesktopPairLayout();
         if (layout == null)
         {
@@ -184,6 +247,7 @@ public sealed partial class RemoteSessionWindow
         if (!_desktopPairRequested) return;
         _desktopPairRestoring = true;
         _desktopPairRequested = false;
+        _localDesktopPair = null;
         ReleaseHeldRemoteInput(includeKeys: false);
         BeginDesktopPairRequest();
         Volatile.Write(ref _desktopPairLayout, null);
@@ -219,5 +283,5 @@ public sealed partial class RemoteSessionWindow
         return true;
     }
 
-    private bool DesktopPairTransitionBlocksPointer => _desktopPairRestoring;
+    private bool DisplayTransitionBlocksPointer => _desktopPairRestoring || WaitingForDisplaySwitch;
 }

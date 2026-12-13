@@ -24,6 +24,7 @@ internal sealed class FileWorkspaceQueue(FileWorkspace workspace, int initialPar
         public readonly string Target = target;
         public readonly long Size = size;
         public readonly TransferRate Rate = new();
+        public IDisposable? DownloadFolder;
         public string Destination = displayTarget;
         public long Bytes;
         public FileJobState State;
@@ -66,6 +67,7 @@ internal sealed class FileWorkspaceQueue(FileWorkspace workspace, int initialPar
             foreach (var file in files)
             {
                 var job = new Job(++_nextId, _batch, upload, file.Name, file.Source, file.Target, file.DisplayTarget, file.Size);
+                if (!upload) job.DownloadFolder = FileWorkspace.DeferFolderReveal(file.Target);
                 _jobs.Add(job);
                 _pending.Enqueue(job);
             }
@@ -94,7 +96,11 @@ internal sealed class FileWorkspaceQueue(FileWorkspace workspace, int initialPar
             foreach (var job in _jobs)
             {
                 if (id != null && job.Id != id) continue;
-                if (job.State == FileJobState.Queued) job.State = FileJobState.Cancelled;
+                if (job.State == FileJobState.Queued)
+                {
+                    job.State = FileJobState.Cancelled;
+                    job.DownloadFolder?.Dispose();
+                }
                 if (job.State == FileJobState.Transferring) job.Stop?.Cancel();
             }
         }
@@ -146,6 +152,7 @@ internal sealed class FileWorkspaceQueue(FileWorkspace workspace, int initialPar
                 job.State = state;
                 job.Error = error;
                 job.Stop = null;
+                job.DownloadFolder?.Dispose();
                 stop.Dispose();
                 _running--;
                 if (_closed && _running == 0) _drained.TrySetResult();
