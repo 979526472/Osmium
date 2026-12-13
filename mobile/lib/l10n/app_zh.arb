@@ -1025,5 +1025,6 @@
   "appBackgroundRemoveError": "无法删除背景图副本，请稍后重试。",
   "appBackgroundAccent": "从背景图自动取色",
   "appBackgroundAccentHint": "更换背景图时自动调整主题色。",
-  "appBackgroundNeutral": "未提取到明显的颜色，继续使用原主题色。"
+  "appBackgroundNeutral": "未提取到明显的颜色，继续使用原主题色。",
+  "vpnConnectionWarning": "VPN已开启，可能影响P2P直连和中转的速度与稳定性。建议在远控期间临时关闭VPN。"
 }

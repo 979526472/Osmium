@@ -3194,4 +3194,8 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appBackgroundNeutral => 'No distinct color found. Your previous accent is still in use.';
+
+  @override
+  String get vpnConnectionWarning =>
+      'A VPN is active and may affect the speed and stability of P2P and relay connections. Consider turning it off temporarily during remote sessions.';
 }

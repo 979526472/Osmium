@@ -141,6 +141,7 @@ class PlatformBridge {
       });
   static const _eventChannel = EventChannel('com.osmium.mobile/input_events');
   static const _deepLinkChannel = EventChannel('com.osmium.mobile/deep_links');
+  static const _vpnChannel = EventChannel('com.osmium.mobile/vpn_status');
   static bool get _hasMobileBridge => Platform.isAndroid || Platform.isIOS;
 
   Future<void> setConnectionPresence({
@@ -239,6 +240,11 @@ class PlatformBridge {
 
   Stream<NativeInputEvent>? _events;
   Stream<String>? _deepLinks;
+
+  Stream<bool> get vpnStatus {
+    if (!Platform.isAndroid) return const Stream.empty();
+    return _vpnChannel.receiveBroadcastStream().cast<bool>();
+  }
 
   Stream<String> get deepLinks {
     if (!_hasMobileBridge) {

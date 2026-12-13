@@ -52,6 +52,10 @@ class _HomeShellState extends ConsumerState<HomeShell>
   final ValueNotifier<bool> _dockHidden = ValueNotifier(false);
   StreamSubscription<void>? _unreachableSub;
   StreamSubscription<String>? _deepLinkSub;
+  StreamSubscription<bool>? _vpnSub;
+  Timer? _vpnNoticeTimer;
+  bool _vpnActive = false;
+  VoidCallback? _dismissVpnNotice;
   StreamSubscription<void>? _messagesSub;
   late final _messageCenter = MessageCenter(
     baseUrl: () => ref.read(accountServiceProvider).apiBaseUrl,
@@ -76,6 +80,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
     WidgetsBinding.instance.removeObserver(this);
     _unreachableSub?.cancel();
     _deepLinkSub?.cancel();
+    _stopVpnMonitoring();
     _messagesSub?.cancel();
     _messageCenter.dispose();
     _extDisplayInviteSub?.cancel();
@@ -89,6 +94,22 @@ class _HomeShellState extends ConsumerState<HomeShell>
     WidgetsBinding.instance.addObserver(this);
     final app = ref.read(appControllerProvider);
     final bridge = ref.read(platformBridgeProvider);
+    if (Platform.isAndroid) {
+      ref.listenManual(
+        appControllerProvider.select((app) => app.initialized && app.isLoggedIn),
+        (_, signedIn) {
+          if (signedIn) {
+            _vpnSub = bridge.vpnStatus.listen(
+              _onVpnStatus,
+              onError: (Object _) => _onVpnStatus(false),
+            );
+          } else {
+            _stopVpnMonitoring();
+          }
+        },
+        fireImmediately: true,
+      );
+    }
     _unreachableSub = app.serverUnreachable.listen((_) {
       if (mounted) setState(() => _unreachableVisible = true);
     });
@@ -117,6 +138,40 @@ class _HomeShellState extends ConsumerState<HomeShell>
       if (initialLink != null && mounted) {
         await _handleExternalDeepLink(initialLink);
       }
+    });
+  }
+
+  void _stopVpnMonitoring() {
+    _vpnSub?.cancel();
+    _vpnSub = null;
+    _onVpnStatus(false);
+  }
+
+  void _onVpnStatus(bool active) {
+    _vpnActive = active;
+    if (!active) {
+      _vpnNoticeTimer?.cancel();
+      _dismissVpnNotice?.call();
+      _dismissVpnNotice = null;
+      return;
+    }
+    _scheduleVpnNotice();
+  }
+
+  void _scheduleVpnNotice() {
+    if (!_vpnActive ||
+        _dismissVpnNotice != null ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return;
+    }
+    _vpnNoticeTimer?.cancel();
+    _vpnNoticeTimer = Timer(const Duration(milliseconds: 800), () {
+      if (!mounted || !ref.read(appControllerProvider).isLoggedIn) return;
+      _dismissVpnNotice = showMiuixToast(
+        context,
+        context.l10n.vpnConnectionWarning,
+        duration: const Duration(seconds: 5),
+      );
     });
   }
 
@@ -313,6 +368,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
     final app = ref.read(appControllerProvider);
     if (state == AppLifecycleState.resumed) {
       app.setAppLifecycleState(true);
+      _scheduleVpnNotice();
       unawaited(app.onAppResumed());
       unawaited(_messageCenter.refresh());
       unawaited(_showPendingUpdate());
@@ -320,6 +376,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
+      _vpnNoticeTimer?.cancel();
       app.setAppLifecycleState(false);
     }
   }

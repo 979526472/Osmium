@@ -61,6 +61,7 @@ class MainActivity : FlutterActivity() {
     private var captureTargetView: View? = null
     private var initialDeepLink: String? = null
     private var deepLinkSink: EventChannel.EventSink? = null
+    private var vpnStatus: VpnStatusStream? = null
     private var lowLatencyWifiLock: WifiManager.WifiLock? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -222,6 +223,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
+        vpnStatus = VpnStatusStream(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         surfaceBridge = VideoSurfaceBridge(
             flutterEngine.renderer,
             onFrameRateChanged = sessionRefreshRate::setFrameRate
@@ -708,6 +710,12 @@ class MainActivity : FlutterActivity() {
         surfaceBridge?.setRendering(false)
         ConnectionService.setActivityVisible(false)
         super.onStop()
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        vpnStatus?.close()
+        vpnStatus = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     override fun onDestroy() {

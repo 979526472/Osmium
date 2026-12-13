@@ -3065,4 +3065,8 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get appBackgroundNeutral => '未提取到明显的颜色，继续使用原主题色。';
+
+  @override
+  String get vpnConnectionWarning =>
+      'VPN已开启，可能影响P2P直连和中转的速度与稳定性。建议在远控期间临时关闭VPN。';
 }

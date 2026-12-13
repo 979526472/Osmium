@@ -510,22 +510,19 @@ class _MiuixModalMotion extends StatelessWidget {
   }
 }
 
-OverlayEntry? _activeToastEntry;
-Timer? _activeToastTimer;
+VoidCallback? _dismissActiveToast;
 
 /// Shows a lightweight Miuix-styled floating pill toast at the bottom of the
 /// overlay, replacing native Android Material `SnackBar`.
-void showMiuixToast(
+VoidCallback? showMiuixToast(
   BuildContext context,
   String message, {
   Duration duration = const Duration(milliseconds: 2200),
 }) {
   final overlay = Overlay.maybeOf(context, rootOverlay: true);
-  if (overlay == null) return;
+  if (overlay == null) return null;
 
-  _activeToastTimer?.cancel();
-  _activeToastEntry?.remove();
-  _activeToastEntry = null;
+  _dismissActiveToast?.call();
 
   final isDark = Theme.of(context).brightness == Brightness.dark;
   final bottomPad = MediaQuery.paddingOf(context).bottom;
@@ -588,12 +585,17 @@ void showMiuixToast(
     ),
   );
 
-  _activeToastEntry = entry;
-  overlay.insert(entry);
-  _activeToastTimer = Timer(duration, () {
+  late final Timer timer;
+  void dismiss() {
+    if (_dismissActiveToast != dismiss) return;
+    _dismissActiveToast = null;
+    timer.cancel();
     entry.remove();
-    if (_activeToastEntry == entry) {
-      _activeToastEntry = null;
-    }
-  });
+    entry.dispose();
+  }
+
+  overlay.insert(entry);
+  _dismissActiveToast = dismiss;
+  timer = Timer(duration, dismiss);
+  return dismiss;
 }

@@ -4944,6 +4944,8 @@ abstract class AppLocalizations {
   String get appBackgroundAccentHint;
 
   String get appBackgroundNeutral;
+
+  String get vpnConnectionWarning;
 }
 
 class _AppLocalizationsDelegate

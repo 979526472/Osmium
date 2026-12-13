@@ -1026,5 +1026,6 @@
   "appBackgroundRemoveError": "Could not delete the background copy. Please try again.",
   "appBackgroundAccent": "Match the background color",
   "appBackgroundAccentHint": "Update the accent color when the background changes.",
-  "appBackgroundNeutral": "No distinct color found. Your previous accent is still in use."
+  "appBackgroundNeutral": "No distinct color found. Your previous accent is still in use.",
+  "vpnConnectionWarning": "A VPN is active and may affect the speed and stability of P2P and relay connections. Consider turning it off temporarily during remote sessions."
 }
