@@ -61,15 +61,31 @@ namespace osmium
         return m_DisplayRect;
     }
 
-    bool HostInputInjector::UseVirtualMouse() const
+    int32_t HostInputInjector::HidMaestro(HidMaestroOp op, int32_t first, int32_t second)
     {
-        return m_InputBackend.load() == proto::InputBackend::VirtualHid &&
-            m_VirtualDevices && m_VirtualDevices->HasActiveHidConsumer();
+        auto callback = m_HidMaestro.load();
+        return callback ? callback(this, static_cast<int32_t>(op), first, second) : -1;
+    }
+
+    void HostInputInjector::SetInputBackend(proto::InputBackend backend)
+    {
+        const auto previous = m_InputBackend.exchange(backend);
+        if (previous == proto::InputBackend::HidMaestro && previous != backend)
+            HidMaestro(HidMaestroOp::Stop);
+    }
+
+    HeldInputRoute HostInputInjector::VirtualMouseRoute() const
+    {
+        const auto backend = m_InputBackend.load();
+        if (backend == proto::InputBackend::HidMaestro) return HeldInputRoute::HidMaestro;
+        if (backend == proto::InputBackend::VirtualHid && m_VirtualDevices && m_VirtualDevices->HasActiveHidConsumer())
+            return HeldInputRoute::VirtualHid;
+        return HeldInputRoute::None;
     }
 
     bool HostInputInjector::WillUseVirtualMouse(const uint8_t* data, size_t len) const
     {
-        if (!UseVirtualMouse() || !data || len < sizeof(proto::AppPacketHeader))
+        if (VirtualMouseRoute() == HeldInputRoute::None || !data || len < sizeof(proto::AppPacketHeader))
         {
             return false;
         }
@@ -405,8 +421,13 @@ namespace osmium
                                                        HeldInputRoute forced)
     {
         const uint8_t hidBit = HidButtonBit(pkt.button);
-        const bool useHid = forced == HeldInputRoute::None ? UseVirtualMouse() : forced == HeldInputRoute::VirtualHid;
-        if (useHid && hidBit != 0 && m_VirtualDevices)
+        const auto route = forced == HeldInputRoute::None ? VirtualMouseRoute() : forced;
+        if (route == HeldInputRoute::HidMaestro && hidBit)
+        {
+            if (HidMaestro(HidMaestroOp::Button, hidBit, pkt.isDown) > 0 || forced == HeldInputRoute::HidMaestro)
+                return HeldInputRoute::HidMaestro;
+        }
+        if (route == HeldInputRoute::VirtualHid && hidBit && m_VirtualDevices)
         {
             m_VirtualDevices->PushMouseButton(hidBit, pkt.isDown != 0);
             return HeldInputRoute::VirtualHid;
@@ -423,15 +444,17 @@ namespace osmium
     HeldInputRoute HostInputInjector::RouteKey(const proto::InputKeyPayload& pkt, HeldInputRoute forced)
     {
         const auto scan = static_cast<uint16_t>(pkt.scanCode | (pkt.isExtended ? 0xE000 : 0));
-        if (forced == HeldInputRoute::VirtualHid)
+        if (forced == HeldInputRoute::VirtualHid || forced == HeldInputRoute::HidMaestro)
         {
-            if (!pkt.isDown && m_VirtualDevices)
-                m_VirtualDevices->PushKeyboardKey(keyboard::HidUsageForScan(scan), false);
+            if (!pkt.isDown) ReleaseVirtualKey(forced, scan);
             return forced;
         }
         if (forced == HeldInputRoute::None && pkt.isDown && pkt.vkCode > 0 && pkt.vkCode < 255 &&
-            m_InputBackend.load() == proto::InputBackend::VirtualHid && TryPressVirtualKey(scan))
-            return HeldInputRoute::VirtualHid;
+            proto::IsVirtualKeyboardMouse(m_InputBackend.load()))
+        {
+            const auto route = TryPressVirtualKey(scan);
+            if (route != HeldInputRoute::None) return route;
+        }
         if (forced != HeldInputRoute::Local && m_AllowAgentForwarding &&
             TryForwardPacketToAgent(reinterpret_cast<const uint8_t*>(&pkt), sizeof(pkt)))
         {
@@ -479,11 +502,23 @@ namespace osmium
         std::lock_guard<std::mutex> lock(m_HeldMutex);
         if (m_HeldButtons[pkt.button - 1].route != HeldInputRoute::None) return;
 
-        if (!pkt.hasPosition && UseVirtualMouse())
+        if (!pkt.hasPosition)
         {
-            m_VirtualDevices->PushMouseButton(hidBit, true);
-            m_VirtualDevices->PushMouseButton(hidBit, false);
-            return;
+            const auto route = VirtualMouseRoute();
+            if (route == HeldInputRoute::HidMaestro)
+            {
+                if (HidMaestro(HidMaestroOp::Button, hidBit, 1) > 0)
+                {
+                    HidMaestro(HidMaestroOp::Button, hidBit, 0);
+                    return;
+                }
+            }
+            else if (route == HeldInputRoute::VirtualHid)
+            {
+                m_VirtualDevices->PushMouseButton(hidBit, true);
+                m_VirtualDevices->PushMouseButton(hidBit, false);
+                return;
+            }
         }
 
         if (m_AllowAgentForwarding &&
@@ -537,35 +572,49 @@ namespace osmium
         if (!pkt.isDown) held = {};
     }
 
-    bool HostInputInjector::TryPressVirtualKey(uint16_t scan)
+    void HostInputInjector::ReleaseVirtualKey(HeldInputRoute route, uint16_t scan)
     {
-        if (!m_VirtualDevices || !m_VirtualDevices->HasActiveKeyboardConsumer()) return false;
+        const auto usage = keyboard::HidUsageForScan(scan);
+        if (route == HeldInputRoute::HidMaestro) HidMaestro(HidMaestroOp::Key, usage, 0);
+        else if (m_VirtualDevices) m_VirtualDevices->PushKeyboardKey(usage, false);
+    }
+
+    HeldInputRoute HostInputInjector::TryPressVirtualKey(uint16_t scan)
+    {
+        const auto backend = m_InputBackend.load();
+        if (backend == proto::InputBackend::UserMode) return HeldInputRoute::None;
         const uint8_t usage = keyboard::HidUsageForScan(scan);
         DWORD sessionId = 0;
         if (!usage || !ProcessIdToSessionId(GetCurrentProcessId(), &sessionId) ||
-            sessionId != WTSGetActiveConsoleSessionId()) return false;
+            sessionId != WTSGetActiveConsoleSessionId()) return HeldInputRoute::None;
         wchar_t name[32]{};
         DWORD required = 0;
         const HDESK desktop = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);
-        if (!desktop) return false;
+        if (!desktop) return HeldInputRoute::None;
         const bool interactive = GetUserObjectInformationW(desktop, UOI_NAME, name, sizeof(name), &required) &&
             _wcsicmp(name, L"Default") == 0;
         CloseDesktop(desktop);
-        return interactive && m_VirtualDevices->PushKeyboardKey(usage, true);
+        if (!interactive || backend != m_InputBackend.load()) return HeldInputRoute::None;
+        if (backend == proto::InputBackend::HidMaestro)
+            return HidMaestro(HidMaestroOp::Key, usage, 1) > 0 ? HeldInputRoute::HidMaestro : HeldInputRoute::None;
+        return m_VirtualDevices && m_VirtualDevices->PushKeyboardKey(usage, true)
+            ? HeldInputRoute::VirtualHid : HeldInputRoute::None;
     }
 
     HeldInputRoute HostInputInjector::RouteKeyboardKey(const proto::InputKeyboardKeyPayload& pkt, HeldInputRoute route)
     {
-        if (route == HeldInputRoute::VirtualHid)
+        if (route == HeldInputRoute::VirtualHid || route == HeldInputRoute::HidMaestro)
         {
-            if (pkt.edge == proto::KeyboardEdge::Up && m_VirtualDevices)
-                m_VirtualDevices->PushKeyboardKey(keyboard::HidUsageForScan(pkt.scanCode), false);
+            if (pkt.edge == proto::KeyboardEdge::Up) ReleaseVirtualKey(route, pkt.scanCode);
             return route;
         }
 
         if (route == HeldInputRoute::None && m_InputBackend.load() != proto::InputBackend::UserMode &&
-            pkt.mapping == proto::KeyboardMapping::Physical && TryPressVirtualKey(pkt.scanCode))
-            return HeldInputRoute::VirtualHid;
+            pkt.mapping == proto::KeyboardMapping::Physical)
+        {
+            const auto selected = TryPressVirtualKey(pkt.scanCode);
+            if (selected != HeldInputRoute::None) return selected;
+        }
 
         if ((route == HeldInputRoute::None || route == HeldInputRoute::Agent) && m_AllowAgentForwarding)
         {
@@ -785,17 +834,21 @@ namespace osmium
 
     void HostInputInjector::HandleMouseMove(const proto::InputMouseMovePayload& pkt)
     {
-        if (!pkt.isAbsolute && UseVirtualMouse())
+        const auto route = pkt.isAbsolute ? HeldInputRoute::None : VirtualMouseRoute();
+        if (route != HeldInputRoute::None)
         {
-            int32_t dx = static_cast<int32_t>(std::lround(pkt.xOrDeltaX));
-            int32_t dy = static_cast<int32_t>(std::lround(pkt.yOrDeltaY));
-            if (dx != 0 || dy != 0)
+            const auto dx = static_cast<int16_t>(std::clamp(std::lround(pkt.xOrDeltaX), -32767L, 32767L));
+            const auto dy = static_cast<int16_t>(std::clamp(std::lround(pkt.yOrDeltaY), -32767L, 32767L));
+            if (!dx && !dy) return;
+            if (route == HeldInputRoute::HidMaestro)
             {
-                m_VirtualDevices->PushMouseDelta(
-                    static_cast<int16_t>(std::clamp(dx, -32767, 32767)),
-                    static_cast<int16_t>(std::clamp(dy, -32767, 32767)));
+                if (HidMaestro(HidMaestroOp::Move, dx, dy) > 0) return;
             }
-            return;
+            else
+            {
+                m_VirtualDevices->PushMouseDelta(dx, dy);
+                return;
+            }
         }
 
         if (!SyncInputDesktop()) return;
@@ -898,7 +951,8 @@ namespace osmium
 
     void HostInputInjector::HandleMouseWheel(const proto::InputMouseWheelPayload& pkt)
     {
-        if (UseVirtualMouse())
+        const auto route = VirtualMouseRoute();
+        if (route != HeldInputRoute::None)
         {
             m_WheelAccumY += static_cast<int32_t>(pkt.deltaY);
             int32_t stepsY = m_WheelAccumY / WHEEL_DELTA;
@@ -908,13 +962,18 @@ namespace osmium
             int32_t stepsX = m_WheelAccumX / WHEEL_DELTA;
             m_WheelAccumX -= stepsX * WHEEL_DELTA;
 
-            if (stepsY != 0 || stepsX != 0)
+            if (!stepsY && !stepsX) return;
+            if (route == HeldInputRoute::HidMaestro)
+            {
+                if (HidMaestro(HidMaestroOp::Wheel, stepsY, stepsX) > 0) return;
+            }
+            else
             {
                 m_VirtualDevices->PushMouseWheel(
                     static_cast<int8_t>(std::clamp<int32_t>(stepsY, -127, 127)),
                     static_cast<int8_t>(std::clamp<int32_t>(stepsX, -127, 127)));
+                return;
             }
-            return;
         }
 
         if (!SyncInputDesktop()) return;

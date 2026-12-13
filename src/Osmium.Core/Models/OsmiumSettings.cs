@@ -1055,6 +1055,7 @@ public sealed class OsmiumSettings
     }
 
     public bool HostAllowVirtualKeyboard { get; set; }
+    public bool HostAllowHidMaestro { get; set; } = true;
 
     public bool ShowSameAccountDevicesInSidebar
     {

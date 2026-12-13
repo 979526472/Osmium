@@ -102,7 +102,19 @@ namespace osmium::proto
 
     enum class KeyboardEdge : uint8_t { Down = 1, Up = 2, Repeat = 3 };
     enum class KeyboardMapping : uint8_t { Physical = 0, Layout = 1 };
-    enum class InputBackend : uint8_t { UserMode = 0, VirtualKeyboard = 1, VirtualHid = 2 };
+    enum class InputBackend : uint8_t { UserMode = 0, VirtualKeyboard = 1, VirtualHid = 2, HidMaestro = 3 };
+
+    constexpr bool IsVirtualKeyboardMouse(InputBackend backend)
+    {
+        return backend == InputBackend::VirtualHid || backend == InputBackend::HidMaestro;
+    }
+
+    constexpr bool IsSelectableInputBackend(int32_t backend)
+    {
+        return backend == static_cast<int32_t>(InputBackend::UserMode) ||
+            backend == static_cast<int32_t>(InputBackend::VirtualHid) ||
+            backend == static_cast<int32_t>(InputBackend::HidMaestro);
+    }
 
 
     constexpr uint8_t kPingFlagHasTelemetry = 0x80;

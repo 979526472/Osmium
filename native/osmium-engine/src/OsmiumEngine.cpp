@@ -365,6 +365,8 @@ namespace
     struct HostInputSelection
     {
         bool allowed = false;
+        bool automatic = false;
+        proto::InputBackend failed = proto::InputBackend::UserMode;
         proto::InputBackend requested = proto::InputBackend::UserMode;
         VirtualInputStatus status = VirtualInputStatus::Off;
     };
@@ -431,6 +433,7 @@ namespace
         bool lockPinRequested = false;
         std::atomic<int64_t> lockPinReadyAt{0};
         std::atomic<bool> desktopInputResetPending{false};
+        std::atomic<bool> driverInputResetPending{false};
         HostInputSelection inputSelection;
         bool virtualSpeakerRequested = false;
         uint16_t virtualAudioSeq = 0;
@@ -982,7 +985,7 @@ namespace
             << ",\"yuv444\":" << (yuv444 ? "true" : "false")
             << ",\"mouseMode\":" << mMode
             << ",\"virtualMouseEngaged\":" << (mMode == 1 ? "true" : "false")
-            << ",\"virtualMouseHardware\":" << (inputSelection.requested == proto::InputBackend::VirtualHid &&
+            << ",\"virtualMouseHardware\":" << (proto::IsVirtualKeyboardMouse(inputSelection.requested) &&
                 inputSelection.status == VirtualInputStatus::Active ? "true" : "false")
             << ",\"virtualSpeakerActive\":" << (vSpk ? "true" : "false")
             << ",\"virtualMicActive\":" << (vMic ? "true" : "false")
@@ -1031,6 +1034,8 @@ namespace
 
         oss << ",\"keyboard\":{\"protocol\":1,\"inputAllowed\":" << (ctx->config.allowInputControl ? "true" : "false")
             << ",\"virtualAllowed\":" << (inputSelection.allowed ? "true" : "false")
+            << ",\"hidMaestroAvailable\":" << (ctx->injector.HasHidMaestro() ? "true" : "false")
+            << ",\"failedBackend\":" << static_cast<int>(inputSelection.failed)
             << ",\"inputBackend\":" << static_cast<int>(inputSelection.requested)
             << ",\"virtualStatus\":" << static_cast<int>(inputSelection.status) << '}';
 
@@ -1571,9 +1576,11 @@ namespace
             !ctx->desktopPairActive.load(std::memory_order_relaxed);
     }
 
-    void SelectInputBackendLocked(HostSessionContext* ctx, proto::InputBackend backend)
+    void SelectInputBackendLocked(HostSessionContext* ctx, proto::InputBackend backend, bool automatic = false)
     {
         auto& selection = ctx->inputSelection;
+        selection.automatic = automatic;
+        selection.failed = proto::InputBackend::UserMode;
         selection.requested = backend;
         selection.status = backend == proto::InputBackend::UserMode
             ? VirtualInputStatus::Off : VirtualInputStatus::Preparing;
@@ -1586,6 +1593,15 @@ namespace
             ctx->inputSelection.status == VirtualInputStatus::Active
             ? ctx->inputSelection.requested : proto::InputBackend::UserMode);
         ctx->capture.SetCaptureCursor(ShouldCaptureHostCursor(ctx));
+    }
+
+    void DetachHostInput(HostSessionContext* ctx, proto::InputBackend& attached)
+    {
+        if (attached == proto::InputBackend::HidMaestro)
+            ctx->injector.HidMaestro(HidMaestroOp::Stop);
+        else if (attached != proto::InputBackend::UserMode)
+            ctx->virtualUsb.StopVirtualInput();
+        attached = proto::InputBackend::UserMode;
     }
 
     void UpdateHostInputDevices(HostSessionContext* ctx, proto::InputBackend& attached, uint64_t& readyDeadline)
@@ -1603,25 +1619,39 @@ namespace
                     ctx->inputSelection.status = VirtualInputStatus::Unavailable;
                     NotifyHostStatusDirty(ctx);
                 }
-                return;
+                target = UserMode;
             }
         }
 
-        if (target == UserMode)
-        {
-            if (attached != UserMode) ctx->virtualUsb.StopVirtualInput();
-            attached = UserMode;
-            return;
-        }
+        if (attached != target) DetachHostInput(ctx, attached);
+        if (target == UserMode) return;
 
-        if (attached != target)
+        bool ready = false;
+        if (target == HidMaestro)
         {
-            const bool started = ctx->virtualUsb.StartVirtualInput(target == VirtualHid);
-            attached = started ? target : UserMode;
-            readyDeadline = started ? NowMillis() + 3000 : 0;
+            const auto state = attached == HidMaestro
+                ? static_cast<HidMaestroState>(ctx->injector.HidMaestro(HidMaestroOp::Status))
+                : HidMaestroState::Detached;
+            if (state == HidMaestroState::Detached)
+            {
+                const bool started = ctx->injector.HidMaestro(HidMaestroOp::Start) > 0;
+                attached = started ? target : UserMode;
+                readyDeadline = started ? NowMillis() + 15000 : 0;
+            }
+            if (state == HidMaestroState::Failed) readyDeadline = 0;
+            ready = state == HidMaestroState::Ready;
         }
-        const bool ready = attached == target && ctx->virtualUsb.HasActiveKeyboardConsumer() &&
-            (target != VirtualHid || ctx->virtualUsb.HasActiveHidConsumer());
+        else
+        {
+            if (attached == UserMode)
+            {
+                const bool started = ctx->virtualUsb.StartVirtualInput(target == VirtualHid);
+                attached = started ? target : UserMode;
+                readyDeadline = started ? NowMillis() + 3000 : 0;
+            }
+            ready = attached == target && ctx->virtualUsb.HasActiveKeyboardConsumer() &&
+                (target != VirtualHid || ctx->virtualUsb.HasActiveHidConsumer());
+        }
         if (ready) readyDeadline = 0;
         const auto status = ready ? VirtualInputStatus::Active :
             NowMillis() < readyDeadline ? VirtualInputStatus::Preparing : VirtualInputStatus::Unavailable;
@@ -1630,15 +1660,23 @@ namespace
             auto& selection = ctx->inputSelection;
             if (selection.requested != target || !CanUseDriverInputLocked(ctx) || ctx->stopFlag) return;
             if (selection.status == status && status != VirtualInputStatus::Unavailable) return;
-            if (status == VirtualInputStatus::Unavailable) selection.requested = UserMode;
-            selection.status = status;
-            ctx->injector.SetInputBackend(ready ? target : UserMode);
+            if (status == VirtualInputStatus::Unavailable)
+            {
+                const bool tryUsb = selection.automatic && target == HidMaestro;
+                if (selection.status == VirtualInputStatus::Active) ctx->driverInputResetPending.store(true);
+                SelectInputBackendLocked(ctx, tryUsb ? VirtualHid : UserMode, tryUsb);
+                selection.failed = target;
+                if (!tryUsb) selection.status = status;
+                OSM_LOG_WARN("Host input backend %d unavailable, falling back to %d",
+                             static_cast<int>(target), static_cast<int>(selection.requested));
+            }
+            else
+            {
+                selection.status = status;
+                ctx->injector.SetInputBackend(ready ? target : UserMode);
+            }
         }
-        if (status == VirtualInputStatus::Unavailable && attached != UserMode)
-        {
-            ctx->virtualUsb.StopVirtualInput();
-            attached = UserMode;
-        }
+        if (status == VirtualInputStatus::Unavailable) DetachHostInput(ctx, attached);
         NotifyHostStatusDirty(ctx, false, status == VirtualInputStatus::Unavailable);
     }
 
@@ -1764,8 +1802,8 @@ namespace
                         ctx->virtualSpeakerRequested = false;
                         ctx->virtualMicAccepted = false;
                     }
+                    DetachHostInput(ctx, attached);
                     ctx->virtualUsb.StopAll();
-                    attached = proto::InputBackend::UserMode;
                 }
 
                 bool ok = false;
@@ -1792,6 +1830,8 @@ namespace
                 NotifyHostStatusDirty(ctx, false, true);
             }
         }
+        ctx->injector.SetInputBackend(proto::InputBackend::UserMode);
+        DetachHostInput(ctx, attached);
         ctx->privacyScreen.Hide();
     }
 
@@ -3968,10 +4008,17 @@ namespace
 
         while (!ctx->stopFlag.load())
         {
+            const bool resetDriver = ctx->driverInputResetPending.exchange(false);
             if (ctx->desktopInputResetPending.exchange(false))
             {
                 keyboardOrder.DiscardPending();
                 ctx->injector.ReleaseAllInputs();
+            }
+            else if (resetDriver)
+            {
+                keyboardOrder.DiscardPending();
+                ctx->injector.ReleaseKeyboard();
+                ctx->injector.ReleaseHeldInput();
             }
 
             const uint64_t keyboardNow = NowMillis();
@@ -4523,17 +4570,22 @@ namespace
                 else if (type == proto::AppPacketType::ControlKeyboard && plain.size() == sizeof(proto::ControlKeyboardPayload))
                 {
                     const auto& request = *reinterpret_cast<const proto::ControlKeyboardPayload*>(plain.data());
-                    if (request.request <= lastKeyboardRequest || request.backend > proto::InputBackend::VirtualHid) continue;
+                    if (request.request <= lastKeyboardRequest || request.backend > proto::InputBackend::HidMaestro) continue;
                     lastKeyboardRequest = request.request;
                     {
                         std::lock_guard lock(ctx->cfgMutex);
-                        if (request.backend != proto::InputBackend::UserMode && !CanUseDriverInputLocked(ctx))
+                        if ((request.backend != proto::InputBackend::UserMode && !CanUseDriverInputLocked(ctx)) ||
+                            (request.backend == proto::InputBackend::HidMaestro && !ctx->injector.HasHidMaestro()))
                         {
                             NotifyHostStatusDirty(ctx);
                             continue;
                         }
                         if (ctx->inputSelection.requested == request.backend &&
-                            ctx->inputSelection.status != VirtualInputStatus::Unavailable) continue;
+                            ctx->inputSelection.status != VirtualInputStatus::Unavailable)
+                        {
+                            ctx->inputSelection.automatic = false;
+                            continue;
+                        }
                     }
                     keyboardOrder.DiscardPending();
                     ctx->injector.ReleaseKeyboard();
@@ -7840,6 +7892,21 @@ OSMIUM_API void Osmium_HostSetFixedFrameRate(void* hostHandle, int32_t enabled)
     ctx->fixedFrameRate.store(enabled != 0, std::memory_order_relaxed);
 }
 
+OSMIUM_API void Osmium_HostConfigureInputDrivers(void* hostHandle, OsmiumHidMaestroCallback callback)
+{
+    if (!hostHandle) return;
+    auto* ctx = static_cast<HostSessionContext*>(hostHandle);
+    {
+        std::lock_guard lock(ctx->cfgMutex);
+        if (ctx->stopFlag || ctx->inputSelection.allowed || !ctx->config.allowInputControl ||
+            ctx->isExtendedDisplay || !ctx->transport || !ctx->transport->IsEncryptionEnabled()) return;
+        ctx->inputSelection.allowed = true;
+        ctx->injector.SetHidMaestroCallback(callback);
+        SelectInputBackendLocked(ctx, callback ? proto::InputBackend::HidMaestro : proto::InputBackend::VirtualHid, true);
+    }
+    NotifyHostStatusDirty(ctx);
+}
+
 OSMIUM_API void Osmium_HostSetVirtualKeyboardPermission(void* hostHandle, int32_t allowed)
 {
     if (!hostHandle) return;
@@ -8375,9 +8442,15 @@ OSMIUM_API void Osmium_ClientPreferVirtualKeyboard(void* clientHandle, int32_t p
 
 OSMIUM_API void Osmium_ClientSetInputBackend(void* clientHandle, int32_t useDriver)
 {
-    if (!clientHandle) return;
+    Osmium_ClientSelectInputBackend(clientHandle, static_cast<int32_t>(
+        useDriver ? proto::InputBackend::VirtualHid : proto::InputBackend::UserMode));
+}
+
+OSMIUM_API void Osmium_ClientSelectInputBackend(void* clientHandle, int32_t backend)
+{
+    if (!clientHandle || !proto::IsSelectableInputBackend(backend)) return;
     KeyboardCommand command{KeyboardCommandKind::Preference};
-    command.backend = useDriver ? proto::InputBackend::VirtualHid : proto::InputBackend::UserMode;
+    command.backend = static_cast<proto::InputBackend>(backend);
     QueueKeyboardCommand(static_cast<EmbeddedClientContext*>(clientHandle), command);
 }
 

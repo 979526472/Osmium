@@ -3249,17 +3249,25 @@ class RemoteSessionController extends ChangeNotifier {
   bool get supportsInputBackendSelection =>
       !viewOnlyLocked && !_viewOnly && engine.supportsInputBackendSelection;
 
-  void setDriverInput(bool useDriver) {
+  bool get supportsHidMaestro => engine.supportsHidMaestro;
+
+  void selectInputBackend(RemoteInputBackend backend) {
     final input = _hostStatus.inputBackend;
     if (!supportsInputBackendSelection ||
         _sessionHandle == null ||
         _cancelling ||
         input == null ||
-        input.driverSelected == useDriver) {
+        _hostStatus.extendedDisplay ||
+        input.selected == backend) {
       return;
     }
-    if (useDriver && (!input.allowed || !input.installed || input.restricted)) {
-      return;
+    if (backend != RemoteInputBackend.user) {
+      if (!input.allowed || input.restricted) return;
+      if (backend == RemoteInputBackend.usbIp && !input.installed) return;
+      if (backend == RemoteInputBackend.hidMaestro &&
+          (!supportsHidMaestro || input.hidMaestroAvailable != true)) {
+        return;
+      }
     }
     _releasePhysicalKeys();
     _releaseMouseButtons();
@@ -3267,7 +3275,7 @@ class RemoteSessionController extends ChangeNotifier {
       pending.cancel();
     }
     _tapKeyReleases.clear();
-    engine.setInputBackend(_sessionHandle, useDriver: useDriver);
+    engine.setInputBackend(_sessionHandle, backend);
   }
 
   void toggleVirtualSpeaker() {

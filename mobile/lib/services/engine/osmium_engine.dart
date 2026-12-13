@@ -908,11 +908,21 @@ class OsmiumEngine {
     );
   }
 
-  bool get supportsInputBackendSelection => _bindings?.setInputBackend != null;
+  bool get supportsHidMaestro => _bindings?.selectInputBackend != null;
+  bool get supportsInputBackendSelection =>
+      supportsHidMaestro || _bindings?.setInputBackend != null;
 
-  void setInputBackend(Pointer<Void>? session, {required bool useDriver}) {
+  void setInputBackend(Pointer<Void>? session, RemoteInputBackend backend) {
     if (session == null || session == nullptr) return;
-    _bindings?.setInputBackend?.call(session, useDriver ? 1 : 0);
+    final select = _bindings?.selectInputBackend;
+    if (select != null) {
+      select(session, backend.wireValue);
+    } else if (backend != RemoteInputBackend.hidMaestro) {
+      _bindings?.setInputBackend?.call(
+        session,
+        backend == RemoteInputBackend.usbIp ? 1 : 0,
+      );
+    }
   }
 
   void setMouseMode(

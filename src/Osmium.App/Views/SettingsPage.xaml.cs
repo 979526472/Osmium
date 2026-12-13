@@ -181,6 +181,7 @@ public sealed partial class SettingsPage : Page
         RefreshPrivacyWallpaperButtons();
         HostAllowDriverMgmtSwitch.IsEnabled = !locked;
         HostAllowVirtualKeyboardSwitch.IsEnabled = !locked && HostAllowInputSwitch.IsOn;
+        RefreshHidMaestroSetting();
         HostRequireDriverConfirmSwitch.IsEnabled = !locked && HostAllowDriverMgmtSwitch.IsOn;
         HostAllowFileTransferSwitch.IsEnabled = !locked;
         HostAllowQuickLaunchSwitch.IsEnabled = !locked;
@@ -498,6 +499,8 @@ public sealed partial class SettingsPage : Page
         HostAllowDriverMgmtSwitch.IsOn = s.HostAllowRemoteDriverMgmt;
         HostAllowVirtualKeyboardSwitch.IsOn = s.HostAllowVirtualKeyboard;
         HostAllowVirtualKeyboardSwitch.IsEnabled = !locked && s.HostAllowInputControl;
+        _hidMaestroInstalled = null;
+        RefreshHidMaestroSetting();
         HostRequireDriverConfirmSwitch.IsOn = s.HostRequireDriverConfirm;
         HostRequireDriverConfirmSwitch.IsEnabled = !locked && s.HostAllowRemoteDriverMgmt;
         HostAllowFileTransferSwitch.IsOn = s.HostAllowFileTransfer;
@@ -721,6 +724,8 @@ public sealed partial class SettingsPage : Page
         RowHostAllowRemoteDriverMgmt.Description = LocalizationService.GetString("Host_RowAllowDriverMgmtDesc");
         RowHostAllowVirtualKeyboard.Title = LocalizationService.GetString("Host_RowAllowVirtualKeyboard");
         RowHostAllowVirtualKeyboard.Description = LocalizationService.GetString("Host_RowAllowVirtualKeyboardDesc");
+        RowHostHidMaestro.Title = LocalizationService.GetString("Host_HidMaestro");
+        RefreshHidMaestroSetting();
         RowHostRequireDriverConfirm.Title = LocalizationService.GetString("Host_RowRequireDriverConfirm");
         RowHostRequireDriverConfirm.Description = LocalizationService.GetString("Host_RowRequireDriverConfirmDesc");
         SecStandaloneFileTransferTitle.Text = LocalizationService.GetString("FileTransfer_Title");
@@ -1041,6 +1046,7 @@ public sealed partial class SettingsPage : Page
         s.HostAllowRemoteDriverMgmt = HostAllowDriverMgmtSwitch.IsOn;
         s.HostAllowVirtualKeyboard = HostAllowVirtualKeyboardSwitch.IsOn;
         HostAllowVirtualKeyboardSwitch.IsEnabled = s.HostAllowInputControl;
+        RefreshHidMaestroSetting();
         s.HostRequireDriverConfirm = HostRequireDriverConfirmSwitch.IsOn;
         s.HostAllowFileTransfer = HostAllowFileTransferSwitch.IsOn;
         AllowStandaloneFileTransferSwitch.IsOn = s.AllowStandaloneFiles;

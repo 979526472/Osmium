@@ -768,7 +768,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get inputSystem => '用户态';
 
   @override
-  String get inputDriver => '驱动';
+  String get inputDriver => 'USBIP-WIN2';
+
+  @override
+  String get inputHidMaestro => 'HIDMaestro';
+
+  @override
+  String get inputHidMaestroDisabled => '请在Windows被控端以管理员身份启用HIDMaestro后重新连接。';
+
+  @override
+  String get inputHidMaestroFallback => 'HIDMaestro不可用，已改用USBIP-WIN2。';
 
   @override
   String get inputDriverNotAllowed => '请在被控端设置中开启“允许使用虚拟键鼠驱动”，然后重新连接。';
@@ -777,7 +786,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get inputDriverRestricted => '当前桌面无法使用驱动，正在使用用户态输入。';
 
   @override
-  String get inputDriverMissing => '被控端未安装USB/IP虚拟外设驱动。';
+  String get inputDriverMissing => '被控端未安装USBIP-WIN2。';
 
   @override
   String get inputDriverPreparing => '正在连接虚拟键盘和鼠标…';

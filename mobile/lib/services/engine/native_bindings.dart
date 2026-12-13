@@ -707,6 +707,13 @@ class NativeBindings {
           void Function(Pointer<Void>, int)
         >('OsmiumMobile_SetInputBackend')
       : null;
+  late final void Function(Pointer<Void>, int)? selectInputBackend =
+      _lib.providesSymbol('OsmiumMobile_SelectInputBackend')
+      ? _lib.lookupFunction<
+          Void Function(Pointer<Void>, Int32),
+          void Function(Pointer<Void>, int)
+        >('OsmiumMobile_SelectInputBackend')
+      : null;
   late final void Function(Pointer<Void>, int) setAudioMute;
 
   /// Local playback gain. Optional: engine builds that do not export it (the

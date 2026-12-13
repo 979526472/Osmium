@@ -656,15 +656,25 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
         final input = host.inputBackend;
         if (input == null || host.extendedDisplay) return const SizedBox.shrink();
         final text = context.l10n;
+        final showMaestro =
+            ctrl.supportsHidMaestro && input.hidMaestroAvailable != null;
+        String label(RemoteInputBackend mode) => switch (mode) {
+          RemoteInputBackend.user => text.inputSystem,
+          RemoteInputBackend.usbIp => text.inputDriver,
+          RemoteInputBackend.hidMaestro => text.inputHidMaestro,
+        };
         final restriction = switch (input) {
           _ when !input.allowed => text.inputDriverNotAllowed,
           _ when input.restricted => text.inputDriverRestricted,
-          _ when !input.installed => text.inputDriverMissing,
           _ => null,
         };
         final hint = restriction ?? switch (input.status) {
           1 => text.inputDriverPreparing,
+          2 when input.failedBackend == RemoteInputBackend.hidMaestro.wireValue =>
+            text.inputHidMaestroFallback,
           3 => text.inputDriverUnavailable,
+          _ when !input.installed && input.hidMaestroAvailable != true =>
+            text.inputDriverMissing,
           _ => null,
         };
         return Column(
@@ -673,15 +683,35 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
             _LabeledRow(
               label: text.inputBackend,
               labelWidth: 88,
-              child: SessionSegmented(
-                labels: [text.inputSystem, text.inputDriver],
-                selected: input.driverSelected ? 1 : 0,
-                onSelect: (index) {
-                  if (index == 1 && restriction != null) {
+              child: MobileOptionDropdown<RemoteInputBackend>(
+                options: [
+                  RemoteInputBackend.user,
+                  if (showMaestro) RemoteInputBackend.hidMaestro,
+                  RemoteInputBackend.usbIp,
+                ],
+                value: input.selected,
+                labelFor: label,
+                darkPopup: true,
+                anchorBuilder: (open) => SessionGroupButton(
+                  icon: Icons.expand_more_rounded,
+                  label: label(input.selected),
+                  onTap: open,
+                ),
+                onSelected: (backend) {
+                  if (backend != RemoteInputBackend.user && restriction != null) {
                     ctrl.showToast(restriction);
                     return;
                   }
-                  ctrl.setDriverInput(index == 1);
+                  if (backend == RemoteInputBackend.hidMaestro &&
+                      input.hidMaestroAvailable != true) {
+                    ctrl.showToast(text.inputHidMaestroDisabled);
+                    return;
+                  }
+                  if (backend == RemoteInputBackend.usbIp && !input.installed) {
+                    ctrl.showToast(text.inputDriverMissing);
+                    return;
+                  }
+                  ctrl.selectInputBackend(backend);
                 },
               ),
             ),

@@ -416,7 +416,16 @@
   <data name="Host_RowAllowDriverMgmt" xml:space="preserve"><value>允许远控端远程安装 / 卸载驱动</value></data>
   <data name="Host_RowAllowDriverMgmtDesc" xml:space="preserve"><value>开启远控后允许主控端为本机部署或清理虚拟外设驱动</value></data>
   <data name="Host_RowAllowVirtualKeyboard" xml:space="preserve"><value>允许使用虚拟键鼠驱动</value></data>
-  <data name="Host_RowAllowVirtualKeyboardDesc" xml:space="preserve"><value>新会话默认使用用户态输入。开启后，主控端可手动切换到本机已安装的虚拟HID键盘和鼠标。</value></data>
+  <data name="Host_RowAllowVirtualKeyboardDesc" xml:space="preserve"><value>新会话优先使用已启用的HIDMaestro，其次使用USBIP-WIN2，均不可用时使用Windows用户态。主控端可手动切换。</value></data>
+  <data name="Host_HidMaestro" xml:space="preserve"><value>启用HIDMaestro</value></data>
+  <data name="Host_HidMaestroDesc" xml:space="preserve"><value>允许控制端使用本机的HIDMaestro虚拟键鼠。关闭后不再使用，保留已安装的驱动和证书。</value></data>
+  <data name="Host_HidMaestroPlatform" xml:space="preserve"><value>仅支持x64版Windows，当前设备可使用USBIP-WIN2或用户态输入。</value></data>
+  <data name="Host_HidMaestroAdmin" xml:space="preserve"><value>使用HIDMaestro时需以管理员身份运行被控端Osmium。</value></data>
+  <data name="Host_HidMaestroPreparing" xml:space="preserve"><value>正在准备HIDMaestro…</value></data>
+  <data name="Host_HidMaestroConfirmTitle" xml:space="preserve"><value>在本机启用HIDMaestro？</value></data>
+  <data name="Host_HidMaestroConfirm" xml:space="preserve"><value>HIDMaestro会安装或更新虚拟设备驱动，并在本机创建签名证书，加入Windows受信任的根证书颁发机构和受信任的发布者。此更改影响整台计算机，关闭开关不会移除驱动和证书。仅在信任此驱动时继续。</value></data>
+  <data name="Host_HidMaestroEnable" xml:space="preserve"><value>安装并启用</value></data>
+  <data name="Host_HidMaestroFailed" xml:space="preserve"><value>HIDMaestro准备失败。请检查系统支持及管理员权限后重试。</value></data>
   <data name="Host_RowRequireDriverConfirm" xml:space="preserve"><value>远程驱动管理前需本机弹窗确认</value></data>
   <data name="Host_RowRequireDriverConfirmDesc" xml:space="preserve"><value>开启后，每次远端请求安装或卸载驱动时均需本机人工点击允许</value></data>
   <data name="Dialog_DriverConfirmTitle" xml:space="preserve"><value>远程驱动管理安全确认</value></data>
@@ -918,12 +927,14 @@
   <data name="Session_MenuKeyboard" xml:space="preserve"><value>键盘</value></data>
   <data name="Session_InputBackend" xml:space="preserve"><value>键鼠输入方式</value></data>
   <data name="Session_InputSystem" xml:space="preserve"><value>用户态输入（Windows）</value></data>
-  <data name="Session_InputDriver" xml:space="preserve"><value>驱动输入（虚拟HID）</value></data>
-  <data name="Session_InputDriverNotAllowed" xml:space="preserve"><value>驱动输入（被控端未授权）</value></data>
-  <data name="Session_InputDriverRestricted" xml:space="preserve"><value>驱动输入（当前桌面不可用）</value></data>
-  <data name="Session_InputDriverMissing" xml:space="preserve"><value>驱动输入（被控端未安装驱动）</value></data>
-  <data name="Session_InputDriverPreparing" xml:space="preserve"><value>驱动输入（正在连接键鼠）</value></data>
-  <data name="Session_InputDriverUnavailable" xml:space="preserve"><value>驱动连接失败，点击重试</value></data>
+  <data name="Session_HidMaestro" xml:space="preserve"><value>HIDMaestro</value></data>
+  <data name="Session_UsbIp" xml:space="preserve"><value>USBIP-WIN2</value></data>
+  <data name="Session_HidMaestroDisabled" xml:space="preserve"><value>{0}（被控端未启用或权限不足）</value></data>
+  <data name="Session_InputDriverNotAllowed" xml:space="preserve"><value>{0}（被控端未授权）</value></data>
+  <data name="Session_InputDriverRestricted" xml:space="preserve"><value>{0}（当前桌面不可用）</value></data>
+  <data name="Session_InputDriverMissing" xml:space="preserve"><value>{0}（被控端未安装）</value></data>
+  <data name="Session_InputDriverPreparing" xml:space="preserve"><value>{0}（正在连接键鼠）</value></data>
+  <data name="Session_InputDriverUnavailable" xml:space="preserve"><value>{0}（连接失败，点击重试）</value></data>
   <data name="Session_KeyboardPhysical" xml:space="preserve"><value>按物理键位</value></data>
   <data name="Session_KeyboardLayout" xml:space="preserve"><value>按键符与被控端布局</value></data>
   <data name="Session_KeyboardSendText" xml:space="preserve"><value>发送文本</value></data>

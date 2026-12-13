@@ -1329,7 +1329,7 @@ public sealed partial class P2PCoordinator : IDisposable
                 IntPtr hostHandle = startingHostHandle;
 
                 if (s.HostAllowVirtualKeyboard && hostCfg.AllowInputControl != 0)
-                    NativeMethods.Osmium_HostSetVirtualKeyboardPermission(hostHandle, 1);
+                    HidMaestroInput.ConfigureHost(hostHandle, s.HostAllowHidMaestro);
 
                 if (WindowsCompatibility.SupportsPrivacyScreen && s.HostAllowPrivacyScreen &&
                     hostCfg.AllowInputControl != 0)

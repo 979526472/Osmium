@@ -1341,6 +1341,9 @@ abstract class AppLocalizations {
   String get inputBackend;
   String get inputSystem;
   String get inputDriver;
+  String get inputHidMaestro;
+  String get inputHidMaestroDisabled;
+  String get inputHidMaestroFallback;
   String get inputDriverNotAllowed;
   String get inputDriverRestricted;
   String get inputDriverMissing;

@@ -537,6 +537,15 @@
 
                                     <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
 
+                                    <controls:SettingsRowCard x:Name="RowHostHidMaestro" IsGrouped="True"
+                                                              Glyph="&#xE765;">
+                                        <ToggleSwitch x:Name="HostHidMaestroSwitch"
+                                                      Style="{StaticResource OsmiumCompactToggleStyle}"
+                                                      Toggled="HostHidMaestroSwitch_Toggled" />
+                                    </controls:SettingsRowCard>
+
+                                    <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+
                                     <controls:SettingsRowCard x:Name="RowHostAllowFileTransfer" IsGrouped="True"
                                                               Glyph="&#xF4C8;">
                                         <ToggleSwitch x:Name="HostAllowFileTransferSwitch"

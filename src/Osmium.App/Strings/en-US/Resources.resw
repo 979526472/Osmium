@@ -416,7 +416,16 @@
   <data name="Host_RowAllowDriverMgmt" xml:space="preserve"><value>Allow remote virtual driver install / uninstall</value></data>
   <data name="Host_RowAllowDriverMgmtDesc" xml:space="preserve"><value>Allow connected controller to deploy or remove virtual drivers on this host</value></data>
   <data name="Host_RowAllowVirtualKeyboard" xml:space="preserve"><value>Allow the virtual keyboard and mouse driver</value></data>
-  <data name="Host_RowAllowVirtualKeyboardDesc" xml:space="preserve"><value>New sessions start with user-mode input. Allow the controller to switch to the installed virtual HID keyboard and mouse.</value></data>
+  <data name="Host_RowAllowVirtualKeyboardDesc" xml:space="preserve"><value>New sessions prefer HIDMaestro when enabled, then USBIP-WIN2, then Windows user mode. The controller can switch manually.</value></data>
+  <data name="Host_HidMaestro" xml:space="preserve"><value>Enable HIDMaestro</value></data>
+  <data name="Host_HidMaestroDesc" xml:space="preserve"><value>Allow remote use of HIDMaestro virtual input. Turning this off keeps the installed driver and certificates.</value></data>
+  <data name="Host_HidMaestroPlatform" xml:space="preserve"><value>Requires Windows x64. USBIP-WIN2 and user mode remain available.</value></data>
+  <data name="Host_HidMaestroAdmin" xml:space="preserve"><value>Run Osmium as administrator on the host to use HIDMaestro.</value></data>
+  <data name="Host_HidMaestroPreparing" xml:space="preserve"><value>Preparing HIDMaestro…</value></data>
+  <data name="Host_HidMaestroConfirmTitle" xml:space="preserve"><value>Enable HIDMaestro on this PC?</value></data>
+  <data name="Host_HidMaestroConfirm" xml:space="preserve"><value>HIDMaestro will install or update its virtual device driver and create a local signing certificate in the Windows Trusted Root Certification Authorities and Trusted Publishers stores. This affects the entire PC. Turning the setting off does not remove the driver or certificates. Continue only if you trust this driver.</value></data>
+  <data name="Host_HidMaestroEnable" xml:space="preserve"><value>Install and enable</value></data>
+  <data name="Host_HidMaestroFailed" xml:space="preserve"><value>HIDMaestro setup failed. Check Windows compatibility and administrator privileges, then try again.</value></data>
   <data name="Host_RowRequireDriverConfirm" xml:space="preserve"><value>Require local confirmation before remote driver change</value></data>
   <data name="Host_RowRequireDriverConfirmDesc" xml:space="preserve"><value>Show an explicit confirmation dialog on this PC before approving remote driver install/uninstall</value></data>
   <data name="Dialog_DriverConfirmTitle" xml:space="preserve"><value>Remote Driver Security Prompt</value></data>
@@ -918,12 +927,14 @@
   <data name="Session_MenuKeyboard" xml:space="preserve"><value>Keyboard</value></data>
   <data name="Session_InputBackend" xml:space="preserve"><value>Keyboard and mouse input</value></data>
   <data name="Session_InputSystem" xml:space="preserve"><value>User mode (Windows)</value></data>
-  <data name="Session_InputDriver" xml:space="preserve"><value>Driver (virtual HID)</value></data>
-  <data name="Session_InputDriverNotAllowed" xml:space="preserve"><value>Driver (not allowed by host)</value></data>
-  <data name="Session_InputDriverRestricted" xml:space="preserve"><value>Driver (unavailable on this desktop)</value></data>
-  <data name="Session_InputDriverMissing" xml:space="preserve"><value>Driver (not installed on host)</value></data>
-  <data name="Session_InputDriverPreparing" xml:space="preserve"><value>Driver (connecting devices)</value></data>
-  <data name="Session_InputDriverUnavailable" xml:space="preserve"><value>Driver connection failed, click to retry</value></data>
+  <data name="Session_HidMaestro" xml:space="preserve"><value>HIDMaestro</value></data>
+  <data name="Session_UsbIp" xml:space="preserve"><value>USBIP-WIN2</value></data>
+  <data name="Session_HidMaestroDisabled" xml:space="preserve"><value>{0} (disabled or missing host privileges)</value></data>
+  <data name="Session_InputDriverNotAllowed" xml:space="preserve"><value>{0} (not allowed by host)</value></data>
+  <data name="Session_InputDriverRestricted" xml:space="preserve"><value>{0} (unavailable on this desktop)</value></data>
+  <data name="Session_InputDriverMissing" xml:space="preserve"><value>{0} (not installed on host)</value></data>
+  <data name="Session_InputDriverPreparing" xml:space="preserve"><value>{0} (connecting devices)</value></data>
+  <data name="Session_InputDriverUnavailable" xml:space="preserve"><value>{0} (failed, select to retry)</value></data>
   <data name="Session_KeyboardPhysical" xml:space="preserve"><value>Physical key positions</value></data>
   <data name="Session_KeyboardLayout" xml:space="preserve"><value>Key symbols with host layout</value></data>
   <data name="Session_KeyboardSendText" xml:space="preserve"><value>Send text</value></data>

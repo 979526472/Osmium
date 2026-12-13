@@ -774,6 +774,10 @@ public static partial class NativeMethods
 
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial void Osmium_HostConfigureInputDrivers(IntPtr hostHandle, IntPtr callback);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial int Osmium_HostSendAuxData(IntPtr hostHandle, byte[] data, int length);
 
     public static int Osmium_StartClientEmbedded(
@@ -917,6 +921,15 @@ public static partial class NativeMethods
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial void Osmium_ClientSetInputBackend(IntPtr clientHandle, int useDriver);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial void Osmium_ClientSelectInputBackend(IntPtr clientHandle, int backend);
+
+    public static bool SupportsHidMaestroSelection => HidMaestroSelectionAvailable.Value;
+
+    private static readonly Lazy<bool> HidMaestroSelectionAvailable =
+        new(() => NativeLibrary.TryGetExport(EngineModule.Value, nameof(Osmium_ClientSelectInputBackend), out _));
 
     public static bool SupportsInputBackendSelection => InputBackendAvailable.Value;
 

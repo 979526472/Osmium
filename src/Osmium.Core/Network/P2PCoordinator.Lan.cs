@@ -340,7 +340,7 @@ public sealed partial class P2PCoordinator
         }
 
         if (_settings.Settings.HostAllowVirtualKeyboard && config.AllowInputControl != 0 && isAuthorized())
-            NativeMethods.Osmium_HostSetVirtualKeyboardPermission(handle, 1);
+            HidMaestroInput.ConfigureHost(handle, _settings.Settings.HostAllowHidMaestro);
 
         _lanHostSession = host;
         Volatile.Write(ref _hostAuxChannel, aux);

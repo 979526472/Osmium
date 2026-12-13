@@ -503,6 +503,8 @@
                                 </MenuFlyoutSubItem.Icon>
                                 <RadioMenuFlyoutItem x:Name="InputSystemMenuItem" GroupName="InputBackendGroup"
                                                      Click="InputBackendMenuItem_Click" />
+                                <RadioMenuFlyoutItem x:Name="InputHidMaestroMenuItem" GroupName="InputBackendGroup"
+                                                     Visibility="Collapsed" Click="InputBackendMenuItem_Click" />
                                 <RadioMenuFlyoutItem x:Name="InputDriverMenuItem" GroupName="InputBackendGroup"
                                                      Click="InputBackendMenuItem_Click" />
                             </MenuFlyoutSubItem>

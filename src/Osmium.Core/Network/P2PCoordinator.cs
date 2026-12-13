@@ -110,6 +110,8 @@ public sealed class HostKeyboardStatusDto
     [JsonPropertyName("virtualAllowed")] public bool VirtualAllowed { get; set; }
     [JsonPropertyName("virtualStatus")] public int VirtualStatus { get; set; }
     [JsonPropertyName("inputBackend")] public int? InputBackend { get; set; }
+    [JsonPropertyName("hidMaestroAvailable")] public bool? HidMaestroAvailable { get; set; }
+    [JsonPropertyName("failedBackend")] public int? FailedBackend { get; set; }
 }
 
 public enum SessionVirtualDisplayResult

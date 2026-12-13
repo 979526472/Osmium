@@ -29,7 +29,7 @@ public sealed partial class RemoteSessionWindow
     private bool HasPhysicalKeyboardProtocol => _hostStatus.Keyboard is { Protocol: 1 };
     private bool HasInputBackendMenu => !IsViewOnly && _hostStatus.Keyboard is { Protocol: 1, InputBackend: not null } &&
         NativeMethods.SupportsInputBackendSelection;
-    private bool DriverInputSelected => _hostStatus.Keyboard?.InputBackend == 2;
+    private bool DriverInputSelected => _hostStatus.Keyboard?.InputBackend is 2 or 3;
     private RemoteKeyboardMapping EffectiveKeyboardMapping =>
         DriverInputSelected ? RemoteKeyboardMapping.Physical : _keyboardMapping;
     private bool CanUseLocalKeyboardShortcuts => _sessionUiStarted && !_isClosed && !_hiddenByBossKey &&
@@ -208,18 +208,29 @@ public sealed partial class RemoteSessionWindow
             var keyboard = _hostStatus.Keyboard!;
             MenuSubInputBackend.IsEnabled = keyboard.InputAllowed;
             InputSystemMenuItem.IsChecked = !DriverInputSelected;
-            InputDriverMenuItem.IsChecked = DriverInputSelected;
+            InputDriverMenuItem.IsChecked = keyboard.InputBackend == 2;
+            InputHidMaestroMenuItem.IsChecked = keyboard.InputBackend == 3;
+            InputHidMaestroMenuItem.Visibility = keyboard.HidMaestroAvailable.HasValue &&
+                NativeMethods.SupportsHidMaestroSelection ? Visibility.Visible : Visibility.Collapsed;
             var restricted = _hostStatus.RequiresSecureDesktopInput || _hostStatus.DesktopPair?.Active == true;
-            InputDriverMenuItem.IsEnabled = keyboard.VirtualAllowed && _hostStatus.HasUsbIpDriver && !restricted;
-            InputDriverMenuItem.Text = LocalizationService.GetString(keyboard switch
+            void ConfigureDriver(RadioMenuFlyoutItem item, int backend, string name, bool available)
             {
-                { VirtualAllowed: false } => "Session_InputDriverNotAllowed",
-                _ when restricted => "Session_InputDriverRestricted",
-                _ when !_hostStatus.HasUsbIpDriver => "Session_InputDriverMissing",
-                { VirtualStatus: 1 } => "Session_InputDriverPreparing",
-                { VirtualStatus: 3 } => "Session_InputDriverUnavailable",
-                _ => "Session_InputDriver"
-            });
+                item.IsEnabled = keyboard.VirtualAllowed && available && !restricted;
+                var key = keyboard switch
+                {
+                    { VirtualAllowed: false } => "Session_InputDriverNotAllowed",
+                    _ when restricted => "Session_InputDriverRestricted",
+                    _ when !available => backend == 3 ? "Session_HidMaestroDisabled" : "Session_InputDriverMissing",
+                    { VirtualStatus: 1 } when keyboard.InputBackend == backend => "Session_InputDriverPreparing",
+                    _ when (keyboard.FailedBackend ?? (keyboard.VirtualStatus == 3 ? 2 : 0)) == backend =>
+                        "Session_InputDriverUnavailable",
+                    _ => null
+                };
+                var driver = LocalizationService.GetString(name);
+                item.Text = key == null ? driver : LocalizationService.Format(key, driver);
+            }
+            ConfigureDriver(InputHidMaestroMenuItem, 3, "Session_HidMaestro", keyboard.HidMaestroAvailable == true);
+            ConfigureDriver(InputDriverMenuItem, 2, "Session_UsbIp", _hostStatus.HasUsbIpDriver);
             return;
         }
         VirtualKeyboardMenuItem.IsChecked = _preferVirtualKeyboard;
@@ -252,10 +263,14 @@ public sealed partial class RemoteSessionWindow
     {
         if (!HasInputBackendMenu || _clientHandle == IntPtr.Zero || _remoteSessionEnded || _linkInterrupted ||
             _hostStatus.Keyboard?.InputAllowed != true) return;
-        bool useDriver = sender == InputDriverMenuItem;
-        if (useDriver && !InputDriverMenuItem.IsEnabled) return;
+        if (sender is not RadioMenuFlyoutItem { IsEnabled: true }) return;
+        int backend = sender == InputHidMaestroMenuItem ? 3 : sender == InputDriverMenuItem ? 2 : 0;
+        if (backend == 3 && (_hostStatus.Keyboard.HidMaestroAvailable != true || !NativeMethods.SupportsHidMaestroSelection)) return;
         ReleaseHeldRemoteInput(includeKeys: true);
-        NativeMethods.Osmium_ClientSetInputBackend(_clientHandle, useDriver ? 1 : 0);
+        if (NativeMethods.SupportsHidMaestroSelection)
+            NativeMethods.Osmium_ClientSelectInputBackend(_clientHandle, backend);
+        else
+            NativeMethods.Osmium_ClientSetInputBackend(_clientHandle, backend == 2 ? 1 : 0);
     }
 
     private void KeyboardMappingMenuItem_Click(object sender, RoutedEventArgs e)
