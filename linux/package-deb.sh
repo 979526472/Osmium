@@ -53,6 +53,7 @@ ln -s "../lib/$package/osmium" "$stage/usr/bin/$package"
 install -Dm644 "$repo/assets/osmium_logo.png" \
   "$stage/usr/share/icons/hicolor/512x512/apps/com.osmium.desktop.png"
 install -Dm644 "$repo/LICENSE" "$stage/usr/share/doc/$package/copyright"
+install -Dm644 "$repo/NOTICE" "$stage/usr/share/doc/$package/NOTICE"
 install -Dm644 "$repo/native/deps/opus/COPYING" "$stage/usr/share/doc/$package/Opus.txt"
 install -Dm644 "$repo/mobile/third_party/mbedtls/LICENSE" "$stage/usr/share/doc/$package/MbedTLS.txt"
 install -Dm644 "$repo/linux/com.osmium.desktop.desktop" \

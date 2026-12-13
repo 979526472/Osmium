@@ -297,11 +297,11 @@ struct AboutPage {
               .backgroundColor(C.fill(this.isDark))
 
               Column({ space: 4 }) {
-                Text('MIT License')
+                Text('Apache License 2.0')
                   .fontSize(TextStyles.body)
                   .fontWeight(FontWeight.Medium)
                   .fontColor(C.text(this.isDark))
-                Text(this.tr('本项目采用 MIT 开源协议，允许自由使用、修改与分发，需保留版权声明与许可声明。'))
+                Text(this.tr('点击查看完整许可条款。'))
                   .fontSize(TextStyles.tiny)
                   .fontColor(C.text3(this.isDark))
                   .lineHeight(18)
@@ -315,6 +315,7 @@ struct AboutPage {
             .borderRadius(14)
             .backgroundColor(C.card(this.isDark))
             .border({ width: 0.5, color: C.line(this.isDark) })
+            .onClick(() => this.openUrl('https://www.apache.org/licenses/LICENSE-2.0'))
 
             // ---- Team ---------------------------------------------------------
             Row() {

@@ -2078,24 +2078,17 @@ const DICT: DictEntry[] = [
     'Se añadió el bloqueo de la aplicación (desactivado por defecto, se activa en Ajustes)',
     'Добавлена блокировка приложения (по умолчанию выключена, включается в настройках)',
     'Bloqueio da aplicação adicionado (desativado por predefinição, ative-o em Definições)']),
-  new DictEntry('本项目采用 MIT 开源协议，允许自由使用、修改与分发，需保留版权声明与许可声明。',
-    ['本專案採用 MIT 開源協議，允許自由使用、修改與分發，需保留版權聲明與許可聲明。',
-      'This project is released under the MIT License; you may use, modify and redistribute it freely, ' +
-        'provided the copyright and license notices are kept.',
-      '本プロジェクトは MIT ライセンスで公開されています。著作権表示とライセンス表示を保持すれば、' +
-        '自由に使用・変更・再配布できます。',
-      '이 프로젝트는 MIT 라이선스로 배포됩니다. 저작권 및 라이선스 고지를 유지하는 조건으로 ' +
-        '자유롭게 사용, 수정, 재배포할 수 있습니다.',
-      'Ce projet est publié sous licence MIT ; vous pouvez l’utiliser, le modifier et le redistribuer ' +
-        'librement, à condition de conserver les mentions de copyright et de licence.',
-      'Dieses Projekt steht unter der MIT-Lizenz; Nutzung, Änderung und Weitergabe sind frei erlaubt, ' +
-        'sofern Copyright- und Lizenzhinweise erhalten bleiben.',
-      'Este proyecto se distribuye bajo la licencia MIT; puedes usarlo, modificarlo y redistribuirlo ' +
-        'libremente siempre que conserves los avisos de copyright y licencia.',
-      'Проект распространяется по лицензии MIT; вы можете свободно использовать, изменять и ' +
-        'распространять его при сохранении уведомлений об авторских правах и лицензии.',
-      'Este projeto é distribuído sob a licença MIT; pode usá-lo, modificá-lo e redistribuí-lo ' +
-        'livremente desde que mantenha os avisos de direitos de autor e de licença.']),
+  new DictEntry('点击查看完整许可条款。', [
+    '點擊查看完整授權條款。',
+    'Tap to read the full license.',
+    'タップしてライセンスの全文を表示します。',
+    '탭하여 라이선스 전문을 확인하세요.',
+    'Touchez pour lire la licence complète.',
+    'Tippen, um die vollständige Lizenz zu lesen.',
+    'Toca para leer la licencia completa.',
+    'Нажмите, чтобы прочитать полный текст лицензии.',
+    'Toque para ler a licença completa.'
+  ]),
 
   // ---- HarmonyOS host (被控) -----------------------------------------------
   new DictEntry('鸿蒙被控', ['鴻蒙被控', 'HarmonyOS Host', 'HarmonyOS 被制御', 'HarmonyOS 피제어',

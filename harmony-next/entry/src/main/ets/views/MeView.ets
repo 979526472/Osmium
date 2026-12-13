@@ -465,7 +465,7 @@ export struct MeView {
               ValueRow({
                 icon: 'code',
                 title: '开源许可',
-                value: 'MIT',
+                value: 'Apache-2.0',
                 isDark: this.isDark,
                 showDivider: false,
                 onTap: () => this.onAbout()

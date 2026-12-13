@@ -78,7 +78,7 @@ package/                      Prebuilt signed HAP for local testing
 
 ## License
 
-MIT License. See [LICENSE](LICENSE) for details.
+Osmium for HarmonyOS NEXT is licensed under the [Apache License, Version 2.0](LICENSE).
 
 ## Disclaimer
 

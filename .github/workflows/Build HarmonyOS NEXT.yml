@@ -89,6 +89,7 @@ jobs:
           name="Osmium-HarmonyOS-NEXT-v${version}-${GITHUB_SHA:0:7}-unsigned"
           out="$RUNNER_TEMP/osmium-artifacts"
           install -Dm644 "$hap" "$out/$name.hap"
+          install -m644 LICENSE ../NOTICE "$out/"
           (cd "$out" && sha256sum "$name.hap" > SHA256SUMS.txt)
           echo "name=$name" >> "$GITHUB_OUTPUT"
 

@@ -84,6 +84,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/osmium-artifacts"
           out="$RUNNER_TEMP/osmium-artifacts"
           install -Dm644 LICENSE "$bundle/licenses/Osmium.txt"
+          install -Dm644 NOTICE "$bundle/licenses/Osmium-NOTICE.txt"
           install -Dm644 native/deps/opus/COPYING "$bundle/licenses/Opus.txt"
           install -Dm644 mobile/third_party/mbedtls/LICENSE "$bundle/licenses/MbedTLS.txt"
           tar -C "$bundle" -czf "$out/$name.tar.gz" .

@@ -5,6 +5,6 @@
   "description": "Osmium remote desktop and game streaming client for HarmonyOS",
   "main": "",
   "author": "Osmium Harmony contributors",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "dependencies": {}
 }

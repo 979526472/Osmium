@@ -60,6 +60,9 @@
 
     <ItemGroup>
         <Content Include="Assets\Shell\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+        <Content Include="..\..\LICENSE;..\..\NOTICE"
+                 Link="licenses\Osmium\%(Filename).txt"
+                 CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
         <Content Include="..\..\assets\licenses\FufuLauncher-LICENSE.txt"
                  Link="licenses\FufuLauncher-LICENSE.txt"
                  CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

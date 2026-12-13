@@ -4,7 +4,7 @@
 </div>
 
 ![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20%7C%20Android%20%7C%20Web-brightgreen)
-![License](https://img.shields.io/badge/License-MIT-orange)
+[![License](https://img.shields.io/badge/License-Apache_2.0-orange)](LICENSE)
 ![Stars](https://img.shields.io/github/stars/OsmiumRemote/Osmium?style=flat&color=yellow)
 ![Downloads](https://img.shields.io/github/downloads/OsmiumRemote/Osmium/total?style=flat&color=blue)
 

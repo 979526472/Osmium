@@ -80,6 +80,7 @@ jobs:
           package="Osmium-macOS-v${version}-${GITHUB_SHA:0:7}"
           mkdir -p "$RUNNER_TEMP/osmium-image" "$RUNNER_TEMP/osmium-artifacts"
           ditto "$app" "$RUNNER_TEMP/osmium-image/Osmium.app"
+          cp ../LICENSE ../NOTICE "$RUNNER_TEMP/osmium-image/"
           ln -s /Applications "$RUNNER_TEMP/osmium-image/Applications"
           cd "$RUNNER_TEMP/osmium-artifacts"
           hdiutil create -volname Osmium -srcfolder "$RUNNER_TEMP/osmium-image" -format UDZO "$package.dmg"

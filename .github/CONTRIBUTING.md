@@ -13,7 +13,7 @@ This project and everyone participating in it is governed by the [Contributor Co
 - Create an issue for any major change or new feature before submitting a pull request. Discuss the change transparently and get community feedback first.
 - Keep changes focused and as small as possible. One logical change per pull request.
 - Do not submit generated files, build artifacts, or large third-party binaries.
-- Respect the project's license (MIT). By contributing, you agree that your contributions will be licensed under the same license.
+- By contributing, you agree to license your contributions under the project's [Apache License, Version 2.0](../LICENSE).
 
 ## What We Are Looking For
 
