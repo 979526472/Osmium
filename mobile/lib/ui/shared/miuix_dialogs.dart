@@ -7,6 +7,7 @@ import 'package:flutter_miuix/miuix.dart';
 import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 import 'package:osmium_mobile/core/theme/osmium_motion.dart';
 import 'package:osmium_mobile/core/theme/osmium_theme.dart';
+import 'package:osmium_mobile/ui/shared/osmium_text_field.dart';
 
 /// Shows a genuine Miuix squircle modal dialog (bottom-anchored on phones,
 /// centered on tablets/desktop) using [MiuixSquircleBorder], [MiuixTheme],
@@ -197,8 +198,6 @@ Future<bool> showMiuixConfirmDialog({
   return res == true;
 }
 
-/// Miuix text input dialog with [MiuixTextField], optional validation error,
-/// and optional reset/secondary action button.
 Future<String?> showMiuixInputDialog({
   required BuildContext context,
   required String title,
@@ -301,11 +300,9 @@ class _MiuixInputDialogContentState extends State<_MiuixInputDialogContent> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        MiuixTextField(
+        OsmiumTextField(
           controller: _controller,
-          label: widget.hintText ?? '',
-          useLabelAsPlaceholder: true,
-          singleLine: true,
+          hintText: widget.hintText,
           autofocus: true,
           keyboardType: widget.keyboardType,
           obscureText: widget.obscureText,

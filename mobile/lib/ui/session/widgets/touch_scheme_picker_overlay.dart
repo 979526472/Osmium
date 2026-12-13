@@ -13,6 +13,7 @@ import 'package:osmium_mobile/core/theme/osmium_theme.dart';
 import 'package:osmium_mobile/services/permissions/file_permission_service.dart';
 import 'package:osmium_mobile/services/storage/touch_layout_store.dart';
 import 'package:osmium_mobile/ui/shared/miuix_dialogs.dart';
+import 'package:osmium_mobile/ui/shared/osmium_text_field.dart';
 import 'package:osmium_mobile/ui/shared/osmium_ui_kit.dart';
 
 /// Full-screen in-session Control Scheme overlay for instant 1-tap hot-switching
@@ -533,12 +534,10 @@ class _TouchSchemePickerOverlayState extends State<TouchSchemePickerOverlay>
                       ),
                     if (_searching) ...[
                       const SizedBox(height: 12),
-                      MiuixTextField(
+                      OsmiumTextField(
                         controller: _searchCtrl,
                         focusNode: _searchFocus,
-                        label: isZh ? '搜索方案名称' : 'Search schemes',
-                        useLabelAsPlaceholder: true,
-                        singleLine: true,
+                        hintText: isZh ? '搜索方案名称' : 'Search schemes',
                         cornerRadius: 12,
                         insideMargin: const EdgeInsets.symmetric(
                           horizontal: 14,

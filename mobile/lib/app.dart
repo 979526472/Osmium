@@ -107,6 +107,7 @@ class _OsmiumAppState extends ConsumerState<OsmiumApp> {
     final lightColors = OsmiumTheme.lightColors();
     final darkColors = OsmiumTheme.darkColors();
     final textStyles = OsmiumTheme.textStyles();
+    const inputTheme = InputDecorationThemeData(hintFadeDuration: Duration.zero);
 
     return MaterialApp(
       navigatorKey: _navigator,
@@ -119,6 +120,7 @@ class _OsmiumAppState extends ConsumerState<OsmiumApp> {
       theme: ThemeData(
         useMaterial3: true,
         brightness: Brightness.light,
+        inputDecorationTheme: inputTheme,
         fontFamily: OsmiumTheme.fontFamily,
         scaffoldBackgroundColor: OsmiumColors.pageBgLight,
         colorScheme: ColorScheme.fromSeed(
@@ -147,6 +149,7 @@ class _OsmiumAppState extends ConsumerState<OsmiumApp> {
       darkTheme: ThemeData(
         useMaterial3: true,
         brightness: Brightness.dark,
+        inputDecorationTheme: inputTheme,
         fontFamily: OsmiumTheme.fontFamily,
         scaffoldBackgroundColor: OsmiumColors.pageBgDark,
         colorScheme: ColorScheme.fromSeed(

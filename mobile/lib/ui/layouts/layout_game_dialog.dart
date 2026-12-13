@@ -5,6 +5,7 @@ import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 import 'package:osmium_mobile/core/models/layout_exchange.dart';
 import 'package:osmium_mobile/services/account/account_service.dart';
 import 'package:osmium_mobile/ui/layouts/layout_submission_form.dart';
+import 'package:osmium_mobile/ui/shared/osmium_text_field.dart';
 
 class LayoutGameDialog extends StatefulWidget {
   const LayoutGameDialog({
@@ -83,11 +84,9 @@ class _LayoutGameDialogState extends State<LayoutGameDialog> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          MiuixTextField(
+          OsmiumTextField(
             controller: _input,
-            label: l10n.layoutExchangeGame,
-            useLabelAsPlaceholder: true,
-            singleLine: true,
+            hintText: l10n.layoutExchangeGame,
             textInputAction: TextInputAction.search,
             onSubmitted: (_) => _load(0),
             trailingIcon: MiuixIconButton(
