@@ -153,7 +153,7 @@
                                     Background="#66000000">
                                 <StackPanel HorizontalAlignment="Center"
                                             VerticalAlignment="Center"
-                                            Spacing="6">
+                                            Spacing="14">
                                     <TextBlock x:Name="PeerControllingTitleText"
                                                FontSize="22"
                                                FontWeight="SemiBold"

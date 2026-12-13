@@ -620,6 +620,7 @@
   <data name="Session_DbgLinePeripheralFmt" xml:space="preserve"><value>Input/Audio: Mode {0} - Locked={1} - VirtualSpk={2} - VirtualMic={3}</value></data>
   <data name="Nav_Account" xml:space="preserve"><value>Account</value></data>
   <data name="Session_WhoControllingWhomFmt" xml:space="preserve"><value>{0} is controlling {1}</value></data>
+  <data name="Session_ControllingOverlayFmt" xml:space="preserve"><value>{0}&#x0a;is controlling {1}</value></data>
   <data name="Conn_AccountRequired" xml:space="preserve"><value>Only signed-in unlocked accounts can initiate remote control; being controlled does not require signing in</value></data>
   <data name="Conn_BlacklistedByHost" xml:space="preserve"><value>The host account has blacklisted your account; connection refused</value></data>
   <data name="Conn_CaptchaRequired" xml:space="preserve"><value>Please complete the security verification to continue</value></data>

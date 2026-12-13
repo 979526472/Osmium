@@ -370,9 +370,8 @@ public sealed partial class RemoteHomePage : Page
                 whom = string.IsNullOrWhiteSpace(info.HostDisplayName) ? localName : info.HostDisplayName;
             }
 
-            string headline = LocalizationService.Format("Session_WhoControllingWhomFmt", who, whom);
-            ActiveHostBannerTitle.Text = headline;
-            HostControllingTitleText.Text = headline;
+            ActiveHostBannerTitle.Text = LocalizationService.Format("Session_WhoControllingWhomFmt", who, whom);
+            HostControllingTitleText.Text = LocalizationService.Format("Session_ControllingOverlayFmt", who, whom);
             BlacklistHostControllerBtn.Visibility =
                 App.Engine.AccountService.IsLoggedIn &&
                 !string.IsNullOrWhiteSpace(info.ControllerUserId) &&

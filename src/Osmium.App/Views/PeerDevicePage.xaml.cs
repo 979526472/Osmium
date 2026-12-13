@@ -373,9 +373,7 @@ public sealed partial class PeerDevicePage : Page
                     : dev.DeviceName;
             }
 
-            string whoWhomText = LocalizationService.Format("Session_WhoControllingWhomFmt", who, whom);
-
-            ActivePeerBannerTitle.Text = whoWhomText;
+            ActivePeerBannerTitle.Text = LocalizationService.Format("Session_WhoControllingWhomFmt", who, whom);
             ActivePeerBannerMessage.Text = !string.IsNullOrWhiteSpace(dev.ControllerDeviceId)
                 ? DeviceIdentity.FormatDeviceId(dev.ControllerDeviceId)
                 : dev.DeviceName;
@@ -385,7 +383,7 @@ public sealed partial class PeerDevicePage : Page
                 ActivePeerBanner.Visibility = Visibility.Visible;
             }
 
-            PeerControllingTitleText.Text = whoWhomText;
+            PeerControllingTitleText.Text = LocalizationService.Format("Session_ControllingOverlayFmt", who, whom);
         }
         else
         {

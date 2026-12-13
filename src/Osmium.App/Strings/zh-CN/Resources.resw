@@ -620,6 +620,7 @@
   <data name="Session_DbgLinePeripheralFmt" xml:space="preserve"><value>鼠标 / 外设   : 模式{0} - 锁定={1} - 虚拟扬声器={2} - 虚拟麦={3}</value></data>
   <data name="Nav_Account" xml:space="preserve"><value>账户管理</value></data>
   <data name="Session_WhoControllingWhomFmt" xml:space="preserve"><value>{0}正在远控{1}</value></data>
+  <data name="Session_ControllingOverlayFmt" xml:space="preserve"><value>{0}&#x0a;正在远控{1}</value></data>
   <data name="Conn_AccountRequired" xml:space="preserve"><value>请先登录账号后再发起远程控制（被控端无需登录）</value></data>
   <data name="Conn_BlacklistedByHost" xml:space="preserve"><value>被控端账户已将您拉黑，无法发起远程控制</value></data>
   <data name="Conn_CaptchaRequired" xml:space="preserve"><value>为保障连接安全，请先完成安全验证</value></data>

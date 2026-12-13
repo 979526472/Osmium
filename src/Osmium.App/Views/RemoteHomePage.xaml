@@ -147,7 +147,7 @@
                                 IsHitTestVisible="False">
                             <StackPanel HorizontalAlignment="Center"
                                         VerticalAlignment="Center"
-                                        Spacing="6">
+                                        Spacing="14">
                                 <TextBlock x:Name="HostControllingTitleText"
                                            FontSize="22"
                                            FontWeight="SemiBold"
