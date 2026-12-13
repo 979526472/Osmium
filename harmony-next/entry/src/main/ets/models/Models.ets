@@ -16,6 +16,8 @@ export interface DeviceJson {
   isOnline?: boolean;
   allow_remote?: boolean;
   allowRemote?: boolean;
+  allow_input?: boolean;
+  allowInput?: boolean;
   allow_remote_power?: boolean;
   allowRemotePower?: boolean;
   allow_quick_launch?: boolean;
@@ -36,6 +38,8 @@ export interface QuickAppJson {
   name?: string;
   exe_path?: string;
   exePath?: string;
+  allow_remote?: boolean;
+  allowRemote?: boolean;
   device_online?: boolean;
   deviceOnline?: boolean;
   allow_quick_launch?: boolean;
@@ -225,6 +229,7 @@ export class Device {
   lastIp: string = '';
   isOnline: boolean = false;
   allowRemote: boolean = true;
+  allowInput: boolean = true;
   allowRemotePower: boolean = false;
   allowQuickLaunch: boolean = false;
   supportsRemoteUpdate: boolean = false;
@@ -249,6 +254,11 @@ export class Device {
   isComputer(): boolean {
     const lower = this.osVersion.toLowerCase();
     return !(lower.includes('android') || lower.includes('ios') || lower.includes('harmonyos'));
+  }
+
+  connectionHint(): string {
+    if (!this.allowRemote) return '远程控制已关闭';
+    return this.allowInput ? '' : '开始观看';
   }
 
   statusText(lang: string = ''): string {
@@ -307,6 +317,7 @@ export class Device {
     device.lastIp = ip === undefined || ip === null ? '' : ip.toString();
     device.isOnline = json.is_online === true || json.isOnline === true;
     device.allowRemote = !(json.allow_remote === false || json.allowRemote === false);
+    device.allowInput = !(json.allow_input === false || json.allowInput === false);
     device.allowRemotePower = json.allow_remote_power === true || json.allowRemotePower === true;
     device.allowQuickLaunch = json.allow_quick_launch === true || json.allowQuickLaunch === true;
     device.supportsRemoteUpdate = json.supports_remote_update === true;
@@ -329,6 +340,7 @@ export class Device {
       last_ip: this.lastIp,
       is_online: this.isOnline,
       allow_remote: this.allowRemote,
+      allow_input: this.allowInput,
       allow_remote_power: this.allowRemotePower,
       allow_quick_launch: this.allowQuickLaunch,
       supports_remote_update: this.supportsRemoteUpdate,
@@ -412,28 +424,22 @@ export class HistoryEntry {
   sameAccount: boolean = true;
   lastConnectedAt: number = 0;
 
-  toJson(): string {
-    return JSON.stringify(this);
-  }
-
-  static fromJson(text: string): HistoryEntry | null {
-    try {
-      const raw = JSON.parse(text) as HistoryEntry;
-      const entry = new HistoryEntry();
-      entry.deviceId = raw.deviceId === undefined ? '' : raw.deviceId;
-      entry.deviceName = raw.deviceName === undefined ? '' : raw.deviceName;
-      entry.accessCode = raw.accessCode === undefined ? '' : raw.accessCode;
-      entry.sameAccount = raw.sameAccount !== false;
-      entry.lastConnectedAt = raw.lastConnectedAt === undefined ? 0 : raw.lastConnectedAt;
-      return entry;
-    } catch (e) {
-      return null;
-    }
+  static copy(raw: HistoryEntry): HistoryEntry {
+    const entry = new HistoryEntry();
+    entry.deviceId = raw.deviceId;
+    entry.deviceName = raw.deviceName;
+    entry.accessCode = raw.accessCode === undefined || raw.accessCode === null ? '' : raw.accessCode;
+    entry.sameAccount = raw.sameAccount === true;
+    entry.lastConnectedAt = raw.lastConnectedAt;
+    return entry;
   }
 }
 
 export class QuickApp {
   id: string = '';
+  userId: string = '';
+  exePath: string = '';
+  allowed: boolean = false;
   name: string = '';
   deviceId: string = '';
   deviceName: string = '';
@@ -443,6 +449,12 @@ export class QuickApp {
   colorA: string = '#0A59F7';
   colorB: string = '#4C8DFF';
   online: boolean = true;
+
+  static canLaunch(app: QuickApp, host: Device | undefined, userId: string): boolean {
+    return host !== undefined && userId.length > 0 && app.userId === userId && app.allowed && app.online &&
+      app.id.length > 0 && app.exePath.length > 0 && host.isOnline &&
+      host.allowQuickLaunch && host.allowRemote && !host.isBeingControlled;
+  }
 
   static demoList(): QuickApp[] {
     const list: QuickApp[] = [];
@@ -477,11 +489,14 @@ export class QuickApp {
 }
 
 export class SessionParams {
+  static readonly maxStreamFps: number = 180;
+
   deviceId: string = '';
   deviceName: string = '';
   accessCode: string = '';
   sameAccount: boolean = true;
   viewOnly: boolean = false;
+  quickApp: QuickApp | null = null;
 
   static fromObject(raw: Object | undefined): SessionParams {
     const params = new SessionParams();
@@ -494,6 +509,7 @@ export class SessionParams {
     params.accessCode = obj.accessCode === undefined ? '' : obj.accessCode;
     params.sameAccount = obj.sameAccount !== false;
     params.viewOnly = obj.viewOnly === true;
+    params.quickApp = obj.quickApp ?? null;
     return params;
   }
 }

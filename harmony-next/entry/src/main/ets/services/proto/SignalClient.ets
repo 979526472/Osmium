@@ -1,6 +1,8 @@
 import { webSocket } from '@kit.NetworkKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { PROTOCOL_VERSION } from '../../common/ProtocolVersion';
+import { QuickApp } from '../../models/Models';
 import { Store } from '../Store';
 import { DeviceIdentity } from '../DeviceIdentity';
 
@@ -25,6 +27,8 @@ export class ConnectChallengeInfo {
   hostChallengeNonce: string = '';
   enableEncryption: boolean = true;
   boundAuth: boolean = false;
+  viewOnly: boolean = false;
+  relayOnly: boolean = false;
   sameAccountAuthSecret: string = '';
   stunHost: string = '';
   stunPort: number = 0;
@@ -72,6 +76,10 @@ export class HostIncomingInfo {
 }
 
 interface SignalMessage {
+  requestId?: string;
+  status?: string;
+  ok?: boolean;
+  userId?: string;
   type?: string;
   sessionId?: string;
   deviceId?: string;
@@ -110,6 +118,12 @@ interface SignalMessage {
   sameAccountVerified?: boolean;
   viewOnlyRequested?: boolean;
   hostVersion?: string;
+  viewOnly?: boolean;
+  relayOnly?: boolean;
+  targetDeviceId?: string;
+  appId?: string;
+  exePath?: string;
+  appName?: string;
 }
 
 interface RegisterMessage {
@@ -135,6 +149,21 @@ interface PingMessage {
   type: string;
   clientTs: number;
   sessionIds: string[];
+}
+
+interface QuickLaunchStartMessage {
+  type: string;
+  requestId: string;
+  targetDeviceId: string;
+  appId: string;
+  exePath: string;
+  appName: string;
+}
+
+interface QuickLaunchCancelMessage {
+  type: string;
+  requestId: string;
+  targetDeviceId: string;
 }
 
 interface ConnectRequestMessage {
@@ -213,7 +242,6 @@ interface HostRejectMessage {
 }
 
 const SIGNAL_URL: string = 'wss://api.osmiumremote.org';
-const PROTOCOL_VERSION: string = '1.3.1.0';
 const PING_INTERVAL_MS: number = 10000;
 const REGISTER_TIMEOUT_MS: number = 5000;
 const MAX_RECONNECT_DELAY_MS: number = 15000;
@@ -238,6 +266,7 @@ export class SignalClient {
   private reconnectDelay: number = 1000;
   private liveSessionId: string = '';
   private supportsSessionEndAck: boolean = false;
+  private pendingLaunch: ((reply: SignalMessage | null) => void) | null = null;
   private pendingEnd: SessionEndMessage | null = null;
   private endTimer: number = -1;
 
@@ -261,6 +290,7 @@ export class SignalClient {
   onSessionEnd: ((sessionId: string, reason: string, peerOffline: boolean) => void) | null = null;
   onFatal: ((message: string) => void) | null = null;
   onIncomingConnect: ((info: HostIncomingInfo) => void) | null = null;
+  onAccountRevoked: ((userId: string) => void) | null = null;
   onConnectAuth: ((info: ConnectAuthInfo) => void) | null = null;
 
   constructor(deviceId: string, deviceSecret: string, deviceName: string, ltoken: string) {
@@ -313,6 +343,7 @@ export class SignalClient {
   }
 
   stop(): void {
+    this.pendingLaunch?.(null);
     this.running = false;
     this.registered = false;
     this.clearTimers();
@@ -337,6 +368,31 @@ export class SignalClient {
     if (this.onStateChange !== null) {
       this.onStateChange(false, '已断开');
     }
+  }
+
+  launchApp(requestId: string, targetDeviceId: string, app: QuickApp): Promise<boolean> {
+    if (!this.registered || this.pendingLaunch !== null) return Promise.resolve(false);
+    const message: QuickLaunchStartMessage = {
+      type: 'quick_launch_start_req', requestId: requestId, targetDeviceId: targetDeviceId,
+      appId: app.id, exePath: app.exePath, appName: app.name
+    };
+    return new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => this.pendingLaunch?.(null), 42000);
+      this.pendingLaunch = (reply: SignalMessage | null) => {
+        if (reply !== null && (reply.requestId !== requestId || reply.status === 'launching' ||
+          (reply.hostDeviceId !== undefined && reply.hostDeviceId !== targetDeviceId))) return;
+        this.pendingLaunch = null;
+        clearTimeout(timer);
+        if (reply === null) {
+          const cancel: QuickLaunchCancelMessage = {
+            type: 'quick_launch_cancel', requestId: requestId, targetDeviceId: targetDeviceId
+          };
+          this.sendJson(cancel);
+        }
+        resolve(reply !== null && reply.hostDeviceId === targetDeviceId && reply.ok === true && reply.status === 'ready');
+      };
+      if (!this.sendJson(message)) this.pendingLaunch?.(null);
+    });
   }
 
   sendConnectRequest(sessionId: string, targetDeviceId: string, clientPublicKey: string,
@@ -657,6 +713,10 @@ export class SignalClient {
       case 'auth_updated': {
         break;
       }
+      case 'quick_launch_start_res': {
+        this.pendingLaunch?.(root);
+        break;
+      }
       case 'incoming_connect': {
         const incoming = new HostIncomingInfo();
         incoming.sessionId = root.sessionId === undefined ? '' : root.sessionId;
@@ -671,6 +731,10 @@ export class SignalClient {
         if (this.onIncomingConnect !== null) {
           this.onIncomingConnect(incoming);
         }
+        break;
+      }
+      case 'account_revoked': {
+        this.onAccountRevoked?.(root.userId ?? '');
         break;
       }
       case 'connect_auth': {
@@ -695,6 +759,8 @@ export class SignalClient {
         info.hostChallengeNonce = root.hostChallengeNonce === undefined ? '' : root.hostChallengeNonce;
         info.enableEncryption = root.enableEncryption !== false;
         info.boundAuth = root.boundAuth === true;
+        info.viewOnly = root.viewOnly === true;
+        info.relayOnly = root.relayOnly === true;
         info.sameAccountAuthSecret = root.sameAccountAuthSecret === undefined ? '' : root.sameAccountAuthSecret;
         info.stunHost = root.stunHost === undefined || root.stunHost.length === 0 ? this.lastStunHost : root.stunHost;
         info.stunPort = root.stunPort === undefined || root.stunPort === 0 ? this.lastStunPort : root.stunPort;

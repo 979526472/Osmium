@@ -129,8 +129,7 @@ struct Index {
       // challenge. Drop it so the user is asked to sign in again.
       Store.saveSession(null);
       Store.clearDevices();
-      this.session = null;
-      this.showLogin = true;
+      this.showSignedOut();
       return;
     }
     this.session = saved;
@@ -229,15 +228,18 @@ struct Index {
   }
 
   private openSession(deviceId: string, deviceName: string, accessCode: string, sameAccount: boolean,
-    viewOnly: boolean = false): void {
+    viewOnly: boolean = false, quickApp: QuickApp | null = null): void {
     // A controller session owns the signaling socket; let the host presence go
     // offline until the user returns to the shell.
     HostService.shared().stop(true);
+    const known = DeviceIdentity.findOnlineDevice(this.devices, deviceId);
+    if (known?.allowRemote === false) return;
     const entry = new HistoryEntry();
     entry.deviceId = deviceId;
     entry.deviceName = deviceName;
     entry.accessCode = accessCode;
-    entry.sameAccount = sameAccount;
+    entry.sameAccount = sameAccount && (accessCode.trim().length === 0 ||
+      DeviceIdentity.findDevice(this.devices, deviceId) !== undefined);
     entry.lastConnectedAt = Math.floor(Date.now() / 1000);
     Store.addHistory(entry);
     this.history = Store.loadHistory();
@@ -247,8 +249,21 @@ struct Index {
     params.deviceName = deviceName;
     params.accessCode = accessCode;
     params.sameAccount = sameAccount;
-    params.viewOnly = viewOnly;
+    params.viewOnly = viewOnly || known?.allowInput === false;
+    params.quickApp = quickApp;
     router.pushUrl({ url: 'pages/SessionPage', params: params });
+  }
+
+  private launchApp(selected: QuickApp): void {
+    // A tile can survive a refresh that changes its executable or permissions.
+    const app = this.apps.find((item: QuickApp) =>
+      item.id === selected.id && item.deviceId === selected.deviceId);
+    const host = DeviceIdentity.findDevice(this.devices, selected.deviceId);
+    if (!app || !host || !QuickApp.canLaunch(app, host, this.session?.userId ?? '')) {
+      this.toast(this.tr('无法启动所选应用'));
+      return;
+    }
+    this.openSession(app.deviceId, host.displayName(), '', true, !host.allowInput, app);
   }
 
   private connectDevice(device: Device): void {
@@ -294,6 +309,17 @@ struct Index {
     }
     const context = getContext(this) as common.UIAbilityContext;
     ThemeManager.apply(next, context);
+  }
+
+  private showSignedOut(): void {
+    this.session = null;
+    this.loadingDevices = false;
+    this.loadingApps = false;
+    this.devices = [];
+    this.apps = [];
+    this.history = [];
+    this.showActions = false;
+    this.showLogin = true;
   }
 
   private logout(): void {
@@ -453,6 +479,7 @@ struct Index {
 
   private onLoginSuccess(session: AccountSession): void {
     this.session = session;
+    this.history = Store.loadHistory();
     this.showLogin = false;
     this.syncSystemBars();
     this.toast(this.trf('欢迎回来，{0}', session.displayName()));
@@ -823,14 +850,14 @@ struct Index {
               })
 
               QuickLaunchView({
+                userId: this.session?.userId ?? '',
                 isDark: this.isDark,
                 vpWidth: this.vpWidth,
                 apps: this.apps,
+                devices: this.devices,
                 loading: this.loadingApps,
                 error: this.appError,
-                onLaunch: (app: QuickApp) => {
-                  this.openSession(app.deviceId, app.deviceName, '', true);
-                },
+                onLaunch: (app: QuickApp) => this.launchApp(app),
                 onRefresh: () => {
                   this.reload(true);
                 }
@@ -844,7 +871,11 @@ struct Index {
                   this.openSession(deviceId, this.tr('远程设备'), accessCode, sameAccount, viewOnly);
                 },
                 onScan: () => router.pushUrl({ url: 'pages/QrScanPage' }),
-                onRemoveHistory: (entry: HistoryEntry) => this.removeHistory(entry)
+                onRemoveHistory: (entry: HistoryEntry) => this.removeHistory(entry),
+                onClearHistory: () => {
+                  Store.clearHistory();
+                  this.history = [];
+                }
               })
 
               MeView({

@@ -1,3 +1,4 @@
+import { Device } from '../models/Models';
 import { Store } from './Store';
 
 /**
@@ -57,6 +58,17 @@ export class DeviceIdentity {
       }
     }
     return out;
+  }
+
+  static findDevice(devices: Device[], raw: string): Device | undefined {
+    const id = DeviceIdentity.normalize(raw);
+    return devices.find((device: Device) => DeviceIdentity.normalize(device.deviceId) === id);
+  }
+
+  // Offline snapshots contain false permission flags even when the host allows control.
+  static findOnlineDevice(devices: Device[], raw: string): Device | undefined {
+    const device = DeviceIdentity.findDevice(devices, raw);
+    return device?.isOnline ? device : undefined;
   }
 
   static isNineDigits(raw: string): boolean {

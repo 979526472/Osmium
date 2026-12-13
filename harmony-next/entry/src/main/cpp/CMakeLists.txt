@@ -1,0 +1,30 @@
+cmake_minimum_required(VERSION 3.16)
+project(osmiumaudio LANGUAGES C)
+
+# Catch peer-version drift when building from the complete checkout.
+set(harmony_version "${CMAKE_CURRENT_SOURCE_DIR}/../ets/common/ProtocolVersion.ets")
+set(mobile_version "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../mobile/lib/core/constants/osmium_constants.dart")
+if(EXISTS "${mobile_version}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${harmony_version}" "${mobile_version}")
+    file(STRINGS "${harmony_version}" harmony_line REGEX "PROTOCOL_VERSION: string = ")
+    file(STRINGS "${mobile_version}" mobile_line REGEX "String protocolVersion = ")
+    string(REGEX MATCH "[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+" harmony_protocol "${harmony_line}")
+    string(REGEX MATCH "[0-9]+[.][0-9]+[.][0-9]+[.][0-9]+" mobile_protocol "${mobile_line}")
+    if(NOT harmony_protocol OR NOT harmony_protocol STREQUAL mobile_protocol)
+        message(FATAL_ERROR "Review wire compatibility before updating the HarmonyOS protocol version to match mobile")
+    endif()
+endif()
+
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(OPUS_BUILD_SHARED_LIBRARY OFF CACHE BOOL "" FORCE)
+set(OPUS_BUILD_TESTING OFF CACHE BOOL "" FORCE)
+set(OPUS_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
+set(OPUS_INSTALL_PKG_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
+set(OPUS_INSTALL_CMAKE_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
+add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../../../../native/deps/opus" opus EXCLUDE_FROM_ALL)
+add_library(osmiumaudio SHARED osmiumaudio.c)
+target_link_libraries(osmiumaudio PRIVATE opus libace_napi.z.so)
+
+add_library(osmiumdec SHARED osmiumdec.c)
+target_link_libraries(osmiumdec PRIVATE libace_napi.z.so libhilog_ndk.z.so libnative_window.so
+    libnative_media_vdec.so libnative_media_codecbase.so libnative_media_core.so)

@@ -10,7 +10,7 @@ import { ThemeManager } from '../services/ThemeManager';
 import { DeviceIdentity } from '../services/DeviceIdentity';
 import { OsmiumApi } from '../services/OsmiumApi';
 import { AppLock } from '../services/AppLock';
-import { Device } from '../models/Models';
+import { Device, SessionParams } from '../models/Models';
 
 @Entry
 @Component
@@ -438,6 +438,20 @@ struct SettingsPage {
               })
             })
             ValueRow({
+              icon: 'timer',
+              title: '帧率',
+              value: Math.round(this.fps).toString() + ' FPS',
+              isDark: this.isDark,
+              onTap: () => {
+                const options = ['30', '60', '90', '120', '144', '165', SessionParams.maxStreamFps.toString()];
+                this.choose(options, this.indexOf(options, Math.round(this.fps).toString()), (value: string) => {
+                  const parsed = Number(value);
+                  this.fps = Number.isNaN(parsed) ? 60 : parsed;
+                  Store.setNumber('fps', this.fps);
+                });
+              }
+            })
+            ValueRow({
               icon: 'cpu',
               title: '编解码器',
               value: this.codec,
@@ -492,7 +506,7 @@ struct SettingsPage {
               valueText: Math.round(this.fps).toString() + ' FPS',
               value: this.fps,
               minValue: 24,
-              maxValue: 165,
+              maxValue: SessionParams.maxStreamFps,
               step: 1,
               accent: C.brand,
               isDark: this.isDark,

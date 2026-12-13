@@ -1,6 +1,6 @@
 import { connection } from '@kit.NetworkKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { AccountSession } from '../models/Models';
+import { AccountSession, QuickApp, SessionParams } from '../models/Models';
 import { Store } from './Store';
 import { DeviceIdentity } from './DeviceIdentity';
 import { OsmiumApi } from './OsmiumApi';
@@ -162,7 +162,9 @@ export class SessionController {
   private statsTimer: number = -1;
   private idrTimer: number = -1;
   private idrRepeatTimer: number = -1;
-  private pingSentAt: number = 0;
+  private lastPongTimestampUs: number = 0;
+  private feedbackRttMs: number = 0;
+  private lastAudioPingUs: number = 0;
 
   private snapshot: SessionSnapshot = new SessionSnapshot();
   private negotiated: boolean = false;
@@ -276,8 +278,11 @@ export class SessionController {
   private static recommendedBitrateKbps(width: number, height: number, fps: number): number {
     const effW = width > 0 ? width : 1920;
     const effH = height > 0 ? height : 1080;
-    const fpsFactor = (fps <= 60 ? fps : Math.sqrt(fps / 60) * 60) / 30;
     const pixels = effW * effH;
+    const highResWeight = Math.min(1, Math.max(0, (pixels - 1920 * 1080) / (2560 * 1440 - 1920 * 1080)));
+    const linearFpsLimit = 60 + 120 * highResWeight;
+    const fpsFactor = fps <= linearFpsLimit ? fps / 30 :
+      linearFpsLimit / 30 * Math.pow(fps / linearFpsLimit, 0.75);
     const limits: number[] = [640 * 360, 854 * 480, 1280 * 720, 1920 * 1080,
       2560 * 1440, 3840 * 2160, 5120 * 2880, 7680 * 4320];
     const factors: number[] = [1, 2, 5, 10, 20, 40, 65, 120];
@@ -303,8 +308,7 @@ export class SessionController {
     return kbps;
   }
 
-  async start(deviceId: string, deviceName: string, accessCode: string, sameAccount: boolean,
-    width: number, height: number, fps: number, codecPreference: number,
+  async start(params: SessionParams, width: number, height: number, fps: number, codecPreference: number,
     bitrateKbps: number = 0, viewOnly: boolean = false): Promise<void> {
     /* A host accepts only one session; drop any previous controller first so a
        stale instance cannot keep the host busy. */
@@ -313,10 +317,10 @@ export class SessionController {
       previous.stop();
     }
     SessionController.activeSession = this;
-    this.config.deviceId = DeviceIdentity.normalize(deviceId);
-    this.config.deviceName = deviceName;
-    this.config.accessCode = accessCode;
-    this.config.sameAccount = sameAccount;
+    this.config.deviceId = DeviceIdentity.normalize(params.deviceId);
+    this.config.deviceName = params.deviceName;
+    this.config.accessCode = params.accessCode;
+    this.config.sameAccount = params.sameAccount;
     this.config.viewOnly = viewOnly;
     this.config.width = width > 0 ? width : 1920;
     this.config.height = height > 0 ? height : 1080;
@@ -334,6 +338,19 @@ export class SessionController {
       return;
     }
 
+    // Scanned codes and manually entered IDs can bypass the device card.
+    const known = DeviceIdentity.findOnlineDevice(Store.loadDevices(), this.config.deviceId);
+    if (known?.allowRemote === false) {
+      this.fail('远程控制已关闭');
+      return;
+    }
+    this.config.viewOnly = viewOnly || known?.allowInput === false;
+
+    // Never bypass a saved relay-only preference with a direct connection.
+    if (Store.getBool('relayOnly', false)) {
+      this.fail('此版本仅支持直连，请在设置中关闭“仅使用中继”后重试');
+      return;
+    }
     this.phase('requesting', '正在确认账号状态');
     let session = Store.loadSession();
     if (session === null || session.isDemo || session.ltoken.length === 0) {
@@ -343,11 +360,14 @@ export class SessionController {
     if (!session.isLtokenValid()) {
       this.phase('requesting', '正在刷新登录状态');
       const refreshed = await OsmiumApi.refreshLtoken(session, true);
-      session = Store.loadSession();
-      if (session === null || session.ltoken.length === 0) {
+      if (this.closing) return;
+      const current = Store.loadSession();
+      if (current === null || current.ltoken.length === 0 ||
+        (params.quickApp !== null && !this.sameLaunchLogin(session, current))) {
         this.fail('登录状态已失效，请重新登录');
         return;
       }
+      session = current;
       if (!refreshed && !session.isLtokenValid()) {
         const reason = OsmiumApi.lastRefreshFailure();
         this.fail(reason.length > 0 ? reason : '登录状态刷新失败，请稍后重试');
@@ -422,6 +442,25 @@ export class SessionController {
     if (!registered) {
       this.fail('无法连接 Osmium 信令服务器');
       return;
+    }
+
+    const app = params.quickApp;
+    if (app !== null) {
+      if (!params.sameAccount || !known || !QuickApp.canLaunch(app, known, session.userId) ||
+        DeviceIdentity.normalize(app.deviceId) !== this.config.deviceId || !this.syncLaunchLogin(signal)) {
+        this.fail('无法启动所选应用');
+        return;
+      }
+      this.phase('requesting', '正在等待应用就绪');
+      const ready = await signal.launchApp(Bytes.hex(Crypto.randomBytes(16), true), this.config.deviceId, app);
+      if (this.closing) return;
+      if (!ready || !this.syncLaunchLogin(signal)) {
+        this.fail('无法启动所选应用');
+        return;
+      }
+      // Retrying the desktop handshake must not start a second instance.
+      params.quickApp = null;
+      this.phase('requesting', '正在联络目标主机');
     }
 
     const publicKey = Bytes.base64(keyPair.pubSpki);
@@ -512,6 +551,23 @@ export class SessionController {
     return null;
   }
 
+  private sameLaunchLogin(started: AccountSession, current: AccountSession): boolean {
+    return !current.isDemo && current.userId === started.userId &&
+      (current.ltoken === started.ltoken || (started.stoken.length > 0 && current.stoken === started.stoken));
+  }
+
+  private syncLaunchLogin(signal: SignalClient): boolean {
+    const current = Store.loadSession();
+    const started = this.session;
+    if (!current || !started || !current.ltoken || !this.sameLaunchLogin(started, current)) return false;
+    // A refresh rotates the short-lived token. A new sign-in replaces the long-lived one too.
+    if (current.ltoken !== started.ltoken) {
+      this.session = current;
+      signal.setLtoken(current.ltoken);
+    }
+    return true;
+  }
+
   private handleRegistered(info: RegisteredInfo): void {
     const resolve = this.registeredResolver;
     this.registeredResolver = null;
@@ -528,6 +584,12 @@ export class SessionController {
   }
 
   private async continueWithChallenge(challenge: ConnectChallengeInfo): Promise<void> {
+    // A challenge can tighten the requested mode, never grant input for this session.
+    this.config.viewOnly = this.config.viewOnly || challenge.viewOnly;
+    if (challenge.relayOnly) {
+      this.fail('此版本仅支持直连，无法使用中继');
+      return;
+    }
     if (!challenge.enableEncryption) {
       this.fail('主机未启用加密传输，暂不支持');
       return;
@@ -730,11 +792,15 @@ export class SessionController {
   private startRuntime(): void {
     this.lastStatsAt = Date.now();
     this.lastPeerPacketAt = this.lastStatsAt;
+    this.lastPongTimestampUs = 0;
+    this.feedbackRttMs = 0;
+    this.lastAudioPingUs = 0;
     this.frameCountWindow = 0;
     this.byteCountWindow = 0;
+    this.sendPing();
     this.pingTimer = setInterval(() => {
       this.sendPing();
-    }, 2000);
+    }, 250);
     this.statsTimer = setInterval(() => {
       this.publishStats();
     }, 1000);
@@ -760,8 +826,9 @@ export class SessionController {
     if (transport === null || this.closing) {
       return;
     }
-    this.pingSentAt = nowUs();
-    transport.sendApp(WireCodec.buildPing(this.pingSentAt));
+    const sentAt = nowUs();
+    transport.sendApp(WireCodec.buildPing(sentAt, this.feedbackRttMs, transport.sampleLossPermille()));
+    this.feedbackRttMs = 0;
   }
 
   private requestKeyFrame(): void {
@@ -822,11 +889,13 @@ export class SessionController {
       return;
     }
     if (type === Wire.APP_PONG) {
-      if (this.pingSentAt > 0) {
-        const rtt = (nowUs() - this.pingSentAt) / 1000;
-        this.pingSentAt = 0;
-        if (rtt > 0 && rtt < 5000) {
-          this.rttSumMs += rtt;
+      if (payload.length >= 12) {
+        const sentAt = Bytes.readU64le(payload, 4);
+        const rtt = (nowUs() - sentAt) / 1000;
+        if (sentAt > this.lastPongTimestampUs && rtt >= 0 && rtt < 5000) {
+          this.lastPongTimestampUs = sentAt;
+          this.feedbackRttMs = Math.max(1, Math.round(rtt));
+          this.rttSumMs += this.feedbackRttMs;
           this.pingSamples++;
         }
       }
@@ -1043,17 +1112,27 @@ export class SessionController {
 
   private deliverFrame(parts: Array<Uint8Array | null>, isKey: boolean, codecId: number,
     width: number, height: number, captureUs: number): void {
-    const collected: Uint8Array[] = [];
     let total = 0;
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i];
       if (part === null) {
         return;
       }
-      collected.push(part);
       total += part.length;
     }
-    const frameData = Bytes.concat(collected);
+    const first = parts[0];
+    if (first === null || total === 0) return;
+    let frameData = first;
+    if (parts.length > 1) {
+      frameData = new Uint8Array(total);
+      let offset = 0;
+      for (let i = 0; i < parts.length; i++) {
+        const part = parts[i];
+        if (part === null) return;
+        frameData.set(part, offset);
+        offset += part.length;
+      }
+    }
 
     if (this.snapshot.width !== width || this.snapshot.height !== height ||
       this.snapshot.codecId !== codecId) {
@@ -1137,6 +1216,18 @@ export class SessionController {
   /** Ask the host for a fresh key frame (e.g. after a decoder reset). */
   requestIdr(): void {
     this.requestKeyFrame();
+  }
+
+  setVideoMode(width: number, height: number, fps: number): boolean {
+    const transport = this.transport;
+    if (transport === null || this.closing || !this.negotiated) return false;
+    const bitrate = this.config.bitrateKbps > 0 ? this.config.bitrateKbps :
+      SessionController.recommendedBitrateKbps(width, height, fps);
+    if (!transport.sendApp(WireCodec.buildVideoParams(width, height, fps, bitrate))) return false;
+    this.config.width = width;
+    this.config.height = height;
+    this.config.fps = fps;
+    return true;
   }
 
   setAudioEnabled(enabled: boolean): void {

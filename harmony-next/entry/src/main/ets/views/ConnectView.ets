@@ -26,6 +26,9 @@ export struct ConnectView {
   onRemoveHistory: (entry: HistoryEntry) => void = () => {
   };
 
+  onClearHistory: () => void = () => {
+  };
+
   @State idInput: string = '';
   @State accessCode: string = '';
   @State showAccess: boolean = false;

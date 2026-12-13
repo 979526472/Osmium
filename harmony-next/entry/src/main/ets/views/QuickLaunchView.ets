@@ -2,7 +2,8 @@ import { C, TextStyles } from '../common/Theme';
 import { AppIcon } from '../common/Icons';
 import { Layout } from '../common/Layout';
 import { T } from '../common/I18n';
-import { QuickApp } from '../models/Models';
+import { Device, QuickApp } from '../models/Models';
+import { DeviceIdentity } from '../services/DeviceIdentity';
 import { EmptyState, PageHeader } from '../components/Basics';
 
 /**
@@ -14,6 +15,8 @@ import { EmptyState, PageHeader } from '../components/Basics';
 export struct QuickLaunchView {
   @Link isDark: boolean;
   @Link apps: QuickApp[];
+  @Prop userId: string = '';
+  @Link devices: Device[];
   @Prop vpWidth: number = 360;
   @Prop loading: boolean = false;
   @Prop error: string = '';
@@ -31,6 +34,16 @@ export struct QuickLaunchView {
   }
 
   private categories: string[] = ['全部', '办公', '游戏', '设计', '娱乐', '工具'];
+
+  private canLaunch(app: QuickApp): boolean {
+    return QuickApp.canLaunch(app, DeviceIdentity.findDevice(this.devices, app.deviceId), this.userId);
+  }
+
+  private launchLabel(app: QuickApp): string {
+    if (!app.online) return app.deviceName;
+    const hint = DeviceIdentity.findOnlineDevice(this.devices, app.deviceId)?.connectionHint();
+    return hint ? this.tr(hint) + ' · ' + app.deviceName : app.deviceName;
+  }
 
   private filtered(): QuickApp[] {
     const result: QuickApp[] = [];
@@ -74,7 +87,7 @@ export struct QuickLaunchView {
         AppIcon({
           name: app.icon.length > 0 ? app.icon : 'grid',
           iconSize: 20,
-          color: app.online ? C.text2(this.isDark) : C.text4(this.isDark),
+          color: this.canLaunch(app) ? C.text2(this.isDark) : C.text4(this.isDark),
           strokeWidth: 1.7
         })
       }
@@ -87,7 +100,7 @@ export struct QuickLaunchView {
         Text(app.name)
           .fontSize(TextStyles.body)
           .fontWeight(FontWeight.Medium)
-          .fontColor(app.online ? C.text(this.isDark) : C.text3(this.isDark))
+          .fontColor(this.canLaunch(app) ? C.text(this.isDark) : C.text3(this.isDark))
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .width('100%')
@@ -102,7 +115,7 @@ export struct QuickLaunchView {
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
 
-      if (app.online) {
+      if (this.canLaunch(app)) {
         Stack() {
           AppIcon({ name: 'play', iconSize: 16, color: C.brand, strokeWidth: 2 })
         }
@@ -118,7 +131,7 @@ export struct QuickLaunchView {
     .height(68)
     .padding({ left: 16, right: 14 })
     .onClick(() => {
-      if (app.online) {
+      if (this.canLaunch(app)) {
         this.onLaunch(app);
       }
     })
