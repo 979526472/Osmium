@@ -2578,6 +2578,9 @@ class RemoteSessionController extends ChangeNotifier {
           unawaited(onDisconnectRequested?.call() ?? disconnect());
         }
         break;
+      case NativeDisplayRateEvent(:final metrics):
+        _sessionDebugLog?.record('display_rate', metrics);
+        break;
       case NativeSurfaceChangedEvent(:final surfaceHandleId):
         _surfaceHandleId = surfaceHandleId;
         engine.updateSurface(_sessionHandle, surfaceHandleId);
@@ -3073,7 +3076,6 @@ class RemoteSessionController extends ChangeNotifier {
 
   void _applyDisplayFrameRate(int textureId, int fps) {
     unawaited(platformBridge.setVideoFrameRate(textureId: textureId, fps: fps));
-    if (Platform.isAndroid) unawaited(platformBridge.setSessionFrameRate(fps));
   }
 
   void applySettings(OsmiumSettings next) {
@@ -3684,13 +3686,10 @@ class RemoteSessionController extends ChangeNotifier {
     _auxChannel = null;
 
     final textureId = _textureId;
-    if (textureId != null) {
-      unawaited(platformBridge.setVideoFrameRate(textureId: textureId, fps: 0));
-    }
+    final clearFrameRate = textureId == null
+        ? null
+        : platformBridge.setVideoFrameRate(textureId: textureId, fps: 0);
     final restoreOrientation = platformBridge.setOrientationLock(0);
-    final clearFrameRate = Platform.isAndroid
-        ? platformBridge.clearSessionFrameRate()
-        : null;
     _eventPollTimer?.cancel();
     _eventPollTimer = null;
     _hostDisplayScale = null;

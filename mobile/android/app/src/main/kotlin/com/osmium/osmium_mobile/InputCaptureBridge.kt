@@ -50,6 +50,10 @@ class InputCaptureBridge : EventChannel.StreamHandler, InputManager.InputDeviceL
         eventSink?.success(mapOf("kind" to "remote_disconnect_requested", "sessionId" to sessionId))
     }
 
+    fun emitDisplayRate(metrics: Map<String, Number>) {
+        eventSink?.success(mapOf("kind" to "display_rate", "metrics" to metrics))
+    }
+
     fun setPhysicalKeyboardKeys(scanCodes: Set<Int>, keyCodes: Set<Int>) {
         physicalKeyboardScanCodes = scanCodes
         physicalKeyboardKeyCodes = keyCodes
