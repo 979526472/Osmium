@@ -1,6 +1,4 @@
 using System.Runtime.InteropServices;
-using Microsoft.UI.Input;
-using WinRT;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Gdi;
@@ -13,62 +11,29 @@ internal static class Win32CursorHelper
     private const int IdcArrow = 32512;
     private const uint DibRgbColors = 0;
     private const uint BiRgb = 0;
-    private const int MaxBitmapCursorSide = 512;
-
-    private static readonly Guid IidInputCursorStaticsInterop = new("ac6f5065-90c4-46ce-beb7-05e138e54117");
-    
-    public static bool TryCreateMirroredSystemArrowCursor(out IntPtr hCursor, out InputCursor? inputCursor)
-    {
-        hCursor = IntPtr.Zero;
-        inputCursor = null;
-
-        IntPtr mirrored = CreateMirroredSystemArrowHCursor();
-        if (mirrored == IntPtr.Zero) return false;
-
-        try
-        {
-            InputCursor? created = CreateInputCursorFromHCursor(mirrored);
-            if (created == null)
-            {
-                DestroyCursor(mirrored);
-                return false;
-            }
-
-            hCursor = mirrored;
-            inputCursor = created;
-            return true;
-        }
-        catch
-        {
-            DestroyCursor(mirrored);
-            return false;
-        }
-    }
 
     public static void DestroyCursorHandle(IntPtr hCursor)
     {
-        if (hCursor != IntPtr.Zero)
-        {
-            DestroyCursor(hCursor);
-        }
+        if (hCursor == IntPtr.Zero) return;
+        if (IsCurrentCursor(hCursor))
+            PInvoke.SetCursor((HCURSOR)LoadCursorW(IntPtr.Zero, (IntPtr)IdcArrow));
+        DestroyCursor(hCursor);
     }
 
-    public static int GetBitmapMaskLength(int width, int height, int hotX, int hotY, bool hasColor, int length)
-    {
-        if (width is <= 0 or > MaxBitmapCursorSide || height is <= 0 or > MaxBitmapCursorSide ||
-            (uint)hotX >= (uint)width || (uint)hotY >= (uint)height) return 0;
+    public static bool IsCurrentCursor(IntPtr cursor) => (IntPtr)PInvoke.GetCursor() == cursor;
 
-        int maskBytes = ((width + 31) / 32) * 4 * height * (hasColor ? 1 : 2);
-        int colorBytes = hasColor ? width * height * 4 : 0;
-        return maskBytes + colorBytes == length ? maskBytes : 0;
+    public static int CursorSizeForDpi(uint dpi)
+    {
+        if (dpi == 0) dpi = 96;
+        int size = PInvoke.GetSystemMetricsForDpi(SYSTEM_METRICS_INDEX.SM_CXCURSOR, dpi);
+        return size > 0 ? size : (int)Math.Round(32.0 * dpi / 96);
     }
 
-    public static unsafe InputCursor? CreateBitmapCursor(ReadOnlySpan<byte> pixels, int width, int height,
-        int hotX, int hotY, bool hasColor, out IntPtr hCursor)
+    public static unsafe IntPtr CreateBitmapCursor(ReadOnlySpan<byte> pixels, int width, int height,
+        int hotX, int hotY, bool hasColor)
     {
-        hCursor = IntPtr.Zero;
-        int maskLength = GetBitmapMaskLength(width, height, hotX, hotY, hasColor, pixels.Length);
-        if (maskLength == 0) return null;
+        int maskLength = RemoteCursorImage.GetBitmapMaskLength(width, height, hotX, hotY, hasColor, pixels.Length);
+        if (maskLength == 0) return IntPtr.Zero;
 
         var maskInfo = new BitmapInfo1Bpp
         {
@@ -89,11 +54,10 @@ internal static class Win32CursorHelper
         if (mask == IntPtr.Zero || maskBits == null)
         {
             if (mask != IntPtr.Zero) DeleteObject(mask);
-            return null;
+            return IntPtr.Zero;
         }
 
         IntPtr color = IntPtr.Zero;
-        IntPtr cursor = IntPtr.Zero;
         try
         {
             pixels[..maskLength].CopyTo(new Span<byte>(maskBits, maskLength));
@@ -109,7 +73,7 @@ internal static class Win32CursorHelper
                     biCompression = BiRgb
                 };
                 color = CreateDIBSection(IntPtr.Zero, ref header, DibRgbColors, out IntPtr bits, IntPtr.Zero, 0);
-                if (color == IntPtr.Zero || bits == IntPtr.Zero) return null;
+                if (color == IntPtr.Zero || bits == IntPtr.Zero) return IntPtr.Zero;
                 pixels[maskLength..].CopyTo(new Span<byte>((void*)bits, pixels.Length - maskLength));
             }
 
@@ -120,46 +84,16 @@ internal static class Win32CursorHelper
                 hbmMask = mask,
                 hbmColor = color
             };
-            cursor = CreateIconIndirect(ref info);
-            hCursor = cursor;
-            cursor = IntPtr.Zero;
-            return CreateInputCursorFromHCursor(hCursor);
-        }
-        catch (Exception ex) when (ex is COMException or TypeLoadException or InvalidCastException)
-        {
-            return null;
+            return CreateIconIndirect(ref info);
         }
         finally
         {
-            DestroyCursorHandle(cursor);
             if (color != IntPtr.Zero) DeleteObject(color);
             DeleteObject(mask);
         }
     }
 
-    private static unsafe InputCursor? CreateInputCursorFromHCursor(IntPtr hCursor)
-    {
-        if (hCursor == IntPtr.Zero) return null;
-
-        using var factory = ActivationFactory.Get("Microsoft.UI.Input.InputCursor", IidInputCursorStaticsInterop);
-        IntPtr interopPtr = factory.ThisPtr;
-        if (interopPtr == IntPtr.Zero) return null;
-
-        var createFn = (delegate* unmanaged[Stdcall]<IntPtr, IntPtr, out IntPtr, int>)(*(IntPtr**)interopPtr)[6];
-        int hr = createFn(interopPtr, hCursor, out IntPtr cursorAbi);
-        if (hr < 0 || cursorAbi == IntPtr.Zero) return null;
-
-        try
-        {
-            return InputCursor.FromAbi(cursorAbi);
-        }
-        finally
-        {
-            Marshal.Release(cursorAbi);
-        }
-    }
-
-    private static unsafe IntPtr CreateMirroredSystemArrowHCursor()
+    public static unsafe IntPtr CreateMirroredSystemArrowHCursor()
     {
         IntPtr srcArrow = LoadCursorW(IntPtr.Zero, (IntPtr)IdcArrow);
         if (srcArrow == IntPtr.Zero) return IntPtr.Zero;

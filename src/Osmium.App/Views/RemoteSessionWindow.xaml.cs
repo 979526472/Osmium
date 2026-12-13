@@ -800,7 +800,11 @@ public sealed partial class RemoteSessionWindow : Window
                 SyncLocalMicState();
                 _lastStatsSampleTime = sampleTime;
                 int previousRoute = _latestStats.TransportRoute;
+                bool cursorGeometryChanged = _latestStats.VideoWidth != copy.VideoWidth ||
+                    _latestStats.VideoHeight != copy.VideoHeight || _latestStats.NativeWidth != copy.NativeWidth ||
+                    _latestStats.NativeHeight != copy.NativeHeight;
                 _latestStats = copy;
+                if (cursorGeometryChanged) RefreshRemoteCursorImage();
                 if (_pendingDisplaySwitchIndex >= 0)
                 {
                     ConfirmDisplaySwitch(_hostStatus);
@@ -942,6 +946,7 @@ public sealed partial class RemoteSessionWindow : Window
                                       previousVirtual?.Height != currentVirtual?.Height ||
                                       previousVirtual?.RefreshRate != currentVirtual?.RefreshRate;
             _hostStatus = dto;
+            if (nativeSizeChanged) RefreshRemoteCursorImage();
             UpdateLockPin();
             UpdateDesktopPair(displaysChanged: true);
             SyncSessionVirtualDisplayMenu();

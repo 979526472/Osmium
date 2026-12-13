@@ -737,7 +737,7 @@ public sealed partial class RemoteSessionWindow : Window
                 }
 
                 if (hwnd == win._hwnd &&
-                    (msg == WmDpiChanged ||
+                    (msg == WmDpiChanged || msg == WmDisplayChange ||
                      (msg == WmSettingChange && (uint)wParam.ToInt64() == SpiSetCursors)))
                 {
                     win.DispatcherQueue.TryEnqueue(() =>
@@ -803,6 +803,14 @@ public sealed partial class RemoteSessionWindow : Window
                         return res;
                     }
                 }
+                else if (win._activeRemoteBitmap != IntPtr.Zero &&
+                         msg is WmMouseMove or WmPointerUpdate or WmPointerEnter or WmMouseActivate)
+                {
+                    IntPtr result = CallWindowProc(entry.PrevWndProc, hwnd, msg, wParam, lParam);
+                    if (!Win32CursorHelper.IsCurrentCursor(win._activeRemoteBitmap))
+                        win.TrySetRemoteBitmapCursor();
+                    return result;
+                }
             }
 
             return CallWindowProc(entry.PrevWndProc, hwnd, msg, wParam, lParam);
@@ -842,6 +850,7 @@ public sealed partial class RemoteSessionWindow : Window
                 _cachedStreamWidth = sw;
                 _cachedStreamHeight = sh;
             }
+            RefreshRemoteCursorImage();
         }
         catch
         {

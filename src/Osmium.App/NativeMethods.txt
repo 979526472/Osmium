@@ -33,6 +33,7 @@ GetClassNameW
 GetClientRect
 GetClipCursor
 GetCurrentThreadId
+GetCursor
 GetCursorPos
 GetDC
 GetDIBits
@@ -49,6 +50,7 @@ GetParent
 GetRawInputData
 GetSystemMenu
 GetSystemMetrics
+GetSystemMetricsForDpi
 GetWindow
 GetWindowLongPtrW
 GetWindowLongW

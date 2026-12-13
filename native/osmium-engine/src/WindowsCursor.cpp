@@ -187,6 +187,20 @@ namespace osmium::cursor
             return candidateArea > currentArea ||
                 (candidateArea == currentArea && HasTranslucentEdges(candidate) && !HasTranslucentEdges(current));
         }
+
+        Image CaptureCursorImage(HCURSOR cursor, const CapturedCursorShape& capture, uint16_t shapeId)
+        {
+            if (!cursor) return Image{proto::kCursorShapeHidden};
+            const HCURSOR standard = shapeId == proto::kCursorShapeReverseArrow
+                ? nullptr : LoadCursorW(nullptr, MAKEINTRESOURCEW(shapeId));
+            if (cursor == standard) return Image{shapeId};
+
+            auto image = CaptureDxgiCursor(capture, shapeId);
+            auto source = CaptureGdiCursor(cursor, shapeId);
+            if (source && (!image || HasFinerCursorImage(*source, *image))) image = std::move(source);
+            if (!image || (standard && image == CaptureGdiCursor(standard, shapeId))) return Image{shapeId};
+            return std::move(*image);
+        }
     }
 
     ImageSender::~ImageSender()
@@ -226,16 +240,10 @@ namespace osmium::cursor
     void ImageSender::Update(OsmiumTransport& transport, uint64_t now, HCURSOR cursor,
                              const CapturedCursorShape& capture, uint16_t shapeId, uint64_t receivedRevision)
     {
-        if (m_LastCapture == 0 || cursor != m_Cursor ||
+        if (m_LastCapture == 0 || cursor != m_Cursor || shapeId != m_Image.shapeId ||
             (m_NextChunk == 0 && (capture.generation != m_SourceGeneration || now - m_LastCapture >= 500)))
         {
-            auto image = CaptureDxgiCursor(capture, shapeId);
-            if (cursor)
-            {
-                auto source = CaptureGdiCursor(cursor, shapeId);
-                if (source && (!image || HasFinerCursorImage(*source, *image))) image = std::move(source);
-            }
-            SetImage(image ? std::move(*image) : Image{shapeId});
+            SetImage(CaptureCursorImage(cursor, capture, shapeId));
             m_LastCapture = now;
             m_Cursor = cursor;
             m_SourceGeneration = capture.generation;
