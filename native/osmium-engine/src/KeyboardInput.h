@@ -10,6 +10,12 @@ namespace osmium::keyboard
 {
     inline constexpr uint16_t kInvalidKey = static_cast<uint16_t>(proto::kKeyboardKeyCount);
 
+    inline constexpr bool IsNumericKeypadScan(uint16_t scan)
+    {
+        return (scan >= 0x47 && scan <= 0x49) || (scan >= 0x4b && scan <= 0x4d) ||
+            (scan >= 0x4f && scan <= 0x53);
+    }
+
     inline constexpr uint16_t KeyIndex(uint16_t scan, uint16_t vk)
     {
         if (vk == 0 || vk >= 255) return kInvalidKey;

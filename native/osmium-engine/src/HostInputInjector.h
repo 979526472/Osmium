@@ -79,6 +79,7 @@ namespace osmium
         bool TryForwardReleaseAllToAgent();
 
         void InjectKey(const proto::InputKeyPayload& pkt);
+        void AlignNumLock(const proto::InputKeyboardKeyPayload& key);
         void InjectKeyboardKey(const proto::InputKeyboardKeyPayload& pkt);
         void InjectMouseButton(const proto::InputMouseButtonPayload& pkt);
         void InjectMouseClick(const proto::InputMouseClickPayload& pkt);
@@ -138,6 +139,8 @@ namespace osmium
             proto::InputKeyboardKeyPayload key;
             HeldInputRoute route;
         };
+        std::optional<bool> m_PendingNumLock;
+        uint64_t m_NumLockDeadline = 0;
 
         mutable std::mutex m_HeldMutex;
         HeldMouseButton m_HeldButtons[proto::kMouseButtonCount]{};

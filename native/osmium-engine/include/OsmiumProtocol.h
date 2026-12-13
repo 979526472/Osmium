@@ -90,6 +90,8 @@ namespace osmium::proto
     constexpr uint8_t kVideoFlagYuv444 = 0x02;
     constexpr uint8_t kVideoFlagDesktopPair = 0x04;
     constexpr uint8_t kAppFlagHasActionSeq = 0x01;
+    constexpr uint8_t kKeyboardFlagHasNumLock = 0x02;
+    constexpr uint8_t kKeyboardFlagNumLockOn = 0x04;
     // HostStatusJson echoes the completed ControlVirtualAudio sequence in reserved.
     constexpr uint8_t kHostStatusFlagMicActive = 0x02;
     constexpr uint8_t kVideoIdrFlagDecoderFailure = 0x02;

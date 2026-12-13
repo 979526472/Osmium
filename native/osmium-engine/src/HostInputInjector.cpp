@@ -624,17 +624,55 @@ namespace osmium
         return HandleKeyboardKey(pkt) ? HeldInputRoute::Local : HeldInputRoute::None;
     }
 
+    void HostInputInjector::AlignNumLock(const proto::InputKeyboardKeyPayload& key)
+    {
+        const bool desired = (key.hdr.flags & proto::kKeyboardFlagNumLockOn) != 0;
+        const auto state = GetKeyState(VK_NUMLOCK);
+        const bool actual = (state & 1) != 0;
+        const uint64_t now = GetTickCount64();
+        if (m_PendingNumLock == actual || now >= m_NumLockDeadline) m_PendingNumLock.reset();
+        if (m_PendingNumLock.value_or(actual) == desired || state < 0) return;
+
+        proto::InputKeyboardKeyPayload toggle = key;
+        toggle.hdr.flags = 0;
+        toggle.scanCode = 0xe045;
+        toggle.virtualKey = VK_NUMLOCK;
+        toggle.mapping = proto::KeyboardMapping::Physical;
+        toggle.edge = proto::KeyboardEdge::Down;
+        const auto route = RouteKeyboardKey(toggle, HeldInputRoute::None);
+        if (route == HeldInputRoute::None) return;
+        toggle.edge = proto::KeyboardEdge::Up;
+        RouteKeyboardKey(toggle, route);
+        m_PendingNumLock = desired;
+        m_NumLockDeadline = now + 350;
+    }
+
     void HostInputInjector::InjectKeyboardKey(const proto::InputKeyboardKeyPayload& pkt)
     {
         if (!keyboard::IsValid(pkt)) return;
         const uint16_t id = keyboard::KeyIndex(pkt.scanCode, pkt.virtualKey);
+        const bool syncNumLock = pkt.edge == proto::KeyboardEdge::Down &&
+            (pkt.hdr.flags & proto::kKeyboardFlagHasNumLock) &&
+            (pkt.virtualKey == VK_NUMLOCK || keyboard::IsNumericKeypadScan(pkt.scanCode));
+        if (syncNumLock)
+        {
+            MSG msg{};
+            PeekMessageW(&msg, nullptr, WM_KEYFIRST, WM_KEYLAST, PM_NOREMOVE | PM_NOYIELD);
+        }
         std::lock_guard<std::mutex> lock(m_HeldMutex);
         auto held = m_KeyboardKeys.find(id);
         if (pkt.edge == proto::KeyboardEdge::Down)
         {
             if (held != m_KeyboardKeys.end()) return;
-            const HeldInputRoute route = RouteKeyboardKey(pkt, HeldInputRoute::None);
-            if (route != HeldInputRoute::None) m_KeyboardKeys.emplace(id, HeldKeyboardKey{pkt, route});
+            auto key = pkt;
+            if (syncNumLock)
+            {
+                AlignNumLock(pkt);
+                if (pkt.virtualKey == VK_NUMLOCK) return;
+                key.hdr.flags &= static_cast<uint8_t>(~(proto::kKeyboardFlagHasNumLock | proto::kKeyboardFlagNumLockOn));
+            }
+            const HeldInputRoute route = RouteKeyboardKey(key, HeldInputRoute::None);
+            if (route != HeldInputRoute::None) m_KeyboardKeys.emplace(id, HeldKeyboardKey{key, route});
             return;
         }
         if (held == m_KeyboardKeys.end()) return;
@@ -806,7 +844,13 @@ namespace osmium
 
         const auto prefix = pkt.scanCode >> 8;
         const auto code = pkt.scanCode & 0xff;
-        if (pkt.mapping == proto::KeyboardMapping::Physical && code && prefix != 0xe1 && pkt.virtualKey != VK_PAUSE)
+        if (pkt.virtualKey == VK_NUMLOCK)
+        {
+            input.ki.wVk = VK_NUMLOCK;
+            input.ki.wScan = 0x45;
+            input.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
+        }
+        else if (pkt.mapping == proto::KeyboardMapping::Physical && code && prefix != 0xe1 && pkt.virtualKey != VK_PAUSE)
         {
             input.ki.wScan = static_cast<WORD>(code);
             input.ki.dwFlags |= KEYEVENTF_SCANCODE;

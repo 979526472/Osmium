@@ -154,6 +154,7 @@ public sealed partial class RemoteSessionWindow
                 _shortcutKeys.Add(id);
                 return true;
             }
+            if (vk == NumLockVirtualKey || (modifiers == 0 && UsesNumLockState(scan, vk))) return false;
             if (!capture.Forward || (!down && vk != PrintScreenVirtualKey)) return false;
             if (!QueueKey(capture, scan, vk, down, tap: !down)) return false;
             if (down) _remoteKeys.Add(id, capture);

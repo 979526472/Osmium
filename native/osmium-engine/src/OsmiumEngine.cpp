@@ -8424,6 +8424,15 @@ OSMIUM_API void Osmium_ClientSendKeyboardKey(void* clientHandle, uint16_t scanCo
     command.key.virtualKey = vkCode;
     command.key.edge = static_cast<proto::KeyboardEdge>(edge);
     command.key.mapping = static_cast<proto::KeyboardMapping>(mapping);
+    if (vkCode == VK_NUMLOCK || keyboard::IsNumericKeypadScan(scanCode))
+    {
+        command.key.mapping = proto::KeyboardMapping::Physical;
+        if (command.key.edge == proto::KeyboardEdge::Down)
+        {
+            command.key.hdr.flags |= proto::kKeyboardFlagHasNumLock;
+            if ((GetKeyState(VK_NUMLOCK) & 1) != 0) command.key.hdr.flags |= proto::kKeyboardFlagNumLockOn;
+        }
+    }
     QueueKeyboardCommand(static_cast<EmbeddedClientContext*>(clientHandle), command);
 }
 

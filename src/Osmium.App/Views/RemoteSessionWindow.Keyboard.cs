@@ -14,6 +14,7 @@ namespace Osmium.App.Views;
 public sealed partial class RemoteSessionWindow
 {
     private const ushort PrintScreenVirtualKey = 0x2C;
+    private const ushort NumLockVirtualKey = (ushort)VirtualKey.NumberKeyLock;
 
     private readonly record struct PressedKey(ushort Scan, ushort Vk);
 
@@ -49,6 +50,9 @@ public sealed partial class RemoteSessionWindow
     }
 
     private static ushort GetKeyboardKeyId(ushort scan, ushort vk) => scan == 0 ? (ushort)(0x300 + vk) : scan;
+
+    private static bool UsesNumLockState(ushort scan, ushort vk) =>
+        vk == NumLockVirtualKey || scan is >= 0x47 and <= 0x49 or >= 0x4B and <= 0x4D or >= 0x4F and <= 0x53;
 
     private static ushort NormalizeKeyboardScan(ushort vk, ushort scan) => (VirtualKey)vk switch
     {
@@ -86,7 +90,7 @@ public sealed partial class RemoteSessionWindow
 
         if (_pressedKeyboardKeys.TryGetValue(id, out var held))
         {
-            if (held.Vk is not (>= 0xA0 and <= 0xA5 or 0x5B or 0x5C or 0x14 or 0x90 or 0x91))
+            if (held.Vk is not (>= 0xA0 and <= 0xA5 or 0x5B or 0x5C or 0x14 or NumLockVirtualKey or 0x91))
                 SendKeyboardEdge(held, 3);
             return;
         }
@@ -172,7 +176,7 @@ public sealed partial class RemoteSessionWindow
         }
 
         if (!IsRemoteKeyboardInputEnabled) return false;
-        if (down) _keyboardHook?.Recover();
+        if (down && !UsesNumLockState(scan, vk)) _keyboardHook?.Recover();
         if (!down && vk == PrintScreenVirtualKey && !_pressedKeyboardKeys.ContainsKey(id))
             ForwardKeyboardEdge(scan, vk, down: true);
         ForwardKeyboardEdge(scan, vk, down);
