@@ -71,6 +71,13 @@ class SessionSignals {
   final ValueNotifier<int> revision = ValueNotifier(0);
 
   Timer? _toastTimer;
+  bool _weakNetworkDismissed = false;
+
+  void dismissWeakNetwork() {
+    if (_disposed || !weakNetwork.value) return;
+    _weakNetworkDismissed = true;
+    weakNetwork.value = false;
+  }
 
   void _apply() {
     if (_disposed) return;
@@ -105,7 +112,8 @@ class SessionSignals {
 
     final nextStats = _controller.stats;
     if (!_statsEqual(stats.value, nextStats)) stats.value = nextStats;
-    weakNetwork.value = _controller.weakNetwork;
+    if (phaseNow != SessionPhase.streaming) _weakNetworkDismissed = false;
+    weakNetwork.value = !_weakNetworkDismissed && _controller.weakNetwork;
 
     final nextTransfer = _controller.lastTransferProgress;
     if (!_transferEqual(transfer.value, nextTransfer)) {

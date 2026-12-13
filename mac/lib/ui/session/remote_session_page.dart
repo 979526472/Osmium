@@ -73,6 +73,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   bool _closing = false;
   bool _confirmingWindowClose = false;
   bool _showClipboardStatus = true;
+  bool _weakNetworkDismissed = false;
   bool _starting = false;
   bool _hasStreamed = false;
   int _buttons = 0;
@@ -203,6 +204,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   Future<void> _connect() async {
     if (_starting) return;
     _starting = true;
+    _weakNetworkDismissed = false;
     _scrollRemainder = Offset.zero;
     final app = _app;
     final window = widget.window;
@@ -905,6 +907,56 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     );
   }
 
+  Widget _networkWarning(BuildContext context) {
+    if (_weakNetworkDismissed || !_session.weakNetwork) {
+      return const SizedBox.shrink();
+    }
+    final isChinese = Localizations.localeOf(context).languageCode == 'zh';
+    const foreground = Color(0xFFFFD890);
+    return Center(
+      child: Stack(
+        alignment: Alignment.centerRight,
+        children: [
+          IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: const Color(0xE0241C12),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 9, 38, 9),
+                child: Semantics(
+                  liveRegion: true,
+                  child: OsmiumText(
+                    isChinese
+                        ? '网络不稳定，画面和操作可能延迟'
+                        : 'Unstable network. Video and input may be delayed.',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: foreground,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            right: 3,
+            child: MacosIconButton(
+              semanticLabel: CupertinoLocalizations.of(context).modalBarrierDismissLabel,
+              mouseCursor: SystemMouseCursors.click,
+              boxConstraints: const BoxConstraints.tightFor(width: 28, height: 28),
+              icon: const MacosIcon(CupertinoIcons.xmark, color: foreground, size: 13),
+              onPressed: () => setState(() => _weakNetworkDismissed = true),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _status() {
     final failed =
         _session.phase == SessionPhase.failed ||
@@ -986,43 +1038,9 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                   top: _fullScreen ? 52 : 12,
                   left: 12,
                   right: 12,
-                  child: IgnorePointer(
-                    child: ListenableBuilder(
-                      listenable: _session,
-                      builder: (context, _) {
-                        if (!_session.weakNetwork) return const SizedBox.shrink();
-                        final isChinese =
-                            Localizations.localeOf(context).languageCode == 'zh';
-                        return Center(
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: const Color(0xE0241C12),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 6,
-                              ),
-                              child: Semantics(
-                                liveRegion: true,
-                                child: OsmiumText(
-                                  isChinese
-                                      ? '网络不稳定，画面和操作可能延迟'
-                                      : 'Unstable network. Video and input may be delayed.',
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    color: Color(0xFFFFD890),
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
+                  child: ListenableBuilder(
+                    listenable: _session,
+                    builder: (context, _) => _networkWarning(context),
                   ),
                 ),
                 Positioned(

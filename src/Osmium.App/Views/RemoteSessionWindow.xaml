@@ -51,9 +51,9 @@
             <StackPanel HorizontalAlignment="Center"
                         VerticalAlignment="Top"
                         Margin="12,14,12,0"
-                        Spacing="4"
-                        IsHitTestVisible="False">
+                        Spacing="4">
                 <Border x:Name="TopToastBanner"
+                        IsHitTestVisible="False"
                         HorizontalAlignment="Center"
                         Padding="14,7"
                         CornerRadius="18"
@@ -78,20 +78,35 @@
                     </StackPanel>
                 </Border>
 
-                <Border x:Name="WeakNetworkBanner"
-                        HorizontalAlignment="Center"
-                        Padding="12,6"
-                        CornerRadius="6"
-                        Background="#E0241C12"
-                        Visibility="Collapsed"
-                        AutomationProperties.LiveSetting="Polite">
+                <Grid x:Name="WeakNetworkBanner"
+                      HorizontalAlignment="Center"
+                      ColumnSpacing="4"
+                      Visibility="Collapsed"
+                      AutomationProperties.LiveSetting="Polite">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <Border Grid.ColumnSpan="2" CornerRadius="6" Background="#E0241C12"
+                            IsHitTestVisible="False" />
                     <TextBlock x:Name="WeakNetworkText"
+                               Margin="12,6,0,6"
+                               IsHitTestVisible="False"
+                               VerticalAlignment="Center"
                                Foreground="#FFFFD890"
                                FontSize="12"
                                FontWeight="SemiBold"
                                TextAlignment="Center"
                                TextWrapping="Wrap" />
-                </Border>
+                    <Button x:Name="DismissWeakNetworkButton" Grid.Column="1"
+                            Margin="0,2,2,2" Width="32" Height="32" Padding="0"
+                            Background="Transparent" BorderThickness="0"
+                            AllowFocusOnInteraction="False" IsTabStop="False"
+                            Click="DismissWeakNetwork_Click">
+                        <FontIcon FontFamily="{StaticResource FluentIconsFont}"
+                                  Glyph="&#xE711;" Foreground="#FFFFD890" FontSize="12" />
+                    </Button>
+                </Grid>
             </StackPanel>
 
 

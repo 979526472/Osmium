@@ -517,12 +517,22 @@ class RemoteSessionController extends ChangeNotifier {
   bool _checkingClipboard = false;
   int? _observedClipboardRevision;
   ClipboardTransferPhase _clipboardStatus = ClipboardTransferPhase.idle;
+  Timer? _clipboardHintTimer;
 
-  ClipboardTransferPhase get clipboardStatus => _clipboardStatus;
+  ClipboardTransferPhase get clipboardStatus =>
+      _clipboardHintTimer == null ? ClipboardTransferPhase.idle : _clipboardStatus;
 
   void _setClipboardStatus(ClipboardTransferPhase phase) {
-    if (_disposed) return;
+    if (_disposed || _cancelling) return;
+    if (_clipboardStatus == phase && _clipboardHintTimer != null) return;
+    _clipboardHintTimer?.cancel();
     _clipboardStatus = phase;
+    _clipboardHintTimer = phase == ClipboardTransferPhase.idle
+        ? null
+        : Timer(const Duration(seconds: 3), () {
+            _clipboardHintTimer = null;
+            if (!_disposed && !_cancelling) notifyListeners();
+          });
     notifyListeners();
   }
 
@@ -3663,6 +3673,8 @@ class RemoteSessionController extends ChangeNotifier {
     _stopMic();
     _clipboardWatch?.cancel();
     _clipboardWatch = null;
+    _clipboardHintTimer?.cancel();
+    _clipboardHintTimer = null;
     _clipboardGeneration++;
     unawaited(platformBridge.cancelPendingClipboardWrite());
     _clipboardStatus = ClipboardTransferPhase.idle;

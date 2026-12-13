@@ -383,6 +383,7 @@ public sealed partial class RemoteSessionWindow : Window
     private bool _linkInterrupted;
     private long _linkInterruptedSince;
     private bool _weakNetwork;
+    private bool _weakNetworkDismissed;
     private long _lastPoorNetworkTick;
     private long _lastNetworkQualityTick;
     private double _networkBaselineRttMs;
@@ -717,11 +718,17 @@ public sealed partial class RemoteSessionWindow : Window
         UpdateOsdDisplay();
     }
 
+    private void DismissWeakNetwork_Click(object sender, RoutedEventArgs e)
+    {
+        _weakNetworkDismissed = true;
+        WeakNetworkBanner.Visibility = Visibility.Collapsed;
+    }
+
     private void UpdateOsdDisplay()
     {
         var s = _latestStats;
         WeakNetworkBanner.Visibility = App.Engine.SettingsService.Settings.ShowConnectionWarnings &&
-            _weakNetwork && !_remoteSessionEnded && !_linkInterrupted &&
+            _weakNetwork && !_weakNetworkDismissed && !_remoteSessionEnded && !_linkInterrupted &&
             Environment.TickCount64 - _lastNetworkQualityTick <= NetworkSampleTimeoutMs
             ? Visibility.Visible
             : Visibility.Collapsed;

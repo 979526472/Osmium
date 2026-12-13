@@ -70,8 +70,7 @@ public sealed partial class SessionClipboardStatus : UserControl
         {
             _hint.Content = ContentLabel();
             _hint.IsOpen = true;
-            _hintTimer.Stop();
-            _hintTimer.Start();
+            if (!_hintTimer.IsEnabled) _hintTimer.Start();
         }
     }
 

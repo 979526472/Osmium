@@ -51,8 +51,7 @@ class _ClipboardSessionStatusState extends State<ClipboardSessionStatus> {
     _lastContent = content;
     if (_details) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _details || clipboard.contentStatus != content) return;
-      _hintTimer?.cancel();
+      if (!mounted || _details || _hint || clipboard.contentStatus != content) return;
       setState(() => _hint = true);
       _portal.show();
       _hintTimer = Timer(const Duration(seconds: 3), () {

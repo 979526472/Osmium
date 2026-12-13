@@ -674,9 +674,7 @@ class _SessionViewState extends State<SessionView>
             top: pad.top + 54,
             left: 12,
             right: 12,
-            child: IgnorePointer(
-              child: RepaintBoundary(child: _ToastHost(signals: widget.signals)),
-            ),
+            child: RepaintBoundary(child: _ToastHost(signals: widget.signals)),
           ),
         ],
       ),
@@ -1137,44 +1135,69 @@ class _ToastHost extends StatelessWidget {
               ? const SizedBox.shrink(key: ValueKey('toast-empty'))
               : Center(
                   key: ValueKey(message),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: BackdropFilter(
-                      filter: OsmiumGlass.filter(16),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0x800E121B),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: OsmiumColors.sessionGlassBorder,
-                            width: 0.75,
-                          ),
-                        ),
-                        child: Semantics(
-                          liveRegion: weak,
-                          child: Text(
-                            message,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontFamily: OsmiumTheme.fontFamily,
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w500,
-                              color: weak
-                                  ? const Color(0xFFFFD890)
-                                  : Colors.white,
-                            ),
-                          ),
-                        ),
+                  child: _message(context, message, weak),
+                ),
+        );
+      },
+    );
+  }
+
+  Widget _message(BuildContext context, String message, bool weak) {
+    const warningColor = Color(0xFFFFD890);
+    return Stack(
+      alignment: Alignment.centerRight,
+      children: [
+        IgnorePointer(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: BackdropFilter(
+              filter: OsmiumGlass.filter(16),
+              child: Container(
+                constraints: weak ? const BoxConstraints(minHeight: 44) : null,
+                padding: EdgeInsets.fromLTRB(12, 6, weak ? 44 : 12, 6),
+                decoration: BoxDecoration(
+                  color: const Color(0x800E121B),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: OsmiumColors.sessionGlassBorder,
+                    width: 0.75,
+                  ),
+                ),
+                child: Center(
+                  widthFactor: 1,
+                  heightFactor: 1,
+                  child: Semantics(
+                    liveRegion: weak,
+                    child: Text(
+                      message,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontFamily: OsmiumTheme.fontFamily,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
+                        color: weak ? warningColor : Colors.white,
                       ),
                     ),
                   ),
                 ),
-        );
-      },
+              ),
+            ),
+          ),
+        ),
+        if (weak)
+          Positioned(
+            right: 0,
+            child: Material(
+              type: MaterialType.transparency,
+              child: IconButton(
+                onPressed: signals.dismissWeakNetwork,
+                tooltip: context.l10n.actionClose,
+                constraints: const BoxConstraints.tightFor(width: 44, height: 44),
+                icon: const Icon(Icons.close_rounded, color: warningColor, size: 19),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
