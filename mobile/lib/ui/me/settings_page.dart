@@ -187,37 +187,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                             radius: 14,
                             child: Column(
                               children: [
-                                Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 16,
-                                    vertical: 14,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          context.l10n.clipboardSync,
-                                          style: TextStyle(
-                                            fontFamily: OsmiumTheme.fontFamily,
-                                            fontSize: 15.5,
-                                            fontWeight: FontWeight.w500,
-                                            color: OsmiumColors.textPrimary(
-                                              isDark,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                      MobileSwitch(
-                                        value: s.sharedClipboardEnabled,
-                                        onChanged: (v) => _update(
-                                          s.copyWith(sharedClipboardEnabled: v),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                ..._clipboardSettings(context, s, _update),
-                                const MobileDivider(),
                                 MobileListTile(
                                   title: context.l10n.serverAddress,
                                   trailingText:
