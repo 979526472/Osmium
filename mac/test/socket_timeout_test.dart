@@ -4,27 +4,51 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:osmium_network/relay_probe.dart';
 import 'package:osmium_network/socket_timeout.dart';
+import 'package:osmium_network/tls_socket.dart';
 
 void main() {
-  test(
-    'a stalled relay handshake releases TCP before the peer closes',
-    () async {
+  for (final mode in ['relay', 'LAN', 'WSS', 'WSS via proxy']) {
+    test('stalled $mode handshake releases TCP before the peer closes', () async {
       final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(server.close);
       final closed = Completer<void>();
+      var tunnel = mode == 'WSS via proxy';
+      var receivedTls = false;
       server.listen((peer) {
         addTearDown(peer.destroy);
-        peer.listen(null, onDone: closed.complete);
+        peer.listen((bytes) {
+          if (tunnel) {
+            peer.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+            tunnel = false;
+          } else {
+            receivedTls = true;
+          }
+        }, onDone: closed.complete);
       });
-      final result = await probeRelaySample(
-        server.address,
-        Uri.https('localhost:${server.port}', '/relay'),
-        const Duration(milliseconds: 500),
-      );
-      expect(result, 0);
+      const timeout = Duration(milliseconds: 500);
+      final address = '127.0.0.1:${server.port}';
+      if (mode == 'relay') {
+        expect(await probeRelaySample(server.address, Uri.https(address, '/relay'), timeout), 0);
+      } else if (mode == 'LAN') {
+        final socket = await RawSocket.connect(server.address, server.port);
+        await expectLater(
+          secureWithTimeout(socket, 'osmium-lan', timeout),
+          throwsA(isA<TimeoutException>()),
+        );
+      } else {
+        await expectLater(
+          connectSignalingSocket(
+            'wss://$address',
+            timeout,
+            findProxy: (_) => mode == 'WSS' ? 'DIRECT' : 'PROXY $address',
+          ),
+          throwsA(isA<TimeoutException>()),
+        );
+      }
       await closed.future.timeout(const Duration(seconds: 2));
-    },
-  );
+      expect(receivedTls, isTrue);
+    });
+  }
 
   test('only a socket returned after the deadline is discarded', () async {
     final closed = <int>[];
@@ -34,11 +58,7 @@ void main() {
       throwsA(isA<TimeoutException>()),
     );
     lateSocket.complete(1);
-    final next = await withSocketTimeout(
-      Future.value(2),
-      Duration.zero,
-      closed.add,
-    );
+    final next = await withSocketTimeout(Future.value(2), Duration.zero, closed.add);
     expect(next, 2);
     expect(closed, [1]);
   });

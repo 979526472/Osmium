@@ -655,7 +655,6 @@ class SignalingClient {
     try {
       final ws = await connectSignalingSocket(
         _serverUrl,
-        HttpClient(),
         const Duration(seconds: 5),
       );
       if (!_running || epoch != _socketEpoch) {

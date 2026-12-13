@@ -935,8 +935,8 @@ class SignalingClient {
     try {
       final ws = await connectSignalingSocket(
         _serverUrl,
-        proxy.createClient(),
         const Duration(seconds: 5),
+        findProxy: proxy.findProxy,
       );
       if (!_running || epoch != _socketEpoch) {
         try {
