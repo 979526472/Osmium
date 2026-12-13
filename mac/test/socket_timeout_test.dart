@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -18,6 +19,7 @@ void main() {
         addTearDown(peer.destroy);
         peer.listen((bytes) {
           if (tunnel) {
+            expect(ascii.decode(bytes), startsWith('CONNECT localhost:443 HTTP/1.1'));
             peer.write('HTTP/1.1 200 Connection Established\r\n\r\n');
             tunnel = false;
           } else {
@@ -38,7 +40,7 @@ void main() {
       } else {
         await expectLater(
           connectSignalingSocket(
-            'wss://$address',
+            mode == 'WSS' ? 'wss://$address' : 'wss://localhost',
             timeout,
             findProxy: (_) => mode == 'WSS' ? 'DIRECT' : 'PROXY $address',
           ),

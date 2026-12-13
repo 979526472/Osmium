@@ -29,7 +29,9 @@ Future<WebSocket> connectSignalingSocket(
     // Own the TCP connection through CONNECT and TLS. HttpClient otherwise
     // detaches the proxy socket before the TLS handshake can be cancelled.
     client.findProxy = (_) => 'DIRECT';
-    client.connectionFactory = (uri, _, _) async {
+    client.connectionFactory = (request, _, _) async {
+      // WebSocket.connect can pass the original implicit WSS port as zero.
+      final uri = request.port == 0 ? request.replace(port: HttpClient.defaultHttpsPort) : request;
       if (uri.scheme != 'https') throw const HttpException('Expected HTTPS');
       RawSocket? pending;
       var cancelled = false;
