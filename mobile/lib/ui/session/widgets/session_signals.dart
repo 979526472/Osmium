@@ -259,6 +259,7 @@ class SessionSignals {
       (a.activeDisplayIndex == b.activeDisplayIndex &&
           a.streamWidth == b.streamWidth &&
           a.streamHeight == b.streamHeight &&
+          a.inputBackend == b.inputBackend &&
           a.virtualSpeakerActive == b.virtualSpeakerActive &&
           a.screenLocked == b.screenLocked &&
           a.secureDesktopActive == b.secureDesktopActive &&

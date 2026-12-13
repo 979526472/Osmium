@@ -396,7 +396,7 @@
   <data name="Gamepad_Part_Left" xml:space="preserve"><value>方向键 ←</value></data>
   <data name="Gamepad_Part_Right" xml:space="preserve"><value>方向键 →</value></data>
   <data name="Host_RowDrivers" xml:space="preserve"><value>本机虚拟外设驱动</value></data>
-  <data name="Host_DriversReady" xml:space="preserve"><value>USB/IP虚拟鼠标与音频外设驱动已就绪</value></data>
+  <data name="Host_DriversReady" xml:space="preserve"><value>USB/IP虚拟键鼠、音频和手柄驱动已就绪</value></data>
   <data name="Host_DriversMissing" xml:space="preserve"><value>未安装USB/IP虚拟外设驱动</value></data>
   <data name="Host_DriversInstallBtn" xml:space="preserve"><value>安装驱动</value></data>
   <data name="Host_DriversReinstallBtn" xml:space="preserve"><value>修复/重装</value></data>
@@ -415,8 +415,8 @@
   <data name="Home_SystemServiceEnableBtn" xml:space="preserve"><value>一键启用</value></data>
   <data name="Host_RowAllowDriverMgmt" xml:space="preserve"><value>允许远控端远程安装 / 卸载驱动</value></data>
   <data name="Host_RowAllowDriverMgmtDesc" xml:space="preserve"><value>开启远控后允许主控端为本机部署或清理虚拟外设驱动</value></data>
-  <data name="Host_RowAllowVirtualKeyboard" xml:space="preserve"><value>允许使用虚拟键盘</value></data>
-  <data name="Host_RowAllowVirtualKeyboardDesc" xml:space="preserve"><value>允许新的远控会话使用已安装驱动的虚拟键盘</value></data>
+  <data name="Host_RowAllowVirtualKeyboard" xml:space="preserve"><value>允许使用虚拟键鼠驱动</value></data>
+  <data name="Host_RowAllowVirtualKeyboardDesc" xml:space="preserve"><value>新会话默认使用用户态输入。开启后，主控端可手动切换到本机已安装的虚拟HID键盘和鼠标。</value></data>
   <data name="Host_RowRequireDriverConfirm" xml:space="preserve"><value>远程驱动管理前需本机弹窗确认</value></data>
   <data name="Host_RowRequireDriverConfirmDesc" xml:space="preserve"><value>开启后，每次远端请求安装或卸载驱动时均需本机人工点击允许</value></data>
   <data name="Dialog_DriverConfirmTitle" xml:space="preserve"><value>远程驱动管理安全确认</value></data>
@@ -461,7 +461,7 @@
   <data name="Session_MouseVirtual" xml:space="preserve"><value>被控端鼠标</value></data>
   <data name="Session_MouseSmart" xml:space="preserve"><value>智能鼠标</value></data>
   <data name="Session_MouseSmartLocked" xml:space="preserve"><value>智能 - 已锁定</value></data>
-  <data name="Session_MouseVirtualPaused" xml:space="preserve"><value>虚拟 - 点击锁定</value></data>
+  <data name="Session_MouseVirtualPaused" xml:space="preserve"><value>被控端鼠标 - 点击锁定</value></data>
   <data name="Session_UseControllerMouse" xml:space="preserve"><value>使用主控端鼠标</value></data>
   <data name="Session_UseVirtualMouse" xml:space="preserve"><value>使用被控端鼠标</value></data>
   <data name="Session_SmartMode" xml:space="preserve"><value>智能模式</value></data>
@@ -551,7 +551,7 @@
   <data name="Session_ToastLinkRestored" xml:space="preserve"><value>连接已恢复</value></data>
   <data name="Session_ToastWindowsFpsLimitFmt" xml:space="preserve"><value>串流帧率设为{0}帧/秒，超过被控Windows端的{1}帧/秒上限。</value></data>
   <data name="Session_LinkLostReason" xml:space="preserve"><value>{0}秒内未能恢复连接</value></data>
-  <data name="Session_ToastCursorCaptured" xml:space="preserve"><value>已捕获光标至被控端虚拟鼠标 - 按Ctrl+Alt+Shift+M退出锁定</value></data>
+  <data name="Session_ToastCursorCaptured" xml:space="preserve"><value>光标已锁定到被控端 - 按Ctrl+Alt+Shift+M退出锁定</value></data>
   <data name="Session_ToastSmartCursorCaptured" xml:space="preserve"><value>鼠标已切换至相对位移，按Ctrl+Alt+Shift+M释放</value></data>
   <data name="Session_ToastDriverInstallSent" xml:space="preserve"><value>已向被控端发起虚拟驱动安装请求...</value></data>
   <data name="Session_ToastDriverUninstallSent" xml:space="preserve"><value>已向被控端发起虚拟驱动卸载请求...</value></data>
@@ -584,7 +584,7 @@
   <data name="Session_OsdPacketLossDetailedFmt" xml:space="preserve"><value>丢包率: {0}% - {1}/{2} - 丢帧{3}</value></data>
   <data name="Session_OsdDecodeFmt" xml:space="preserve"><value>解码延迟: {0} ms</value></data>
   <data name="Session_OsdCodecFmt" xml:space="preserve"><value>编解码: {0} / {1} - {2} {3}</value></data>
-  <data name="Session_OsdMouseVirtual" xml:space="preserve"><value>被控端虚拟鼠标</value></data>
+  <data name="Session_OsdMouseVirtual" xml:space="preserve"><value>被控端鼠标</value></data>
   <data name="Session_OsdMouseSmartVirtual" xml:space="preserve"><value>智能虚拟</value></data>
   <data name="Session_OsdMouseSmartRelative" xml:space="preserve"><value>智能（相对位移）</value></data>
   <data name="Session_OsdMouseSmartConfined" xml:space="preserve"><value>智能（限域点选）</value></data>
@@ -916,6 +916,14 @@
   <data name="Session_HdrUnavailableShort" xml:space="preserve"><value>被控端未开启</value></data>
   <data name="Session_MenuMouse" xml:space="preserve"><value>鼠标与操控</value></data>
   <data name="Session_MenuKeyboard" xml:space="preserve"><value>键盘</value></data>
+  <data name="Session_InputBackend" xml:space="preserve"><value>键鼠输入方式</value></data>
+  <data name="Session_InputSystem" xml:space="preserve"><value>用户态输入（Windows）</value></data>
+  <data name="Session_InputDriver" xml:space="preserve"><value>驱动输入（虚拟HID）</value></data>
+  <data name="Session_InputDriverNotAllowed" xml:space="preserve"><value>驱动输入（被控端未授权）</value></data>
+  <data name="Session_InputDriverRestricted" xml:space="preserve"><value>驱动输入（当前桌面不可用）</value></data>
+  <data name="Session_InputDriverMissing" xml:space="preserve"><value>驱动输入（被控端未安装驱动）</value></data>
+  <data name="Session_InputDriverPreparing" xml:space="preserve"><value>驱动输入（正在连接键鼠）</value></data>
+  <data name="Session_InputDriverUnavailable" xml:space="preserve"><value>驱动连接失败，点击重试</value></data>
   <data name="Session_KeyboardPhysical" xml:space="preserve"><value>按物理键位</value></data>
   <data name="Session_KeyboardLayout" xml:space="preserve"><value>按键符与被控端布局</value></data>
   <data name="Session_KeyboardSendText" xml:space="preserve"><value>发送文本</value></data>

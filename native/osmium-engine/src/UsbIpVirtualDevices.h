@@ -85,18 +85,13 @@ namespace osmium
         bool StartServer();
         void StopAll();
 
-        bool SetVirtualMouseEnabled(bool enabled);
-        bool IsVirtualMouseActive() const { return m_MouseActive.load(); }
+        bool StartVirtualInput(bool includeMouse);
+        void StopVirtualInput();
         bool HasActiveHidConsumer() const { return m_MouseActive.load() && m_MouseHidReady.load(); }
         void PushMouseDelta(int16_t dx, int16_t dy);
         void PushMouseButton(uint8_t buttonMaskBit, bool isDown);
         void PushMouseWheel(int8_t wheel, int8_t hwheel);
 
-        /// Releases every held mouse button without unplugging the device, so
-        /// leaving the host mouse mode cannot leave a button stuck down (#40).
-        void ReleaseVirtualMouseButtons();
-
-        bool StartVirtualKeyboard();
         bool HasActiveKeyboardConsumer() const { return m_KeyboardActive.load() && m_KeyboardHidReady.load(); }
         bool PushKeyboardKey(uint8_t usage, bool isDown);
 
@@ -130,6 +125,7 @@ namespace osmium
 
         bool AttachBusId(const char* busId, bool lowLatency, int& outPort, bool allowDriverInstall = true);
         void DetachPort(int& ioPort);
+        void StopVirtualInputLocked();
         void DetachAllOsmiumPorts();
 
         bool SwitchDefaultPlaybackToVirtualSpeaker();
@@ -164,7 +160,7 @@ namespace osmium
         std::atomic<bool> m_MouseHidReady{false};
         std::atomic<bool> m_KeyboardActive{false};
         std::atomic<bool> m_KeyboardHidReady{false};
-        std::mutex m_KeyboardAttachMutex;
+        std::mutex m_InputAttachMutex;
         std::atomic<bool> m_MicActive{false};
         std::atomic<bool> m_SpeakerActive{false};
         std::atomic<bool> m_GamepadActive[kMaxVirtualGamepads]{};

@@ -3246,6 +3246,30 @@ class RemoteSessionController extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool get supportsInputBackendSelection =>
+      !viewOnlyLocked && !_viewOnly && engine.supportsInputBackendSelection;
+
+  void setDriverInput(bool useDriver) {
+    final input = _hostStatus.inputBackend;
+    if (!supportsInputBackendSelection ||
+        _sessionHandle == null ||
+        _cancelling ||
+        input == null ||
+        input.driverSelected == useDriver) {
+      return;
+    }
+    if (useDriver && (!input.allowed || !input.installed || input.restricted)) {
+      return;
+    }
+    _releasePhysicalKeys();
+    _releaseMouseButtons();
+    for (final pending in _tapKeyReleases.values) {
+      pending.cancel();
+    }
+    _tapKeyReleases.clear();
+    engine.setInputBackend(_sessionHandle, useDriver: useDriver);
+  }
+
   void toggleVirtualSpeaker() {
     if (viewOnlyLocked) return;
     _virtualSpeaker = !_virtualSpeaker;

@@ -36,8 +36,7 @@ namespace osmium
         RECT GetTargetDisplayRect();
         void SetEnabled(bool enabled) { m_Enabled = enabled; }
         void SetVirtualDevices(UsbIpVirtualDevices* virtualDevices) { m_VirtualDevices = virtualDevices; }
-        void SetVirtualMousePreferred(bool preferred) { m_UseVirtualMouse.store(preferred); }
-        void SetVirtualKeyboardPreferred(bool preferred) { m_UseVirtualKeyboard.store(preferred); }
+        void SetInputBackend(proto::InputBackend backend) { m_InputBackend.store(backend); }
 
         void InjectPacket(const uint8_t* data, size_t len);
         void ReleaseAllInputs();
@@ -59,6 +58,8 @@ namespace osmium
         };
 
         bool WillUseVirtualMouse(const uint8_t* data, size_t len) const;
+        bool UseVirtualMouse() const;
+        bool TryPressVirtualKey(uint16_t scan);
         bool EnsureAgentConnectedLocked();
         void CloseAgentPipeLocked();
         bool SendAgentMessageLocked(AgentInputOp op, const void* payload, size_t payloadLen);
@@ -92,8 +93,7 @@ namespace osmium
         std::optional<uint16_t> m_LastSecureTouchEdge;
         std::mutex m_RectMutex;
         std::atomic<bool> m_Enabled{true};
-        std::atomic<bool> m_UseVirtualMouse{false};
-        std::atomic<bool> m_UseVirtualKeyboard{false};
+        std::atomic<proto::InputBackend> m_InputBackend{proto::InputBackend::UserMode};
         UsbIpVirtualDevices* m_VirtualDevices = nullptr;
         HDESK m_LastInputDesk = nullptr;
         int32_t m_WheelAccumX = 0;

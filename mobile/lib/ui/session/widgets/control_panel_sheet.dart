@@ -649,6 +649,61 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
     );
   }
 
+  Widget _inputBackendSelector(RemoteSessionController ctrl) {
+    return ValueListenableBuilder<HostSessionStatusDto>(
+      valueListenable: widget.signals.hostStatus,
+      builder: (context, host, _) {
+        final input = host.inputBackend;
+        if (input == null || host.extendedDisplay) return const SizedBox.shrink();
+        final text = context.l10n;
+        final restriction = switch (input) {
+          _ when !input.allowed => text.inputDriverNotAllowed,
+          _ when input.restricted => text.inputDriverRestricted,
+          _ when !input.installed => text.inputDriverMissing,
+          _ => null,
+        };
+        final hint = restriction ?? switch (input.status) {
+          1 => text.inputDriverPreparing,
+          3 => text.inputDriverUnavailable,
+          _ => null,
+        };
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _LabeledRow(
+              label: text.inputBackend,
+              labelWidth: 88,
+              child: SessionSegmented(
+                labels: [text.inputSystem, text.inputDriver],
+                selected: input.driverSelected ? 1 : 0,
+                onSelect: (index) {
+                  if (index == 1 && restriction != null) {
+                    ctrl.showToast(restriction);
+                    return;
+                  }
+                  ctrl.setDriverInput(index == 1);
+                },
+              ),
+            ),
+            if (hint != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  hint,
+                  style: TextStyle(
+                    fontFamily: OsmiumTheme.fontFamily,
+                    fontSize: 12,
+                    color: Colors.white.withValues(alpha: 0.78),
+                  ),
+                ),
+              ),
+            _panelDivider(),
+          ],
+        );
+      },
+    );
+  }
+
   /// Split-tab Control Mode card matching Image 8 ("屏幕触控" | "鼠标指针").
   Widget _buildControlModeCard(bool isZh) {
     final s = widget.settings;
@@ -705,6 +760,7 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (ctrl.supportsInputBackendSelection) _inputBackendSelector(ctrl),
                 if (isDirect) ...[
                   SessionToggleRow(
                     label: context.l10n.pinchToZoom,

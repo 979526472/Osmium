@@ -700,6 +700,13 @@ class NativeBindings {
   late final void Function(Pointer<Void>, int, int, int, int, int, int)
   updateVideoParams;
   late final void Function(Pointer<Void>, int, int) setMouseMode;
+  late final void Function(Pointer<Void>, int)? setInputBackend =
+      _lib.providesSymbol('OsmiumMobile_SetInputBackend')
+      ? _lib.lookupFunction<
+          Void Function(Pointer<Void>, Int32),
+          void Function(Pointer<Void>, int)
+        >('OsmiumMobile_SetInputBackend')
+      : null;
   late final void Function(Pointer<Void>, int) setAudioMute;
 
   /// Local playback gain. Optional: engine builds that do not export it (the

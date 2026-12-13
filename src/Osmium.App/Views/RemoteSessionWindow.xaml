@@ -497,6 +497,16 @@
                                                 Click="ReleaseCursorLockItem_Click" />
                             </MenuFlyoutSubItem>
 
+                            <MenuFlyoutSubItem x:Name="MenuSubInputBackend" Visibility="Collapsed">
+                                <MenuFlyoutSubItem.Icon>
+                                    <FontIcon Glyph="&#xE772;" />
+                                </MenuFlyoutSubItem.Icon>
+                                <RadioMenuFlyoutItem x:Name="InputSystemMenuItem" GroupName="InputBackendGroup"
+                                                     Click="InputBackendMenuItem_Click" />
+                                <RadioMenuFlyoutItem x:Name="InputDriverMenuItem" GroupName="InputBackendGroup"
+                                                     Click="InputBackendMenuItem_Click" />
+                            </MenuFlyoutSubItem>
+
                             <MenuFlyoutSubItem x:Name="MenuSubKeyboard">
                                 <MenuFlyoutSubItem.Icon>
                                     <FontIcon Glyph="&#xE765;" />

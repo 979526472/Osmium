@@ -102,6 +102,7 @@ namespace osmium::proto
 
     enum class KeyboardEdge : uint8_t { Down = 1, Up = 2, Repeat = 3 };
     enum class KeyboardMapping : uint8_t { Physical = 0, Layout = 1 };
+    enum class InputBackend : uint8_t { UserMode = 0, VirtualKeyboard = 1, VirtualHid = 2 };
 
 
     constexpr uint8_t kPingFlagHasTelemetry = 0x80;
@@ -327,7 +328,7 @@ namespace osmium::proto
     {
         AppPacketHeader hdr;
         uint32_t request;
-        uint8_t preferVirtualKeyboard;
+        InputBackend backend;
     };
 
     struct InputMouseMovePayload

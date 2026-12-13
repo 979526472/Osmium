@@ -762,6 +762,30 @@ class AppLocalizationsZh extends AppLocalizations {
   String get virtualAudioDevice => '虚拟声卡';
 
   @override
+  String get inputBackend => '键鼠输入';
+
+  @override
+  String get inputSystem => '用户态';
+
+  @override
+  String get inputDriver => '驱动';
+
+  @override
+  String get inputDriverNotAllowed => '请在被控端设置中开启“允许使用虚拟键鼠驱动”，然后重新连接。';
+
+  @override
+  String get inputDriverRestricted => '当前桌面无法使用驱动，正在使用用户态输入。';
+
+  @override
+  String get inputDriverMissing => '被控端未安装USB/IP虚拟外设驱动。';
+
+  @override
+  String get inputDriverPreparing => '正在连接虚拟键盘和鼠标…';
+
+  @override
+  String get inputDriverUnavailable => '驱动连接失败，已切回用户态。可重新选择驱动重试。';
+
+  @override
   String get sendClipboard => '发送剪贴板';
 
   @override

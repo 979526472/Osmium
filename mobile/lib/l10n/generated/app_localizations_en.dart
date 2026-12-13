@@ -776,6 +776,30 @@ class AppLocalizationsEn extends AppLocalizations {
   String get virtualAudioDevice => 'Virtual audio device';
 
   @override
+  String get inputBackend => 'Input mode';
+
+  @override
+  String get inputSystem => 'User mode';
+
+  @override
+  String get inputDriver => 'Driver';
+
+  @override
+  String get inputDriverNotAllowed => 'Allow the virtual keyboard and mouse driver on the host, then reconnect.';
+
+  @override
+  String get inputDriverRestricted => 'Driver input is unavailable on this desktop. Using user mode.';
+
+  @override
+  String get inputDriverMissing => 'The host needs the USB/IP virtual device driver.';
+
+  @override
+  String get inputDriverPreparing => 'Connecting the virtual keyboard and mouse…';
+
+  @override
+  String get inputDriverUnavailable => 'Driver connection failed. Using user mode. Select Driver to retry.';
+
+  @override
   String get sendClipboard => 'Send clipboard';
 
   @override

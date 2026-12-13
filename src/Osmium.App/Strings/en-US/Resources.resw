@@ -396,7 +396,7 @@
   <data name="Gamepad_Part_Left" xml:space="preserve"><value>D-Pad Left</value></data>
   <data name="Gamepad_Part_Right" xml:space="preserve"><value>D-Pad Right</value></data>
   <data name="Host_RowDrivers" xml:space="preserve"><value>Virtual Peripheral Drivers</value></data>
-  <data name="Host_DriversReady" xml:space="preserve"><value>USB/IP virtual mouse and audio drivers ready</value></data>
+  <data name="Host_DriversReady" xml:space="preserve"><value>USB/IP virtual keyboard, mouse, audio and gamepad driver ready</value></data>
   <data name="Host_DriversMissing" xml:space="preserve"><value>USB/IP virtual peripheral driver not installed</value></data>
   <data name="Host_DriversInstallBtn" xml:space="preserve"><value>Install Driver</value></data>
   <data name="Host_DriversReinstallBtn" xml:space="preserve"><value>Repair / Reinstall</value></data>
@@ -415,8 +415,8 @@
   <data name="Home_SystemServiceEnableBtn" xml:space="preserve"><value>Enable Now</value></data>
   <data name="Host_RowAllowDriverMgmt" xml:space="preserve"><value>Allow remote virtual driver install / uninstall</value></data>
   <data name="Host_RowAllowDriverMgmtDesc" xml:space="preserve"><value>Allow connected controller to deploy or remove virtual drivers on this host</value></data>
-  <data name="Host_RowAllowVirtualKeyboard" xml:space="preserve"><value>Allow virtual keyboard</value></data>
-  <data name="Host_RowAllowVirtualKeyboardDesc" xml:space="preserve"><value>Allow new remote control sessions to use the virtual keyboard when its driver is installed</value></data>
+  <data name="Host_RowAllowVirtualKeyboard" xml:space="preserve"><value>Allow the virtual keyboard and mouse driver</value></data>
+  <data name="Host_RowAllowVirtualKeyboardDesc" xml:space="preserve"><value>New sessions start with user-mode input. Allow the controller to switch to the installed virtual HID keyboard and mouse.</value></data>
   <data name="Host_RowRequireDriverConfirm" xml:space="preserve"><value>Require local confirmation before remote driver change</value></data>
   <data name="Host_RowRequireDriverConfirmDesc" xml:space="preserve"><value>Show an explicit confirmation dialog on this PC before approving remote driver install/uninstall</value></data>
   <data name="Dialog_DriverConfirmTitle" xml:space="preserve"><value>Remote Driver Security Prompt</value></data>
@@ -461,7 +461,7 @@
   <data name="Session_MouseVirtual" xml:space="preserve"><value>Host Mouse</value></data>
   <data name="Session_MouseSmart" xml:space="preserve"><value>Smart Mouse</value></data>
   <data name="Session_MouseSmartLocked" xml:space="preserve"><value>Smart - Locked</value></data>
-  <data name="Session_MouseVirtualPaused" xml:space="preserve"><value>Virtual - Click to Lock</value></data>
+  <data name="Session_MouseVirtualPaused" xml:space="preserve"><value>Host Mouse - Click to Lock</value></data>
   <data name="Session_UseControllerMouse" xml:space="preserve"><value>Use Controller Mouse</value></data>
   <data name="Session_UseVirtualMouse" xml:space="preserve"><value>Use Host Mouse</value></data>
   <data name="Session_SmartMode" xml:space="preserve"><value>Smart Mode</value></data>
@@ -551,7 +551,7 @@
   <data name="Session_ToastLinkRestored" xml:space="preserve"><value>Connection restored</value></data>
   <data name="Session_ToastWindowsFpsLimitFmt" xml:space="preserve"><value>The requested frame rate of {0} FPS exceeds the Windows host limit of {1} FPS.</value></data>
   <data name="Session_LinkLostReason" xml:space="preserve"><value>connection did not recover within {0} seconds</value></data>
-  <data name="Session_ToastCursorCaptured" xml:space="preserve"><value>Cursor locked to host virtual mouse - Press Ctrl+Alt+Shift+M to release</value></data>
+  <data name="Session_ToastCursorCaptured" xml:space="preserve"><value>Cursor locked to host - Press Ctrl+Alt+Shift+M to release</value></data>
   <data name="Session_ToastSmartCursorCaptured" xml:space="preserve"><value>Relative mouse active. Press Ctrl+Alt+Shift+M to release.</value></data>
   <data name="Session_ToastDriverInstallSent" xml:space="preserve"><value>Requested remote virtual driver install...</value></data>
   <data name="Session_ToastDriverUninstallSent" xml:space="preserve"><value>Requested remote virtual driver uninstall...</value></data>
@@ -584,7 +584,7 @@
   <data name="Session_OsdPacketLossDetailedFmt" xml:space="preserve"><value>Loss: {0}% - {1}/{2} - Drops {3}</value></data>
   <data name="Session_OsdDecodeFmt" xml:space="preserve"><value>Decode: {0} ms</value></data>
   <data name="Session_OsdCodecFmt" xml:space="preserve"><value>Codec: {0} / {1} - {2} {3}</value></data>
-  <data name="Session_OsdMouseVirtual" xml:space="preserve"><value>Host Virtual Mouse</value></data>
+  <data name="Session_OsdMouseVirtual" xml:space="preserve"><value>Host Mouse</value></data>
   <data name="Session_OsdMouseSmartVirtual" xml:space="preserve"><value>Smart Virtual</value></data>
   <data name="Session_OsdMouseSmartRelative" xml:space="preserve"><value>Smart (relative)</value></data>
   <data name="Session_OsdMouseSmartConfined" xml:space="preserve"><value>Smart (confined pointer)</value></data>
@@ -916,6 +916,14 @@
   <data name="Session_HdrUnavailableShort" xml:space="preserve"><value>Unavailable</value></data>
   <data name="Session_MenuMouse" xml:space="preserve"><value>Mouse &amp; Input</value></data>
   <data name="Session_MenuKeyboard" xml:space="preserve"><value>Keyboard</value></data>
+  <data name="Session_InputBackend" xml:space="preserve"><value>Keyboard and mouse input</value></data>
+  <data name="Session_InputSystem" xml:space="preserve"><value>User mode (Windows)</value></data>
+  <data name="Session_InputDriver" xml:space="preserve"><value>Driver (virtual HID)</value></data>
+  <data name="Session_InputDriverNotAllowed" xml:space="preserve"><value>Driver (not allowed by host)</value></data>
+  <data name="Session_InputDriverRestricted" xml:space="preserve"><value>Driver (unavailable on this desktop)</value></data>
+  <data name="Session_InputDriverMissing" xml:space="preserve"><value>Driver (not installed on host)</value></data>
+  <data name="Session_InputDriverPreparing" xml:space="preserve"><value>Driver (connecting devices)</value></data>
+  <data name="Session_InputDriverUnavailable" xml:space="preserve"><value>Driver connection failed, click to retry</value></data>
   <data name="Session_KeyboardPhysical" xml:space="preserve"><value>Physical key positions</value></data>
   <data name="Session_KeyboardLayout" xml:space="preserve"><value>Key symbols with host layout</value></data>
   <data name="Session_KeyboardSendText" xml:space="preserve"><value>Send text</value></data>

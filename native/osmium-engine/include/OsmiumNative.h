@@ -496,6 +496,7 @@ OSMIUM_API void Osmium_ClientSendKey(void* clientHandle, uint16_t vkCode, uint16
 OSMIUM_API void Osmium_ClientSendKeyboardKey(void* clientHandle, uint16_t scanCode, uint16_t vkCode, int32_t edge, int32_t mapping);
 OSMIUM_API void Osmium_ClientResetKeyboard(void* clientHandle);
 OSMIUM_API void Osmium_ClientPreferVirtualKeyboard(void* clientHandle, int32_t preferred);
+OSMIUM_API void Osmium_ClientSetInputBackend(void* clientHandle, int32_t useDriver);
 OSMIUM_API void Osmium_ClientSendUnicodeText(void* clientHandle, const uint8_t* text, int32_t length);
 OSMIUM_API void Osmium_ClientSendMouseMove(void* clientHandle, int32_t isAbsolute, float xOrDeltaX, float yOrDeltaY);
 OSMIUM_API void Osmium_ClientSetMouseMotionMode(void* clientHandle, int32_t isAbsolute);

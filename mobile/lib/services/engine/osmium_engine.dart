@@ -908,6 +908,13 @@ class OsmiumEngine {
     );
   }
 
+  bool get supportsInputBackendSelection => _bindings?.setInputBackend != null;
+
+  void setInputBackend(Pointer<Void>? session, {required bool useDriver}) {
+    if (session == null || session == nullptr) return;
+    _bindings?.setInputBackend?.call(session, useDriver ? 1 : 0);
+  }
+
   void setMouseMode(
     Pointer<Void>? session, {
     required int mouseMode,

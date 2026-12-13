@@ -1338,6 +1338,14 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Virtual audio device'**
   String get virtualAudioDevice;
+  String get inputBackend;
+  String get inputSystem;
+  String get inputDriver;
+  String get inputDriverNotAllowed;
+  String get inputDriverRestricted;
+  String get inputDriverMissing;
+  String get inputDriverPreparing;
+  String get inputDriverUnavailable;
 
   /// No description provided for @sendClipboard.
   ///

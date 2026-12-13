@@ -916,6 +916,15 @@ public static partial class NativeMethods
 
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial void Osmium_ClientSetInputBackend(IntPtr clientHandle, int useDriver);
+
+    public static bool SupportsInputBackendSelection => InputBackendAvailable.Value;
+
+    private static readonly Lazy<bool> InputBackendAvailable =
+        new(() => NativeLibrary.TryGetExport(EngineModule.Value, nameof(Osmium_ClientSetInputBackend), out _));
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial void Osmium_ClientSendUnicodeText(
         IntPtr clientHandle, [MarshalUsing(CountElementName = nameof(length))] byte[] text, int length);
 

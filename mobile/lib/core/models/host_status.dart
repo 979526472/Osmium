@@ -76,6 +76,14 @@ class HostDisplayScaleDto {
 
 enum HostMicMode { unknown, unavailable, virtualInput, playback }
 
+typedef HostInputBackend = ({
+  bool driverSelected,
+  bool allowed,
+  bool installed,
+  bool restricted,
+  int status,
+});
+
 class HostSessionStatusDto {
   const HostSessionStatusDto({
     this.activeDisplayIndex = 0,
@@ -92,6 +100,7 @@ class HostSessionStatusDto {
     this.hdr = false,
     this.yuv444 = false,
     this.mouseMode = 0,
+    this.inputBackend,
     this.virtualSpeakerActive = false,
     this.virtualMicActive = false,
     this.micMode = HostMicMode.unknown,
@@ -124,6 +133,7 @@ class HostSessionStatusDto {
   final bool hdr;
   final bool yuv444;
   final int mouseMode;
+  final HostInputBackend? inputBackend;
   final bool virtualSpeakerActive;
   final bool virtualMicActive;
   final HostMicMode micMode;
@@ -155,6 +165,7 @@ class HostSessionStatusDto {
         }
       }
     }
+    final desktopPair = json['desktopPair'];
     return HostSessionStatusDto(
       activeDisplayIndex: (json['activeDisplayIndex'] as num?)?.toInt() ?? 0,
       nativeWidth: (json['nativeWidth'] as num?)?.toInt() ?? 1920,
@@ -174,6 +185,24 @@ class HostSessionStatusDto {
       hdr: json['hdr'] == true,
       yuv444: json['yuv444'] == true,
       mouseMode: (json['mouseMode'] as num?)?.toInt() ?? 0,
+      inputBackend: switch (json['keyboard']) {
+        {
+          'protocol': 1,
+          'inputAllowed': true,
+          'inputBackend': int backend,
+          'virtualStatus': int status,
+          'virtualAllowed': bool allowed,
+        } => (
+          driverSelected: backend == 2,
+          allowed: allowed,
+          installed: json['hasUsbIpDriver'] == true,
+          restricted: json['screenLocked'] == true ||
+              json['secureDesktopActive'] == true ||
+              (desktopPair is Map && desktopPair['active'] == true),
+          status: status,
+        ),
+        _ => null,
+      },
       virtualSpeakerActive: json['virtualSpeakerActive'] == true,
       virtualMicActive: json['virtualMicActive'] == true,
       // Windows reports virtualMicActive even when off, but omits platform.

@@ -348,6 +348,8 @@ OSMIUM_MOBILE_API void OsmiumMobile_UpdateVideoParams(
     int32_t hdr,
     int32_t yuv444);
 
+OSMIUM_MOBILE_API void OsmiumMobile_SetInputBackend(void* session, int32_t useDriver);
+
 OSMIUM_MOBILE_API void OsmiumMobile_SetMouseMode(
     void* session,
     int32_t mouseMode,
