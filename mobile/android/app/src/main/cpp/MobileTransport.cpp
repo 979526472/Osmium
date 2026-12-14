@@ -2954,11 +2954,34 @@ namespace osmium::mobile
         const uint64_t lastMs = m_LastAuthRxMs.load(std::memory_order_relaxed);
         if (lastMs == 0 || nowMs < lastMs || nowMs - lastMs < kMigrationSilenceMs) return;
 
-        // A connected UDP socket pins the source address of the network it connected on and drops
-        // datagrams from any other source; AF_UNSPEC dissolves both.
+        std::lock_guard<std::mutex> lock(m_UpgradeMutex);
+        if (m_Closed.load() || m_ActiveSock.load() != sock || !m_UdpConnected.load()) return;
         sockaddr unspec{};
         unspec.sa_family = AF_UNSPEC;
-        if (::connect(sock, &unspec, sizeof(unspec)) != 0) return;
+        if (::connect(sock, &unspec, sizeof(unspec)) != 0)
+        {
+            // Darwin can return EAFNOSUPPORT after actually disconnecting UDP.
+            // Continuing to use send() on that socket fails with EDESTADDRREQ.
+            sockaddr_storage peer{};
+            socklen_t len = sizeof(peer);
+            if (::getpeername(sock, reinterpret_cast<sockaddr*>(&peer), &len) == 0 || errno != ENOTCONN) return;
+        }
+#if defined(__linux__)
+        // AF_UNSPEC can also release a port assigned by bind(..., 0). Reuse it
+        // before sendto() auto-binds to a port unknown to the peer.
+        sockaddr_storage local{};
+        socklen_t len = sizeof(local);
+        if (::getsockname(sock, reinterpret_cast<sockaddr*>(&local), &len) == 0)
+        {
+            auto& address = reinterpret_cast<sockaddr_in&>(local);
+            auto& address6 = reinterpret_cast<sockaddr_in6&>(local);
+            if (local.ss_family == AF_INET && !address.sin_port) address.sin_port = htons(m_LocalPort4);
+            else if (local.ss_family == AF_INET6 && !address6.sin6_port) address6.sin6_port = htons(m_LocalPort6);
+            else len = 0;
+            if (len && ::bind(sock, reinterpret_cast<const sockaddr*>(&local), len) != 0)
+                LOGW("Unable to retain UDP port for migration: %d", errno);
+        }
+#endif
         m_UdpConnected.store(false, std::memory_order_release);
         LOGW("Peer silent for %llums; direct path open for migration",
              static_cast<unsigned long long>(nowMs - lastMs));
