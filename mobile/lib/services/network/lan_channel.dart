@@ -9,6 +9,7 @@ import 'package:ffi/ffi.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:osmium_mobile/services/engine/native_bindings.dart';
 import 'package:osmium_mobile/services/network/lan_network.dart';
+import 'package:osmium_network/tls_socket.dart';
 
 enum LanMessage {
   invalid,
@@ -141,7 +142,7 @@ class LanChannel {
     final (network, host) = LanNetwork.endpoint(address, port);
     const timeout = Duration(seconds: 4);
     const protocol = 'osmium-lan/1';
-    final socket = await Socket.connect(
+    final socket = await RawSocket.connect(
       host,
       port,
       sourceAddress: network.localAddress,
@@ -151,9 +152,10 @@ class LanChannel {
     var mismatch = false;
     try {
       socket.setOption(SocketOption.tcpNoDelay, true);
-      tls = await SecureSocket.secure(
+      tls = await secureWithTimeout(
         socket,
-        host: 'osmium-lan',
+        'osmium-lan',
+        timeout,
         context: identity.context,
         supportedProtocols: const [protocol],
         onBadCertificate: (certificate) {
@@ -161,7 +163,7 @@ class LanChannel {
           mismatch = !valid;
           return valid;
         },
-      ).timeout(timeout);
+      );
       final certificate = tls.peerCertificate;
       if (tls.selectedProtocol != protocol ||
           certificate == null ||
@@ -176,7 +178,8 @@ class LanChannel {
         port,
       );
     } catch (_) {
-      (tls ?? socket).destroy();
+      tls?.destroy();
+      await socket.close();
       if (mismatch) throw LanError.identity;
       rethrow;
     }
