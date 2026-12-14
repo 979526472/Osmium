@@ -1,13 +1,41 @@
 #pragma once
 
 #include <algorithm>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <initializer_list>
+#include <thread>
 
 namespace osmium::video
 {
     inline constexpr int kMaxStreamWidth = 8192;
     inline constexpr int kMaxStreamHeight = 4320;
     inline constexpr int kMaxStreamFps = 460;
+
+    class InitialLanFramePacer
+    {
+    public:
+        InitialLanFramePacer(bool lan, uint32_t frameId, bool keyframe, uint64_t payloadBytes, size_t packetCount)
+        {
+            if (!lan || frameId != 1 || !keyframe || payloadBytes < 48 * 1024 || packetCount < 2) return;
+            constexpr uint64_t bytesPerMicrosecond = 12;
+            const auto durationUs = (std::min)(uint64_t{16000}, payloadBytes / bytesPerMicrosecond);
+            intervalNs = durationUs * 1000 / packetCount;
+            start = Clock::now();
+        }
+
+        void Wait(size_t index) const
+        {
+            if (!intervalNs || !index || index % 3 != 0) return;
+            std::this_thread::sleep_until(start + std::chrono::nanoseconds(index * intervalNs));
+        }
+
+    private:
+        using Clock = std::chrono::steady_clock;
+        Clock::time_point start{};
+        uint64_t intervalNs = 0;
+    };
 
     constexpr int RelayCaptureFpsLimit(int bitrateKbps)
     {

@@ -394,7 +394,8 @@ namespace
                 osmium::proto::VideoKeyChunkNackPayload nack{};
                 bool firstAttempt = false;
                 const uint32_t rttMs = ctx->transport->GetRttMs();
-                const size_t nackBytes = ctx->reassembler.CollectKeyframeNack(nowMs, rttMs, nack, firstAttempt);
+                const bool lan = ctx->transport->GetRoute() == static_cast<int32_t>(TransportRoute::LanIPv4);
+                const size_t nackBytes = ctx->reassembler.CollectKeyframeNack(nowMs, rttMs, nack, firstAttempt, lan);
                 if (nackBytes > 0)
                 {
                     if (ctx->diagnostics.enabled.load(std::memory_order_relaxed))

@@ -1958,6 +1958,8 @@ namespace
                 const size_t parityTotal = fecPlan.parityTotal;
                 const size_t maxChunkPayload = parityTotal ? fecPlan.shardBytes : chunkLimit;
 
+                const video::InitialLanFramePacer startup(isLanRoute, frameId, ep.isKeyFrame,
+                    payload.size(), totalChunks + parityTotal);
                 const bool paceWan = (!isRelayRoute && !isLanRoute);
                 const uint64_t wanRateKbps = paceWan
                                                  ? video::WanPacingRateKbps(job.bitrateKbps, congLevel)
@@ -1999,6 +2001,7 @@ namespace
                         size_t offset = ci * maxChunkPayload;
                         size_t sliceLen = std::min(maxChunkPayload, payload.size() - offset);
 
+                        startup.Wait(ci);
                         if (paceWan)
                         {
                             Pace(sizeof(proto::VideoChunkHeader) + sliceLen,
@@ -2034,6 +2037,7 @@ namespace
                         {
                             if (!OnPath(job)) break;
                             const size_t shardBytes = fecPlan.shardBytes;
+                            startup.Wait(totalChunks + pi);
                             if (paceWan)
                             {
                                 Pace(sizeof(proto::VideoFecHeader) + shardBytes, wanRateKbps, ipv6);
@@ -5495,9 +5499,7 @@ namespace
         {
             return false;
         }
-        const uint64_t reorderTriggerMs = std::clamp<uint64_t>(rttMs / 5ULL + 20ULL, 25ULL, 55ULL);
-        const uint64_t stallTriggerMs = std::clamp<uint64_t>(rttMs / 2ULL + 75ULL, 90ULL, 220ULL);
-        const uint64_t nackRetryMs = std::clamp<uint64_t>(rttMs + 80ULL, 120ULL, 380ULL);
+        const bool lan = transport->GetTransportRoute() == static_cast<int32_t>(TransportRoute::LanIPv4);
         bool sentAny = false;
 
         for (auto it = pending.rbegin(); it != pending.rend(); ++it)
@@ -5509,6 +5511,7 @@ namespace
             if (pf.nackAttempts >= 5) break;
             const uint64_t idleMs = (nowMs >= pf.lastChunkMs) ? (nowMs - pf.lastChunkMs) : 0ULL;
             const bool newerFrameArrived = (maxSeenFrameId > it->first);
+            const auto [reorderTriggerMs, stallTriggerMs, nackRetryMs] = video::NackTiming(lan, it->first, rttMs);
             const bool ready = (newerFrameArrived && idleMs >= reorderTriggerMs) || (idleMs >= stallTriggerMs);
             if (!ready) break;
             if (pf.lastNackMs != 0 && nowMs >= pf.lastNackMs && (nowMs - pf.lastNackMs) < nackRetryMs) break;
@@ -7049,6 +7052,18 @@ OSMIUM_API int32_t Osmium_EnumMicDevices(OsmiumAudioDeviceInfo* outDevices, int3
         outDevices[i] = list[static_cast<size_t>(i)];
     }
     return count;
+}
+
+OSMIUM_API void* Osmium_AcquireVideoWarmup(const char* preferredGpuId)
+{
+    try
+    {
+        return PrepareVideoAdapter(preferredGpuId).Detach();
+    }
+    catch (...)
+    {
+        return nullptr;
+    }
 }
 
 OSMIUM_API int32_t Osmium_EnumGpus(OsmiumGpuInfo* outGpus, int32_t maxCount)

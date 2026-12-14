@@ -569,7 +569,9 @@ void Host::SendFrame(const AVPacket& source, uint64_t capturedAt, bool desktopPa
     if (desktopPair) header->colorFlags = proto::kVideoFlagDesktopPair;
     header->isKeyFrame = (source.flags & AV_PKT_FLAG_KEY) != 0;
     header->captureTimeUs = capturedAt;
+    const video::InitialLanFramePacer startup(lan, header->frameId, header->isKeyFrame != 0, source.size, count);
     for (size_t i = 0; i < count; ++i) {
+        startup.Wait(i);
         if (Stopping()) return;
         if (transport.GetRoute() != route) { forceKey_.store(true); return; }
         header->chunkIndex = static_cast<uint16_t>(i);

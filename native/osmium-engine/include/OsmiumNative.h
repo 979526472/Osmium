@@ -283,6 +283,7 @@ OSMIUM_API int32_t Osmium_ProbeCapabilities(OsmiumCapabilities* outCaps);
 OSMIUM_API int32_t Osmium_EnumDisplays(OsmiumDisplayInfo* outDisplays, int32_t maxCount);
 OSMIUM_API int32_t Osmium_EnumMicDevices(OsmiumAudioDeviceInfo* outDevices, int32_t maxCount);
 OSMIUM_API int32_t Osmium_EnumGpus(OsmiumGpuInfo* outGpus, int32_t maxCount);
+OSMIUM_API void* Osmium_AcquireVideoWarmup(const char* preferredGpuId);
 OSMIUM_API int32_t Osmium_GetDriverStatus(int32_t* outHasUsbIp, int32_t* outIsElevated, int32_t* outIsSystem);
 OSMIUM_API int32_t Osmium_InstallUsbIpDriver(void);
 OSMIUM_API int32_t Osmium_UninstallUsbIpDriver(void);

@@ -617,6 +617,9 @@ public sealed partial class SignalingClient : IDisposable
                                 ? sas.GetString()
                                 : null,
                         FileTransferOnly = FileWorkspaceSignaling.IsRequested(root),
+                        MultiplexedAudioOnly = root.TryGetProperty("requestedProfile", out var profile) &&
+                            profile.ValueKind == JsonValueKind.Object &&
+                            profile.TryGetProperty("audioMuxOnly", out var mux) && mux.ValueKind == JsonValueKind.True,
                         ViewOnlyRequested = root.TryGetProperty("viewOnlyRequested", out var vor) &&
                                             vor.ValueKind == JsonValueKind.True,
                         WebRtcRequested = root.TryGetProperty("webrtcRequested", out var wr) &&

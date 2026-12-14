@@ -2001,8 +2001,11 @@ void Host::SendFrame(CMSampleBufferRef sample) {
         if (chunks >= 2) key.data = annexB;
         else key.data.clear();
     }
+    const video::InitialLanFramePacer startup(lan, hdr->frameId, keyframe, annexB.size(),
+        chunks + (fecWanted ? fecPlan.parityTotal : 0));
     size_t sentChunks = 0;
     for (size_t i = 0; i < chunks && !Stopping(); ++i) {
+        startup.Wait(i);
         if (transport.GetRoute() != route) {
             forceKey.store(true);
             return;
@@ -2042,6 +2045,7 @@ void Host::SendFrame(CMSampleBufferRef sample) {
                     forceKey.store(true);
                     return;
                 }
+                startup.Wait(chunks + pi);
                 if (paceWan) {
                     const uint64_t nowUs = MobileTransport::NowMicros();
                     const uint64_t readyUs = pacer.ReadyAt(nowUs);

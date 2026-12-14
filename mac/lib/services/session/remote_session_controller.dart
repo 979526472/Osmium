@@ -1271,6 +1271,14 @@ class RemoteSessionController extends ChangeNotifier {
         intervalMs: 15000,
       );
 
+      if (!req.fileTransferOnly) {
+        preSurfaceFuture = platformBridge.createSurface(
+          width: effectiveSettings.desiredWidth,
+          height: effectiveSettings.desiredHeight,
+        );
+        preSurfaceFuture.ignore();
+      }
+
       var usedRelay = false;
       final punched = await tryDirectVideo();
       if (aborted()) return;
@@ -1294,11 +1302,6 @@ class RemoteSessionController extends ChangeNotifier {
         _setPhase(SessionPhase.authenticating, '正在认证文件通道');
       } else {
         _setPhase(SessionPhase.startingStream, '正在启动硬件低延迟解码');
-        // Prepare the texture in parallel with tunnel authentication.
-        preSurfaceFuture = platformBridge.createSurface(
-          width: effectiveSettings.desiredWidth,
-          height: effectiveSettings.desiredHeight,
-        );
       }
 
       engine.setTransportKcpEnabled(

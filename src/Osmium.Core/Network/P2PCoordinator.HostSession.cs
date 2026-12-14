@@ -355,10 +355,14 @@ public sealed partial class P2PCoordinator : IDisposable
                     (stunHost, stunPort) = (args.StunHost, args.StunPort);
                 }
 
-                preTransportTask = Task.Run(() => CreateSessionTransport(stunHost, stunPort));
-                if (!args.FileTransferOnly)
+                bool warmVideo = !args.FileTransferOnly && !args.WebRtcRequested && !args.ExtendedDisplay;
+                if (warmVideo && args.SameAccountVerified) PrepareVideoAdapter(_settings.Settings.PreferredEncoderGpuId);
+                bool interfaceOnly = !args.FileTransferOnly && !args.WebRtcRequested && !relayOnly &&
+                    hostMode == RemoteConnectionMode.DirectOnly;
+                preTransportTask = Task.Run(() => CreateSessionTransport(stunHost, stunPort, interfaceOnly));
+                if (!args.FileTransferOnly && (args.WebRtcRequested || !args.MultiplexedAudioOnly))
                     preAudioTransportTask = preTransportTask.ContinueWith(
-                        _ => CreateSessionTransport(stunHost, stunPort),
+                        _ => CreateSessionTransport(stunHost, stunPort, interfaceOnly),
                         TaskScheduler.Default);
 
                 ConnectAuthEventArgs authMsg;
@@ -409,6 +413,7 @@ public sealed partial class P2PCoordinator : IDisposable
                 }
 
                 lifetime.ThrowIfCancellationRequested();
+                if (warmVideo && !args.SameAccountVerified) PrepareVideoAdapter(_settings.Settings.PreferredEncoderGpuId);
                 if (previous != null && !previous.Released.Task.IsCompleted)
                 {
                     // The new request is authenticated. Let the previous attempt finish releasing
@@ -474,7 +479,7 @@ public sealed partial class P2PCoordinator : IDisposable
 
 
                 string advertisedVideo = relayOnly ? "[]" : localCandidatesJson;
-                string advertisedAudio = relayOnly ? "[]" : localAudioCandidatesJson;
+                string? advertisedAudio = audioTransport == IntPtr.Zero ? null : relayOnly ? "[]" : localAudioCandidatesJson;
                 if (!await _signaling.SendConnectAuthVerifiedAsync(
                         args.SessionId,
                         args.ClientDeviceId,

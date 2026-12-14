@@ -332,14 +332,10 @@ namespace osmium::mobile
     }
 
     size_t VideoReassembler::CollectKeyframeNack(uint64_t nowMs, uint32_t rttMs,
-                                                 proto::VideoKeyChunkNackPayload& out, bool& outFirstAttempt)
+                                                 proto::VideoKeyChunkNackPayload& out, bool& outFirstAttempt, bool lan)
     {
         // Same timing as the desktop client: NACK once the keyframe goes idle (sooner when newer
         // frames already overtook it), retry after about one RTT, at most 5 rounds.
-        const uint64_t rtt = rttMs;
-        const uint64_t reorderTriggerMs = std::clamp<uint64_t>(rtt / 5ULL + 20ULL, 25ULL, 55ULL);
-        const uint64_t stallTriggerMs = std::clamp<uint64_t>(rtt / 2ULL + 75ULL, 90ULL, 220ULL);
-        const uint64_t nackRetryMs = std::clamp<uint64_t>(rtt + 80ULL, 120ULL, 380ULL);
         outFirstAttempt = false;
 
         for (auto it = m_Pending.rbegin(); it != m_Pending.rend(); ++it)
@@ -349,6 +345,7 @@ namespace osmium::mobile
             if (pf.nackAttempts >= 5) return 0;
             const uint64_t idleMs = (nowMs >= pf.lastChunkMs) ? (nowMs - pf.lastChunkMs) : 0ULL;
             const bool newerFrameArrived = (m_MaxSeenFrameId > it->first);
+            const auto [reorderTriggerMs, stallTriggerMs, nackRetryMs] = video::NackTiming(lan, it->first, rttMs);
             if (!((newerFrameArrived && idleMs >= reorderTriggerMs) || idleMs >= stallTriggerMs)) return 0;
             if (pf.lastNackMs != 0 && nowMs >= pf.lastNackMs && (nowMs - pf.lastNackMs) < nackRetryMs) return 0;
 

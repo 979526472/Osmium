@@ -464,6 +464,10 @@ public static partial class NativeMethods
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial int Osmium_EnumGpus([Out, MarshalUsing(CountElementName = nameof(maxCount))] OsmiumGpuInfo[] outGpus, int maxCount);
 
+    [LibraryImport(DllName, StringMarshalling = StringMarshalling.Utf8)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial IntPtr Osmium_AcquireVideoWarmup(string? preferredGpuId);
+
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial int Osmium_GetDriverStatus(

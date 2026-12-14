@@ -898,8 +898,15 @@ class RemoteSessionController extends ChangeNotifier {
     try {
       final engineFactory = _isolateEngineFactory;
       engine.setNatPunchConservative(_settings.conservativeNatPunch);
-      final preStunHost = punchEnabled ? signaling.advertisedStunHost : null;
-      final preStunPort = punchEnabled ? signaling.advertisedStunPort : 0;
+      final probePublic = punchEnabled && !relayOnly;
+      final preStunHost = probePublic ? signaling.advertisedStunHost : null;
+      final preStunPort = probePublic ? signaling.advertisedStunPort : 0;
+      preTransportFuture = _engineOpRunner<(int, String)?>(
+        !punchEnabled && !relayOnly
+            ? _createLocalTransportOp(engineFactory)
+            : _createTransportOp(engineFactory, preStunHost, preStunPort),
+      );
+      preTransportFuture.ignore();
 
       final localDisplay = await resolveNativeExtendedDisplaySpec(platformBridge);
       if (aborted()) return;
@@ -957,10 +964,6 @@ class RemoteSessionController extends ChangeNotifier {
         );
       }
       final effectiveSettings = _resolveVideoSettings();
-
-      preTransportFuture = _engineOpRunner<(int, String)?>(
-        _createTransportOp(engineFactory, preStunHost, preStunPort),
-      );
 
       final encrypted = signaling.encryptionRequired || _settings.enableEncryption;
       final reqSent = signaling.sendConnectRequest(
@@ -1385,6 +1388,16 @@ class RemoteSessionController extends ChangeNotifier {
         intervalMs: 15000,
       );
 
+      preSurfaceFuture = platformBridge.createSurface(
+        width: effectiveSettings.desiredWidth > 0
+            ? effectiveSettings.desiredWidth
+            : 1920,
+        height: effectiveSettings.desiredHeight > 0
+            ? effectiveSettings.desiredHeight
+            : 1080,
+      );
+      preSurfaceFuture.ignore();
+
       var usedRelay = false;
       final punched = await tryDirectVideo();
       if (aborted()) return;
@@ -1423,15 +1436,6 @@ class RemoteSessionController extends ChangeNotifier {
       if (aborted()) return;
 
       _setPhase(SessionPhase.startingStream, OsmiumI18n.current.startingHardwareLowLatencyDecoding);
-      // Create the native texture in parallel with authentication.
-      preSurfaceFuture = platformBridge.createSurface(
-        width: effectiveSettings.desiredWidth > 0
-            ? effectiveSettings.desiredWidth
-            : 1920,
-        height: effectiveSettings.desiredHeight > 0
-            ? effectiveSettings.desiredHeight
-            : 1080,
-      );
 
       engine.setTransportKcpEnabled(
         transport: _transportHandle!,

@@ -106,6 +106,21 @@ namespace osmium::natpunch
         return PunchBudgetProfile::Balanced;
     }
 
+    struct StunSchedule
+    {
+        uint64_t fallbackMs;
+        uint64_t quietMs;
+        uint64_t deadlineMs;
+    };
+
+    inline StunSchedule PlanStun(uint64_t start, bool background, bool hasAlternative)
+    {
+        const bool balanced = !background && GetEffectivePunchProfile(start) == PunchBudgetProfile::Balanced;
+        const uint64_t deadline = start + 950;
+        if (!balanced) return {start + 270, deadline, deadline};
+        return {start + 75, start + (hasAlternative ? 280 : 500), deadline};
+    }
+
     enum class NatKind : uint8_t
     {
         Unknown,

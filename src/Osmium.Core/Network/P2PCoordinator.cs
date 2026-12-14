@@ -1390,9 +1390,11 @@ public sealed partial class P2PCoordinator : IDisposable
 
 
                 var (stunHost, stunPort) = relayOnly ? (null, (ushort)0) : GetStunEndpoint();
-                preTransportTask = Task.Run(() => CreateSessionTransport(stunHost, stunPort));
+                bool interfaceOnly = !relayOnly && !punchEnabled;
+                preTransportTask = Task.Run(() => CreateSessionTransport(stunHost, stunPort, interfaceOnly));
 
                 ct.ThrowIfCancellationRequested();
+                if (!fileTransferOnly) PrepareVideoAdapter(_settings.Settings.PreferredDecoderGpuId);
                 requestSent = true;
                 await _signaling.SendConnectRequestAsync(
                     sessionId,

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Osmium.Core.Interop;
 using Osmium.Core.Models;
 
@@ -5,6 +6,38 @@ namespace Osmium.Core.Network;
 
 public sealed partial class P2PCoordinator
 {
+    private static int _videoWarmupActive;
+
+    private void PrepareVideoAdapter(string? preferredGpuId)
+    {
+        if (Interlocked.Exchange(ref _videoWarmupActive, 1) != 0) return;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var device = NativeMethods.Osmium_AcquireVideoWarmup(preferredGpuId);
+                if (device == IntPtr.Zero) return;
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+                }
+                finally
+                {
+                    Marshal.Release(device);
+                }
+            }
+            catch (EntryPointNotFoundException) { }
+            catch (Exception ex)
+            {
+                _log.Warn($"Video warm-up unavailable: {ex.Message}");
+            }
+            finally
+            {
+                Volatile.Write(ref _videoWarmupActive, 0);
+            }
+        });
+    }
+
     public static int PreferredHostDisplay(OsmiumSettings settings, IReadOnlyList<OsmiumDisplayInfo> displays)
     {
         var name = settings.HostDisplayName;

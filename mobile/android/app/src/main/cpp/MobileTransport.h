@@ -169,7 +169,6 @@ namespace osmium::mobile
         {
             return m_LocalRole == proto::PeerRole::Host ? proto::PeerRole::Client : proto::PeerRole::Host;
         }
-        bool ResolveIPv4(const char* host, uint16_t port, sockaddr_in& outAddr);
         void CloseExtraSockets(int keep = -1);
         void CloseExtraV6Sockets(int keep = -1);
         bool RawSendTo(int sock, const sockaddr_storage& target, socklen_t addrLen, const void* data, size_t len);

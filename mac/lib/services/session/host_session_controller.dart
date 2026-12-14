@@ -964,6 +964,14 @@ class HostSessionController extends ChangeNotifier {
     Timer? retry;
     StreamSubscription<RelayFallbackEvent>? relaySub;
     Future<bool>? audioSetup;
+    Future<(int, String)?>? pendingVideo;
+    void discardProbe(Future<(int, String)?> probe) {
+      probe.then((result) {
+        if (result != null) {
+          _engine.destroyTransport(Pointer<Void>.fromAddress(result.$1));
+        }
+      }).ignore();
+    }
     var authenticated = false;
     var tunnelReady = false;
     String? endReason;
@@ -1103,6 +1111,27 @@ class HostSessionController extends ChangeNotifier {
       })) {
         return;
       }
+      _engine.setNatPunchConservative(settings.conservativeNatPunch);
+      final (stunHost, stunPort) = _signaling.stunEndpoint(
+        relayOnly: relayOnly,
+        portOverride: settings.stunPortOverride,
+      );
+      final effectiveStunHost =
+          (!relayOnly &&
+              settings.stunPortOverride <= 0 &&
+              request.stunHost.isNotEmpty)
+          ? request.stunHost
+          : stunHost;
+      final effectiveStunPort =
+          (!relayOnly &&
+              settings.stunPortOverride <= 0 &&
+              request.stunPort > 0)
+          ? request.stunPort
+          : stunPort;
+      if (request.sameAccountVerified && !fileOnly && !relayOnly) {
+        pendingVideo = _createTransportFn(effectiveStunHost, effectiveStunPort);
+        pendingVideo.ignore();
+      }
       final proof = await auth;
       if (!attempt.active || proof == null) return;
       if (fileOnly && !filesAllowed()) {
@@ -1142,38 +1171,16 @@ class HostSessionController extends ChangeNotifier {
         _error = null;
         _changed();
       }
-      _engine.setNatPunchConservative(settings.conservativeNatPunch);
-      final (stunHost, stunPort) = _signaling.stunEndpoint(
-        relayOnly: relayOnly,
-        portOverride: settings.stunPortOverride,
-      );
-      final effectiveStunHost =
-          (!relayOnly &&
-              settings.stunPortOverride <= 0 &&
-              request.stunHost.isNotEmpty)
-          ? request.stunHost
-          : stunHost;
-      final effectiveStunPort =
-          (!relayOnly &&
-              settings.stunPortOverride <= 0 &&
-              request.stunPort > 0)
-          ? request.stunPort
-          : stunPort;
       Future<(int, String)?> claimHostTransport() async {
-        final probe = _createTransportFn(effectiveStunHost, effectiveStunPort);
+        final probe = pendingVideo ?? _createTransportFn(effectiveStunHost, effectiveStunPort);
+        pendingVideo = null;
         try {
           final res = relayOnly
               ? await probe
               : await probe.timeout(const Duration(milliseconds: 3500));
           if (res != null) return res;
         } on TimeoutException {
-          unawaited(
-            probe.then((late) {
-              if (late != null) {
-                _engine.destroyTransport(Pointer<Void>.fromAddress(late.$1));
-              }
-            }),
-          );
+          discardProbe(probe);
         }
         if (!attempt.active) return null;
         if (!relayOnly) {
@@ -1206,7 +1213,7 @@ class HostSessionController extends ChangeNotifier {
       final captureAudio = !fileOnly &&
           settings.hostCaptureAudio &&
           await _platform.supportsHostAudio();
-      if (captureAudio && attempt.active) {
+      if (captureAudio && !request.audioMuxOnly && attempt.active) {
         final audioKey = _engine.deriveAudioKey(material.aesKey32);
         if (audioKey != null) {
           try {
@@ -1554,6 +1561,7 @@ class HostSessionController extends ChangeNotifier {
         }
         attempt.cancelled.complete();
       }
+      if (pendingVideo != null) discardProbe(pendingVideo!);
       retry?.cancel();
       attempt.auxPoll?.cancel();
       attempt.clipboard?.dispose();
