@@ -102,7 +102,7 @@ public sealed partial class RemoteSessionWindow : Window
     private bool IsViewOnly => _launchArgs?.ViewOnly == true;
     private readonly Stopwatch _sessionClock = new();
     private int _clientConfirmSent;
-    private bool _sessionMutuallyEstablished;
+    private volatile bool _sessionMutuallyEstablished;
     private long _lastConfirmRetryTickMs;
     private readonly DispatcherQueueTimer _uiTimer;
     private readonly DispatcherQueueTimer _gamepadTimer;
@@ -856,7 +856,7 @@ public sealed partial class RemoteSessionWindow : Window
         _logDel = msg => App.Engine.Logging.RawNative(msg);
         if (_launchArgs.IsLan)
         {
-            MenuSubClipboardTransfer.Visibility = Visibility.Collapsed;
+            if (!_launchArgs.Encrypted) MenuSubClipboardTransfer.Visibility = Visibility.Collapsed;
             MenuSubDrivers.Visibility = Visibility.Collapsed;
         }
         if (!IsViewOnly && (!_launchArgs.IsLan || _launchArgs.Encrypted))
@@ -953,6 +953,7 @@ public sealed partial class RemoteSessionWindow : Window
                                       previousVirtual?.Height != currentVirtual?.Height ||
                                       previousVirtual?.RefreshRate != currentVirtual?.RefreshRate;
             _hostStatus = dto;
+            ApplyLanClipboardPermissions(dto);
             if (nativeSizeChanged) RefreshRemoteCursorImage();
             UpdateLockPin();
             UpdateDesktopPair(displaysChanged: true);

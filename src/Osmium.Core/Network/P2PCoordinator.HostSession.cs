@@ -1108,12 +1108,6 @@ public sealed partial class P2PCoordinator : IDisposable
                 var hostCfg = CreateHostCaptureConfig(s, requestedViewOnly, isWebClient);
                 bool viewOnly = hostCfg.AllowInputControl == 0;
                 if (!viewOnly) MarkHostInputStarting(pending);
-                _hostRemoteSharedClipboardEnabled = false;
-                _hostRemoteFileTransferEnabled = false;
-                _hostRemoteFileTransferDirection = (int)FileTransferDirection.Bidirectional;
-                _hostRemoteMaxFileTransferMb = 256;
-
-                _ = Task.Run(() => WindowsClipboardHelper.CleanupOldStagingDirs(TimeSpan.FromHours(6)));
 
                 AuxTransferChannel? auxChannel = new AuxTransferChannel(
                     isController: false,
@@ -1183,35 +1177,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     return AuxTransferRejectReason.Disabled;
                 };
 
-                var clipboard = new WindowsClipboardSync(auxChannel,
-                    isActive: () => !viewOnly && EffectiveAllowInputControl,
-                    canShare: () => _hostRemoteSharedClipboardEnabled,
-                    imagesEnabled: () => _settings.Settings.SharedClipboardSyncImages,
-                    maxBytes: () => (long)Math.Clamp(_settings.Settings.SharedClipboardMaxSizeMb, 0, 64) * 1024 * 1024,
-                    canWatch: () => IsRemoteClipboardWindow?.Invoke((IntPtr)PInvoke.GetForegroundWindow()) != true);
-                Volatile.Write(ref _hostClipboardSync, clipboard);
-                auxChannel.ClipboardChanged += update =>
-                {
-                    if (ReferenceEquals(Volatile.Read(ref _hostClipboardSync), clipboard))
-                        HostClipboardChanged?.Invoke(update);
-                };
-
-                auxChannel.RemoteFeatureConfigReceived += cfg =>
-                {
-                    if (viewOnly || !ReferenceEquals(Volatile.Read(ref _hostAuxChannel), auxChannel)) return;
-                    _hostRemoteSharedClipboardEnabled = cfg.SharedClipboardEnabled;
-                    _hostRemoteFileTransferEnabled = cfg.FileTransferEnabled;
-                    _hostRemoteFileTransferDirection = (int)cfg.FileTransferDirection;
-                    _hostRemoteMaxFileTransferMb = Math.Clamp(cfg.MaxFileTransferMb, 1, 4096);
-                    if (!cfg.FileTransferEnabled)
-                    {
-                        auxChannel.CancelAllFileTransfers();
-                    }
-                    clipboard.Check(refreshFiles: true);
-                };
-
-                // Binding also enables on-demand file clipboard messages, independently of FileBatch.
-                if (!viewOnly) clipboard.Bind(OnClipboardThread);
+                if (!viewOnly) BindHostClipboard(auxChannel, lan: false);
 
                 _hostStatsDelegate = (in OsmiumHostStats stats) =>
                 {
@@ -1687,7 +1653,7 @@ public sealed partial class P2PCoordinator : IDisposable
             if (auxCh != null)
             {
                 StartHostClipboardWatcher();
-                SendHostDesktopWallpaper(auxCh);
+                if (!sessionId.StartsWith(LanSessionPrefix, StringComparison.Ordinal)) SendHostDesktopWallpaper(auxCh);
             }
 
             if (shouldRefreshTempCode)
@@ -1881,6 +1847,39 @@ public sealed partial class P2PCoordinator : IDisposable
                 _log.Warn($"SendHostDesktopWallpaper failed: {ex.Message}");
             }
         });
+    }
+
+    private void BindHostClipboard(AuxTransferChannel channel, bool lan)
+    {
+        _hostRemoteSharedClipboardEnabled = false;
+        _hostRemoteFileTransferEnabled = false;
+        _hostRemoteFileTransferDirection = (int)FileTransferDirection.Bidirectional;
+        _hostRemoteMaxFileTransferMb = 256;
+        _ = Task.Run(() => WindowsClipboardHelper.CleanupOldStagingDirs(TimeSpan.FromHours(6)));
+        var clipboard = new WindowsClipboardSync(channel,
+            isActive: () => EffectiveAllowInputControl && ReferenceEquals(Volatile.Read(ref _hostAuxChannel), channel) &&
+                            (!lan || (_hostSessionEstablished && !_hostViewOnlySession)),
+            canShare: () => _hostRemoteSharedClipboardEnabled,
+            imagesEnabled: () => _settings.Settings.SharedClipboardSyncImages,
+            maxBytes: () => (long)Math.Clamp(_settings.Settings.SharedClipboardMaxSizeMb, 1, 64) * 1024 * 1024,
+            canWatch: () => IsRemoteClipboardWindow?.Invoke((IntPtr)PInvoke.GetForegroundWindow()) != true);
+        clipboard.Bind(OnClipboardThread);
+        Volatile.Write(ref _hostClipboardSync, clipboard);
+        channel.ClipboardChanged += update =>
+        {
+            if (ReferenceEquals(Volatile.Read(ref _hostClipboardSync), clipboard))
+                HostClipboardChanged?.Invoke(update);
+        };
+        channel.RemoteFeatureConfigReceived += cfg =>
+        {
+            if (!ReferenceEquals(Volatile.Read(ref _hostAuxChannel), channel)) return;
+            _hostRemoteSharedClipboardEnabled = cfg.SharedClipboardEnabled;
+            _hostRemoteFileTransferEnabled = cfg.FileTransferEnabled;
+            _hostRemoteFileTransferDirection = (int)cfg.FileTransferDirection;
+            _hostRemoteMaxFileTransferMb = Math.Clamp(cfg.MaxFileTransferMb, 1, 4096);
+            if (!cfg.FileTransferEnabled) channel.CancelAllFileTransfers();
+            clipboard.Check(refreshFiles: true);
+        };
     }
 
     private void StartHostClipboardWatcher()

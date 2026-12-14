@@ -136,7 +136,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                 refreshAuthToken: window != null
                     ? () => window.call<String>('token')
                     : app!.refreshLtokenForRemoteConnect,
-                onDesktopWallpaperReceived: (id, bytes) async {
+                onDesktopWallpaperReceived: widget.request.lanPeer != null ? null : (id, bytes) async {
                   if (window != null) {
                     await window.call<void>('wallpaper', bytes);
                   } else {
@@ -237,12 +237,12 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     final window = widget.window;
     final request = widget.request;
     try {
-      final token = window != null
+      final token = request.lanPeer != null ? '' : window != null
           ? await window.call<String>('token') ?? ''
           : await app!.refreshLtokenForRemoteConnect() ?? app.accountService.currentLtoken;
       if (!mounted || _closing) return;
       await _session.connect(request, ltoken: token);
-      if (mounted && !_closing && _session.phase == SessionPhase.streaming) {
+      if (mounted && !_closing && request.lanPeer == null && _session.phase == SessionPhase.streaming) {
         if (window != null) {
           await window.call<void>('history');
         } else {

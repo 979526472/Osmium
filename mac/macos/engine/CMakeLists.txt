@@ -33,6 +33,8 @@ add_library(osmium_mac_engine SHARED
     AppleHost.mm
     "${REPO}/native/posix/PosixTerminal.cpp"
     "${REPO}/native/posix/ClipboardFile.cpp"
+    "${REPO}/native/posix/LanTls.cpp"
+    "${MOBILE}/MobileLan.cpp"
     "${MOBILE}/MobileCrypto.cpp"
     "${MOBILE}/MobileTransport.cpp"
     "${MOBILE}/VideoReassembler.cpp"
@@ -56,7 +58,7 @@ find_library(FOUNDATION Foundation REQUIRED)
 find_library(APP_KIT AppKit REQUIRED)
 find_library(APPLICATION_SERVICES ApplicationServices REQUIRED)
 find_library(IO_KIT IOKit REQUIRED)
-target_link_libraries(osmium_mac_engine PRIVATE opus mbedcrypto
+target_link_libraries(osmium_mac_engine PRIVATE opus mbedtls mbedx509 mbedcrypto
     "${CORE_GRAPHICS}" "${CORE_IMAGE}" "${FOUNDATION}" "${APP_KIT}" "${APPLICATION_SERVICES}" "${CARBON}" "${CORE_AUDIO}" "${AUDIO_TOOLBOX}" "${CORE_FOUNDATION}" "${CORE_MEDIA}" "${CORE_VIDEO}" "${VIDEO_TOOLBOX}" "${IO_KIT}")
 # ScreenCaptureKit first shipped in 12.3; keep the controller loadable on 12.0.
 target_link_options(osmium_mac_engine PRIVATE "SHELL:-weak_framework ScreenCaptureKit")

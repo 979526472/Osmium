@@ -289,7 +289,8 @@ public sealed partial class P2PCoordinator
             finally { _hostNativeHandleLock.ExitReadLock(); }
         }, log: _log)
         {
-            GetHostAllowsFileTransfer = () => false,
+            GetHostAllowsFileTransfer = () => config.AllowInputControl != 0 && _hostSessionEstablished &&
+                EffectiveAllowInputControl && _settings.Settings.HostAllowFileTransfer,
             ValidateIncomingTransfer = (_, _) => AuxTransferRejectReason.Disabled
         };
         if (config.AllowInputControl != 0 && ConfirmShellAsync is { } confirmShell)
@@ -342,6 +343,7 @@ public sealed partial class P2PCoordinator
         if (_settings.Settings.HostAllowVirtualKeyboard && config.AllowInputControl != 0 && isAuthorized())
             HidMaestroInput.ConfigureHost(handle, _settings.Settings.HostAllowHidMaestro);
 
+        if (config.AllowInputControl != 0) BindHostClipboard(aux, lan: true);
         _lanHostSession = host;
         Volatile.Write(ref _hostAuxChannel, aux);
         _activeHostHandle = handle;

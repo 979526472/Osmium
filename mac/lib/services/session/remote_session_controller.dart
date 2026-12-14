@@ -7,6 +7,9 @@ import 'dart:isolate';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:osmium_network/lan_channel.dart';
+import 'package:osmium_network/lan_client.dart';
+import 'package:osmium_network/lan_network.dart';
 
 import '../../core/constants/osmium_constants.dart';
 import '../../core/input/hid_key_map.dart';
@@ -18,6 +21,7 @@ import '../../core/models/osmium_settings.dart';
 import '../../core/models/remote_session_profile.dart';
 import '../engine/osmium_engine.dart';
 import '../engine/platform_bridge.dart';
+import '../network/lan_media.dart';
 import 'gamepad_mouse.dart';
 import '../signaling/signaling_client.dart';
 import 'aux_channel.dart';
@@ -43,6 +47,7 @@ class SessionConnectRequest {
   const SessionConnectRequest({
     required this.targetDeviceId,
     required this.targetDeviceName,
+    this.lanPeer,
     this.accessCode = '',
     this.sameAccount = false,
     this.viewOnly = false,
@@ -57,6 +62,7 @@ class SessionConnectRequest {
 
   final String targetDeviceId;
   final String targetDeviceName;
+  final LanPeer? lanPeer;
   final String accessCode;
   final bool sameAccount;
   final bool viewOnly;
@@ -331,6 +337,7 @@ class RemoteSessionController extends ChangeNotifier {
   }
 
   String _sessionId = '';
+  LanChannel? _lanChannel;
   String _hostName = '';
   String get hostName =>
       _hostName.isNotEmpty ? _hostName : (_request?.targetDeviceName ?? '');
@@ -615,6 +622,11 @@ class RemoteSessionController extends ChangeNotifier {
     }
     if (!req.fileTransferOnly && _settings.codecPref == VideoCodecPref.av1 && !engine.supportsAv1) {
       _fail('此 Mac 不支持 AV1 硬件解码，请在设置中切换编码格式');
+      return;
+    }
+
+    if (req.lanPeer case final peer?) {
+      await _connectLan(epoch, peer);
       return;
     }
 
@@ -1412,6 +1424,92 @@ class RemoteSessionController extends ChangeNotifier {
     }
   }
 
+  Future<void> _connectLan(int epoch, LanPeer peer) async {
+    bool aborted() => _isStale(epoch);
+    _sessionId = 'lan:${LanNetwork.hex(LanNetwork.randomBytes(16))}';
+    _setPhase(SessionPhase.negotiatingTransport, '正在建立局域网直连');
+    try {
+      final link = await LanClient.instance.openSession(peer);
+      if (aborted()) {
+        link.close();
+        return;
+      }
+      _lanChannel = link;
+      final (transport, port) = LanMedia.create(link.localIp);
+      _transportHandle = transport;
+      await link.send(LanMessage.connect, [port >> 8, port & 255]);
+      final offer = await link.expect(LanMessage.mediaOffer, size: 34, seconds: 45);
+      Uint8List? tag;
+      try {
+        if (aborted()) return;
+        tag = LanMedia.connect(transport, link.remoteIp, ByteData.sublistView(offer).getUint16(0),
+            Uint8List.sublistView(offer, 2));
+        _setPhase(SessionPhase.authenticating, '正在验证局域网设备');
+        final result = await _runTransportOp(transport.address,
+            _authenticateOp(_isolateEngineFactory, transport.address, tag, _settings, 4000));
+        if (aborted()) return;
+        if (result.$1 != 1) throw LanError.media;
+      } finally {
+        tag?.fillRange(0, 32, 0);
+        offer.fillRange(0, offer.length, 0);
+      }
+      _setPhase(SessionPhase.startingStream, '正在启动视频解码');
+      final surface = await platformBridge.createSurface(
+        width: _settings.desiredWidth,
+        height: _settings.desiredHeight,
+      );
+      if (aborted()) {
+        if (surface != null) await platformBridge.destroySurface();
+        return;
+      }
+      if (surface == null || surface.textureId < 0) throw LanError.media;
+      _textureId = surface.textureId;
+      _surfaceHandleId = surface.surfaceHandleId;
+      _sessionHandle = engine.startSession(
+        transport: transport,
+        surfaceHandleId: _surfaceHandleId,
+        settings: _settings,
+      );
+      if (_sessionHandle == null) throw LanError.media;
+      _setupRuntimePipelines();
+      _setPhase(SessionPhase.streaming, '局域网已连接');
+      await link.expect(LanMessage.established, seconds: 45);
+      if (aborted()) return;
+      _sessionEstablished = true;
+      _publishAuxSettings();
+      notifyListeners();
+      if (aborted()) return;
+      unawaited(_monitorLan(link));
+      try {
+        await LanClient.instance.rememberAddress(LanPeer(
+          peer.fingerprint, peer.name, LanNetwork.addressOf(link.remoteIp).address, link.remotePort,
+        ));
+      } on LanError catch (error) {
+        if (error != LanError.storage) rethrow;
+        if (!aborted()) _emitToast(lanErrorText(error));
+      }
+    } catch (error) {
+      if (!aborted()) _fail(lanErrorText(error));
+    }
+  }
+
+  Future<void> _monitorLan(LanChannel channel) async {
+    try {
+      await channel.waitForClose();
+    } catch (_) {
+    } finally {
+      if (_lanChannel == channel) _handleRemoteEnded('局域网连接已断开');
+    }
+  }
+
+  Future<void> _sendLanReady(LanChannel channel) async {
+    try {
+      await channel.send(LanMessage.ready);
+    } catch (_) {
+      if (_lanChannel == channel) _handleRemoteEnded('局域网连接已断开');
+    }
+  }
+
   Future<void> _retryAfterAuthRefresh(
     SessionConnectRequest req,
     bool captchaRetried,
@@ -1718,6 +1816,7 @@ class RemoteSessionController extends ChangeNotifier {
   }
 
   void _publishAuxSettings() {
+    if (_lanChannel != null && !_sessionEstablished) return;
     _auxChannel?.sendFeatureConfig(
       sharedClipboard: !_viewOnly && _settings.sharedClipboardEnabled,
       fileTransfer: !_viewOnly && _settings.fileTransferEnabled,
@@ -1730,13 +1829,15 @@ class RemoteSessionController extends ChangeNotifier {
     _clipboard?.dispose();
     _auxChannel?.dispose();
     final aux = _auxChannel = AuxTransferChannel(
+      clipboardOnly: _lanChannel != null,
       sendRaw: (bytes) => engine.sendAuxData(_sessionHandle, bytes),
       reliableUnderlyingTransport: _reliableAuxTransport,
     );
     _clipboard = SessionClipboard(
       platform: platformBridge,
       channel: aux,
-      canShare: () => _hasReceivedFirstFrame && !_viewOnly && !_cancelling,
+      canShare: () => _hasReceivedFirstFrame && !_viewOnly && !_cancelling &&
+          (_lanChannel == null || _sessionEstablished),
       canWatch: () => watchesLocalClipboard,
       onChanged: () {
         if (!_disposed && !_cancelling && identical(_auxChannel, aux)) {
@@ -1780,14 +1881,14 @@ class RemoteSessionController extends ChangeNotifier {
     }
 
     unawaited(_relayBitrateSub?.cancel());
-    _relayBitrateSub = signaling.relayBitrateStream.listen((id) {
+    _relayBitrateSub = _lanChannel != null ? null : signaling.relayBitrateStream.listen((id) {
       if (_sessionId.toUpperCase() == id && _isVideoOnRelay) {
         _sendVideoParams(onRelay: true, keepSizeAndFps: true);
       }
     });
 
     _sessionEstablishedSub?.cancel();
-    _sessionEstablishedSub = signaling.sessionEstablishedStream.listen((sid) {
+    _sessionEstablishedSub = _lanChannel != null ? null : signaling.sessionEstablishedStream.listen((sid) {
       if (sid == _sessionId) {
         _sessionEstablished = true;
         notifyListeners();
@@ -2197,6 +2298,10 @@ class RemoteSessionController extends ChangeNotifier {
     final sid = _sessionId;
     if (sid.isEmpty) return;
     _sessionConfirmed = true;
+    if (_lanChannel case final channel?) {
+      unawaited(_sendLanReady(channel));
+      return;
+    }
     signaling.sendSessionConfirm(sessionId: sid);
 
     // The signaling socket may still be reconnecting at that moment, so try
@@ -2703,6 +2808,8 @@ class RemoteSessionController extends ChangeNotifier {
   }
 
   Future<void> _releaseNative() async {
+    _lanChannel?.close();
+    _lanChannel = null;
     _standaloneFileChannel?.close();
     _standaloneFileChannel = null;
     _resetGamepadMouse();

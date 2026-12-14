@@ -3302,7 +3302,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lanEntryHint => 'Find and connect to computers on this network without signing in';
 
   @override
-  String get lanIntro => 'This phone can only control other devices. For a first connection, allow new pairings under LAN devices on the computer.';
+  String get lanIntro => 'This phone acts as a controller only. Enable LAN control on the computer, then tap Pair.';
 
   @override
   String get lanSearch => 'Scan again';
@@ -3338,16 +3338,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lanPair => 'Pair';
 
   @override
-  String get lanVerify => 'Verify pairing code';
+  String get lanVerify => 'Waiting for the computer';
 
   @override
-  String get lanVerifyHint => 'Confirm only if the codes on both devices match.';
+  String get lanVerifyHint => 'Check the code on the computer and allow pairing there. Cancel if the codes differ.';
 
   @override
-  String get lanAccept => 'Codes match';
-
-  @override
-  String get lanReject => 'Reject';
+  String get lanReject => 'Cancel pairing';
 
   @override
   String get lanForget => 'Forget';
@@ -3368,7 +3365,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lanIdentityMismatch => 'The device certificate does not match. Verify the computer before pairing again.';
 
   @override
-  String get lanPairClosed => 'Allow new pairings on the computer, then start pairing within 90 seconds.';
+  String get lanPairClosed => 'This host requires manual pairing. Allow new pairings on the computer and retry, or update its client.';
 
   @override
   String get lanDenied => 'The request was declined or pairing was canceled.';

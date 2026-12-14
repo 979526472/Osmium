@@ -123,8 +123,8 @@ public sealed partial class MainWindow
     }
 
     private Task<bool> ConfirmLanPairingOnUiAsync(LanPairingPrompt pairing, CancellationToken cancellation) =>
-        ConfirmLanOnUiAsync("Lan_PairTitle", LocalizationService.Format(pairing.Incoming ? "Lan_PairIncomingFmt" :
-            "Lan_PairOutgoingFmt", pairing.PeerName, pairing.PeerAddress, pairing.Code), cancellation, pairing: true);
+        ConfirmLanOnUiAsync("Lan_PairTitle", LocalizationService.Format("Lan_PairIncomingFmt",
+            pairing.PeerName, pairing.PeerAddress, pairing.Code), cancellation, pairing: true);
 
     private Task<bool> ConfirmLanAccessOnUiAsync(string name, string address, bool viewOnly, CancellationToken cancellation) =>
         ConfirmLanOnUiAsync(viewOnly ? "Dialog_IncomingViewTitle" : "Dialog_IncomingTitle",

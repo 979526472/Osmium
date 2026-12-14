@@ -149,6 +149,7 @@ public sealed record HostFpsLimitDto(
 
 public sealed class HostSessionStatusDto
 {
+    [JsonPropertyName("inputAllowed")] public bool? InputAllowed { get; set; }
     [JsonPropertyName("desktopPair")] public HostDesktopPairDto? DesktopPair { get; set; }
     [JsonPropertyName("sessionVirtualDisplay")] public HostSessionVirtualDisplayDto? SessionVirtualDisplay { get; set; }
     [JsonPropertyName("systemDisplay")] public HostSystemDisplayDto? SystemDisplay { get; set; }

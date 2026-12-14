@@ -529,15 +529,6 @@ class NativeBindings {
 
   final DynamicLibrary _lib;
 
-  late final lanInterfaces = _lib.lookupFunction<
-      Int32 Function(Pointer<Uint8>, Int32),
-      int Function(Pointer<Uint8>, int)>('OsmiumMobile_LanInterfaces');
-  late final generateLanIdentity = _lib.lookupFunction<
-      Int32 Function(Pointer<Uint8>, Int32),
-      int Function(Pointer<Uint8>, int)>('OsmiumMobile_GenerateLanIdentity');
-  late final checkLanCertificate = _lib.lookupFunction<
-      Int32 Function(Pointer<Uint8>, Int32),
-      int Function(Pointer<Uint8>, int)>('OsmiumMobile_CheckLanCertificate');
   late final createLanTransport = _lib.lookupFunction<
       Pointer<Void> Function(Uint32, Pointer<Uint16>),
       Pointer<Void> Function(int, Pointer<Uint16>)>('OsmiumMobile_CreateLanTransport');

@@ -978,13 +978,16 @@ public sealed partial class RemoteSessionWindow : Window
         if (_isClosed || _remoteSessionEnded) return;
         if (!string.Equals(sessionId, _launchArgs.SessionId, StringComparison.Ordinal)) return;
 
-        DispatcherQueue.TryEnqueue(() =>
-        {
-            if (_isClosed || _remoteSessionEnded || _sessionMutuallyEstablished) return;
-            _sessionMutuallyEstablished = true;
-            _sessionClock.Restart();
-            UpdateOsdDisplay();
-        });
+        DispatcherQueue.TryEnqueue(MarkClientSessionEstablished);
+    }
+
+    private void MarkClientSessionEstablished()
+    {
+        if (_isClosed || _remoteSessionEnded || _sessionMutuallyEstablished) return;
+        _sessionMutuallyEstablished = true;
+        if (_launchArgs.IsLan && !IsViewOnly) StartAuxTransferAfterSessionReady();
+        if (!_sessionClock.IsRunning) _sessionClock.Restart();
+        UpdateOsdDisplay();
     }
 
     private void NotifyClientReadyForMutualConfirm()
@@ -998,13 +1001,7 @@ public sealed partial class RemoteSessionWindow : Window
         }
 
         if (App.Engine.Coordinator.IsClientSessionEstablished(_launchArgs.SessionId))
-        {
-            _sessionMutuallyEstablished = true;
-            if (!_sessionClock.IsRunning)
-            {
-                _sessionClock.Restart();
-            }
-        }
+            MarkClientSessionEstablished();
     }
 
     private void OnCoordinatorClientSessionEnded(string sessionId, string reason)

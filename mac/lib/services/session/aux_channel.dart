@@ -338,6 +338,7 @@ class AuxTransferChannel {
   AuxTransferChannel({
     required bool Function(Uint8List data) sendRaw,
     bool reliableUnderlyingTransport = false,
+    this.clipboardOnly = false,
     bool isHost = false,
     Future<Uint8List>? clipboardSource,
   }) : _isHost = isHost,
@@ -375,6 +376,7 @@ class AuxTransferChannel {
   final int _maxBurst;
   Timer? _pumpTimer;
   final bool _isHost;
+  final bool clipboardOnly;
   int _nextId;
   int _configSeq = 0;
   int _lastPeerConfigSeq = -1;
@@ -458,7 +460,8 @@ class AuxTransferChannel {
 
   bool get canSendClipboard =>
       clipboardPeerReady && _clipboardEnabled && (!_isHost || _peerClipboard);
-  bool get canSendFile =>
+  bool get canSendFile => !clipboardOnly && _canPublishFiles;
+  bool get _canPublishFiles =>
       !_disposed &&
       _fileEnabled &&
       (_isHost
@@ -466,7 +469,7 @@ class AuxTransferChannel {
                 _fileDirection != FileTransferDirection.controllerToHost
           : _hostAllowsFiles != false &&
                 _fileDirection != FileTransferDirection.hostToController);
-  bool get canSendClipboardFiles => canSendClipboard && canSendFile && _peerClipboardFileRanges &&
+  bool get canSendClipboardFiles => canSendClipboard && _canPublishFiles && _peerClipboardFileRanges &&
       (_peerClipboardInfo!.capabilities & _nativeDemandClipboardCapability) != 0;
 
   bool get canReceiveClipboardFiles => canSendClipboard && _canReceiveFile &&
@@ -1317,13 +1320,13 @@ class AuxTransferChannel {
       return;
     }
     final limit = switch (type) {
-      AuxTransferType.desktopWallpaper when !_isHost => 4 * 1024 * 1024,
+      AuxTransferType.desktopWallpaper when !_isHost && !clipboardOnly => 4 * 1024 * 1024,
       AuxTransferType.portMapping
           when portPacketReceived != null &&
               _finishedPortPackets.length < 32768 =>
         maxPortPacketBytes,
       AuxTransferType.clipboardRaw => ClipboardExchange.rawPacketLimit(clipboardInlineLimit),
-      AuxTransferType.fileBatch => _canReceiveFile ? _maxFileBytes : 0,
+      AuxTransferType.fileBatch => !clipboardOnly && _canReceiveFile ? _maxFileBytes : 0,
       AuxTransferType.fileClipboard when _acceptsFileControl(itemCount, totalBytes) =>
         _fileControlHeader + ClipboardStamp.headerBytes + _maxFileManifest,
       AuxTransferType.workspaceControl when workspaceControlReceived != null =>

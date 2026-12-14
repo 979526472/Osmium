@@ -26,9 +26,9 @@ import 'package:osmium_mobile/core/models/remote_session_profile.dart';
 import 'package:osmium_mobile/core/models/stream_display_options.dart';
 import 'package:osmium_mobile/services/engine/osmium_engine.dart';
 import 'package:osmium_mobile/services/engine/platform_bridge.dart';
-import 'package:osmium_mobile/services/network/lan_channel.dart';
+import 'package:osmium_network/lan_channel.dart';
 import 'package:osmium_mobile/services/network/lan_client.dart';
-import 'package:osmium_mobile/services/network/lan_network.dart';
+import 'package:osmium_network/lan_network.dart';
 import 'package:osmium_mobile/services/signaling/signaling_client.dart';
 import 'package:osmium_mobile/services/session/aux_channel.dart';
 import 'package:osmium_mobile/services/session/community_relay_connection.dart';
@@ -1597,6 +1597,7 @@ class RemoteSessionController extends ChangeNotifier {
       await channel.expect(LanMessage.established, seconds: 45);
       if (aborted()) return;
       _sessionEstablished = true;
+      _sendAuxFeatureConfig();
       notifyListeners();
       try {
         await LanClient.instance.rememberAddress(LanPeer(peer.fingerprint, peer.name,
@@ -2296,6 +2297,8 @@ class RemoteSessionController extends ChangeNotifier {
         (formats, stamp, revision, stillCurrent) async {
           if (!stillCurrent()) return null;
           return !_disposed &&
+              !_viewOnly &&
+              (_lanChannel == null || _sessionEstablished) &&
               clipboardPeer.clipboardSharingActive &&
               clipboardPeer.peerSupportsRawClipboard &&
               identical(_auxChannel, clipboardPeer) &&
@@ -2379,9 +2382,11 @@ class RemoteSessionController extends ChangeNotifier {
               final map =
                   jsonDecode(utf8.decode(ev.payload)) as Map<String, dynamic>;
               final next = HostSessionStatusDto.fromJson(map);
-              if (map['keyboard'] case {'inputAllowed': false}
-                  when _lanChannel != null && !_viewOnlyLocked) {
+              final keyboard = map['keyboard'];
+              if (_lanChannel != null && !_viewOnlyLocked &&
+                  (map['inputAllowed'] == false || (keyboard is Map && keyboard['inputAllowed'] == false))) {
                 _viewOnly = _viewOnlyLocked = true;
+                _sendAuxFeatureConfig();
                 _portMapping?.dispose();
                 _portMapping = null;
               }
@@ -3647,9 +3652,10 @@ class RemoteSessionController extends ChangeNotifier {
   }
 
   void _sendAuxFeatureConfig() {
+    if (_lanChannel != null && !_sessionEstablished) return;
     _auxChannel?.sendFeatureConfig(
       sharedClipboard: !_viewOnly && _settings.sharedClipboardEnabled,
-      fileTransfer: !_viewOnly && _settings.fileTransferEnabled,
+      fileTransfer: !_viewOnly && _lanChannel == null && _settings.fileTransferEnabled,
       clipboardInlineMb: _settings.clipboardInlineMb,
     );
   }

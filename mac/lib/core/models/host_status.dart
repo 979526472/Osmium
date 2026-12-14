@@ -118,7 +118,11 @@ class HostSessionStatusDto {
     return HostSessionStatusDto(
       // Windows sends no platform field. An initial, unreported status stays unknown.
       platform: (json['platform'] ?? 'windows').toString(),
-      inputAllowed: json['inputAllowed'] != false,
+      inputAllowed: json['inputAllowed'] != false &&
+          switch (json['keyboard']) {
+            {'inputAllowed': false} => false,
+            _ => true,
+          },
       activeDisplayIndex: (json['activeDisplayIndex'] as num?)?.toInt() ?? 0,
       nativeWidth: (json['nativeWidth'] as num?)?.toInt() ?? 1920,
       nativeHeight: (json['nativeHeight'] as num?)?.toInt() ?? 1080,

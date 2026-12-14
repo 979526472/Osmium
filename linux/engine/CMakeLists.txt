@@ -36,6 +36,8 @@ add_library(osmium_linux_engine SHARED
   LinuxHost.cpp
   "${REPO}/native/posix/PosixTerminal.cpp"
   "${REPO}/native/posix/ClipboardFile.cpp"
+  "${REPO}/native/posix/LanTls.cpp"
+  "${MOBILE}/MobileLan.cpp"
   X11Desktop.cpp
   X11Clipboard.cpp
   PulseStream.cpp
@@ -48,7 +50,7 @@ add_library(osmium_linux_engine SHARED
 set_target_properties(osmium_linux_engine PROPERTIES CXX_VISIBILITY_PRESET hidden)
 target_include_directories(osmium_linux_engine PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}"
   PRIVATE compat "${REPO}/mac/macos/engine/compat" "${MOBILE}" "${REPO}/native/osmium-engine/include")
-target_link_libraries(osmium_linux_engine PRIVATE mbedcrypto opus
+target_link_libraries(osmium_linux_engine PRIVATE mbedtls mbedx509 mbedcrypto opus
   PkgConfig::FFMPEG PkgConfig::XDESKTOP PkgConfig::PULSE Threads::Threads util ${CMAKE_DL_LIBS})
 target_link_options(osmium_linux_engine PRIVATE -Wl,--no-undefined)
 

@@ -5043,7 +5043,6 @@ abstract class AppLocalizations {
 
   String get lanVerifyHint;
 
-  String get lanAccept;
 
   String get lanReject;
 

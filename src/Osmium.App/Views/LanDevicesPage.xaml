@@ -12,10 +12,7 @@
                     <TextBox x:Name="ListenPortBox" Width="156" MaxLength="5" />
                     <Button x:Name="ApplyPortButton" VerticalAlignment="Bottom" Click="ApplyPortButton_Click" />
                 </StackPanel>
-                <StackPanel Orientation="Horizontal" Spacing="12">
-                    <Button x:Name="OpenPairingButton" Click="OpenPairingButton_Click" />
-                    <TextBlock x:Name="PairingStatus" VerticalAlignment="Center" TextWrapping="Wrap" />
-                </StackPanel>
+                <TextBlock x:Name="PairingStatus" TextWrapping="Wrap" />
 
                 <TextBlock x:Name="ManualTitle" Style="{StaticResource SubtitleTextBlockStyle}" />
                 <StackPanel Orientation="Horizontal" Spacing="8">
@@ -31,6 +28,11 @@
             <StackPanel x:Name="PeerPanel" Spacing="14" Visibility="Collapsed">
                 <TextBlock x:Name="PeerDetails" TextWrapping="Wrap" />
                 <TextBlock x:Name="PeerHint" TextWrapping="Wrap" />
+                <StackPanel x:Name="PairingProgress" Spacing="6" Visibility="Collapsed">
+                    <TextBlock x:Name="PairingCode" FontSize="32" FontWeight="SemiBold" CharacterSpacing="80"
+                               AutomationProperties.LiveSetting="Polite" />
+                    <TextBlock x:Name="PairingInstructions" TextWrapping="Wrap" />
+                </StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <Button x:Name="PeerActionButton" Style="{StaticResource AccentButtonStyle}" Click="PeerActionButton_Click" />
                     <Button x:Name="ForgetPeerButton" Click="ForgetPeerButton_Click" />

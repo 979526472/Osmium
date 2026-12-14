@@ -830,15 +830,18 @@ class AppController extends ChangeNotifier {
   }
 
   /// Per-host session choices; created on first use and saved by [saveSessionProfile].
+  String _profileKey(String deviceId) =>
+      deviceId.startsWith('lan:') ? deviceId : DeviceIdentity.normalizeDeviceId(deviceId);
+
   RemoteSessionProfile sessionProfileFor(String deviceId) =>
-      _sessionProfiles[DeviceIdentity.normalizeDeviceId(deviceId)] ??
+      _sessionProfiles[_profileKey(deviceId)] ??
       RemoteSessionProfile();
 
   Future<void> saveSessionProfile(
     String deviceId,
     RemoteSessionProfile profile,
   ) async {
-    final id = DeviceIdentity.normalizeDeviceId(deviceId);
+    final id = _profileKey(deviceId);
     if (id.isEmpty) return;
     _sessionProfiles[id] = profile;
     await settingsRepo.saveSessionProfiles(_sessionProfiles);
