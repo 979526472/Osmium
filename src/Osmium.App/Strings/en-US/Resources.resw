@@ -204,7 +204,7 @@
   <data name="Set_ResNativeLabel" xml:space="preserve"><value>Display {0} - {1}×{2}</value></data>
   <data name="Set_ResCustomLabel" xml:space="preserve"><value>Custom - {0}×{1}</value></data>
   <data name="Set_FpsTitle" xml:space="preserve"><value>Frame Rate Limit</value></data>
-  <data name="Set_FpsNativeLabel" xml:space="preserve"><value>{0} FPS - Native</value></data>
+  <data name="Set_NativeOptionFmt" xml:space="preserve"><value>{0} - Native</value></data>
   <data name="Set_FpsFollowHost" xml:space="preserve"><value>Follow host refresh rate</value></data>
   <data name="Session_TitlePacketLossFmt" xml:space="preserve"><value>{0:F2}% loss</value></data>
   <data name="Session_WeakNetworkNotice" xml:space="preserve"><value>Poor network connection. Audio and video may stutter, and input may be delayed.</value></data>
@@ -837,13 +837,15 @@
   <data name="Set_SharedClipboardMaxSize" xml:space="preserve"><value>Clipboard sync limit (MiB)</value></data>
   <data name="Session_ShowClipboardStatus" xml:space="preserve"><value>Show clipboard sync status</value></data>
   <data name="Session_ClipboardIndicator" xml:space="preserve"><value>Clipboard sync</value></data>
+  <data name="Session_ClipboardEnabled" xml:space="preserve"><value>Clipboard sync on</value></data>
+  <data name="Session_ClipboardDisabled" xml:space="preserve"><value>Clipboard sync off</value></data>
   <data name="Session_ClipboardFileDone" xml:space="preserve"><value>File transfer complete</value></data>
   <data name="Session_ClipboardTooLarge" xml:space="preserve"><value>Clipboard too large to paste</value></data>
   <data name="Session_ClipboardController" xml:space="preserve"><value>controller</value></data>
   <data name="Session_ClipboardHost" xml:space="preserve"><value>host</value></data>
   <data name="Session_ClipboardSyncedFrom" xml:space="preserve"><value>Clipboard synced from the {0}</value></data>
   <data name="Session_ClipboardSyncedTo" xml:space="preserve"><value>Clipboard synced to the {0}</value></data>
-  <data name="Session_ClipboardStatusFmt" xml:space="preserve"><value>{0} · {1}</value></data>
+  <data name="Session_ClipboardStatusFmt" xml:space="preserve"><value>{0} - {1}</value></data>
   <data name="Session_ClipboardSending" xml:space="preserve"><value>To the {0}</value></data>
   <data name="Session_ClipboardReceiving" xml:space="preserve"><value>From the {0}</value></data>
   <data name="Session_ClipboardSyncing" xml:space="preserve"><value>Syncing clipboard</value></data>

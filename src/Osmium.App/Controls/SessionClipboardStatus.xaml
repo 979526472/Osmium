@@ -10,7 +10,7 @@
             <ProgressRing x:Name="Progress" Width="16" Height="16" IsIndeterminate="False"
                           Visibility="Collapsed" VerticalAlignment="Center" />
             <TextBlock x:Name="StatusText" VerticalAlignment="Center" FontSize="12"
-                       MaxWidth="132" TextTrimming="CharacterEllipsis" />
+                       MaxWidth="208" TextTrimming="CharacterEllipsis" />
         </StackPanel>
         <Button.Flyout>
             <Flyout Placement="BottomEdgeAlignedRight" Opened="DetailsOpened" Closed="DetailsClosed">

@@ -1126,9 +1126,11 @@ public sealed partial class SettingsPage : Page
             (7680, 4320, "8K - 7680×4320")
         };
 
+        var nativeSizes = new HashSet<(int Width, int Height)>();
         foreach (var d in App.Engine.Displays)
         {
-            if (d.Width > 0 && d.Height > 0 && !entries.Any(x => x.w == d.Width && x.h == d.Height))
+            if (d.Width <= 0 || d.Height <= 0 || !nativeSizes.Add((d.Width, d.Height))) continue;
+            if (!entries.Any(x => x.w == d.Width && x.h == d.Height))
             {
                 entries.Add((d.Width, d.Height,
                     LocalizationService.Format("Set_ResNativeLabel", d.Index + 1, d.Width, d.Height)));
@@ -1142,7 +1144,11 @@ public sealed partial class SettingsPage : Page
         for (int i = 0; i < entries.Count; i++)
         {
             var e = entries[i];
-            ClientResCombo.Items.Add(new ComboBoxItem { Content = e.label, Tag = $"{e.w}x{e.h}" });
+            ClientResCombo.Items.Add(new ComboBoxItem
+            {
+                Content = NativeOptionLabel(e.label, nativeSizes.Contains((e.w, e.h))),
+                Tag = $"{e.w}x{e.h}"
+            });
             if (e.w == currentW && e.h == currentH)
                 matchedIdx = i;
         }
@@ -1159,6 +1165,9 @@ public sealed partial class SettingsPage : Page
 
         ClientResCombo.SelectedIndex = matchedIdx;
     }
+
+    private static string NativeOptionLabel(string label, bool isNative) =>
+        isNative ? LocalizationService.Format("Set_NativeOptionFmt", label) : label;
 
     private void PopulateFpsCombo(int currentFps)
     {
@@ -1181,7 +1190,7 @@ public sealed partial class SettingsPage : Page
             bool isNative = App.Engine.Displays.Any(d => d.RefreshRate == r);
             ClientFpsCombo.Items.Add(new ComboBoxItem
             {
-                Content = isNative ? LocalizationService.Format("Set_FpsNativeLabel", r) : LocalizationService.Format("Settings_FrameRateFmt", r),
+                Content = NativeOptionLabel(LocalizationService.Format("Settings_FrameRateFmt", r), isNative),
                 Tag = r.ToString()
             });
         }

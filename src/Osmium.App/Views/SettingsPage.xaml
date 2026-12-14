@@ -751,7 +751,7 @@
 
                         <controls:SettingsRowCard x:Name="RowClientRes" Glyph="&#xF66F;">
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <ComboBox x:Name="ClientResCombo" MinWidth="185" CornerRadius="6"
+                                <ComboBox x:Name="ClientResCombo" MinWidth="228" CornerRadius="6"
                                           SelectionChanged="ClientResCombo_SelectionChanged" />
                                 <Button x:Name="BtnCustomRes" CornerRadius="6" Click="CustomRes_Click" />
                             </StackPanel>

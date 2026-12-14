@@ -11,23 +11,27 @@ public sealed partial class SessionClipboardStatus : UserControl
 {
     private readonly Dictionary<(bool Outgoing, uint Id), ClipboardUpdate.File> _active = [];
     private readonly Dictionary<string, TreeViewNode> _nodes = new(StringComparer.OrdinalIgnoreCase);
-    private readonly DispatcherTimer _hintTimer = new() { Interval = TimeSpan.FromSeconds(3) };
     private readonly ToolTip _hint = new();
     private ClipboardUpdate.File? _file;
     private ClipboardUpdate? _content;
     private (bool Outgoing, uint Id)? _shownFiles;
     private bool _detailsOpen;
     private bool _indicatorEnabled = true;
+    private bool _syncEnabled = true;
+    private bool _lastUpdateWasFile;
 
     internal void SetIndicatorEnabled(bool enabled)
     {
         _indicatorEnabled = enabled;
-        if (!enabled)
-        {
-            HideHint();
-            StatusButton.Flyout?.Hide();
-        }
+        if (!enabled) StatusButton.Flyout?.Hide();
         Render();
+    }
+
+    internal void SetSyncEnabled(bool enabled)
+    {
+        if (enabled == _syncEnabled) return;
+        _syncEnabled = enabled;
+        Reset();
     }
 
     internal bool IsHost { get; set; }
@@ -36,13 +40,12 @@ public sealed partial class SessionClipboardStatus : UserControl
     {
         InitializeComponent();
         ToolTipService.SetToolTip(StatusButton, _hint);
-        _hintTimer.Tick += (_, _) => HideHint();
-        Unloaded += (_, _) => HideHint();
         Render();
     }
 
     internal void Apply(ClipboardUpdate update)
     {
+        if (!_syncEnabled) return;
         if (update is ClipboardUpdate.File file)
         {
             var key = (file.Outgoing, file.PasteId);
@@ -59,19 +62,17 @@ public sealed partial class SessionClipboardStatus : UserControl
                     _file = null;
             }
             else if (file.PasteId != 0 || _file?.State != ClipboardFileState.Downloading)
+            {
                 _file = file;
+                _lastUpdateWasFile = true;
+            }
         }
         else
         {
             _content = update;
+            _lastUpdateWasFile = false;
         }
         Render();
-        if (_indicatorEnabled && update is not ClipboardUpdate.File && !_detailsOpen && IsLoaded)
-        {
-            _hint.Content = ContentLabel();
-            _hint.IsOpen = true;
-            if (!_hintTimer.IsEnabled) _hintTimer.Start();
-        }
     }
 
     internal void Reset()
@@ -79,7 +80,7 @@ public sealed partial class SessionClipboardStatus : UserControl
         _file = null;
         _content = null;
         _active.Clear();
-        HideHint();
+        _lastUpdateWasFile = false;
         Render();
     }
 
@@ -89,24 +90,27 @@ public sealed partial class SessionClipboardStatus : UserControl
             ? active : _active.Values.FirstOrDefault() ?? _file;
         bool running = selected?.State == ClipboardFileState.Downloading;
         Heading.Text = GetString("Session_ClipboardIndicator");
-        AutomationProperties.SetName(StatusButton, Heading.Text);
-        if (!_hint.IsOpen) _hint.Content = Heading.Text;
         ClipboardIcon.Visibility = running ? Visibility.Collapsed : Visibility.Visible;
         Progress.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
         Progress.IsActive = running;
         Progress.Value = running && selected!.Total > 0 ? selected.Bytes * 100d / selected.Total : 0;
         Progress.IsIndeterminate = running && selected!.Total == 0;
-        StatusText.Text = running && selected!.Total > 0
-            ? SizePair(selected.Bytes, selected.Total)
-            : selected?.State switch
+        string content = ContentLabel();
+        string detail = selected != null ? FileLabel(selected) : content;
+        string status = selected != null && (running || _lastUpdateWasFile)
+            ? selected.State switch
             {
-                ClipboardFileState.Completed or ClipboardFileState.Transferred => GetString("Session_ClipboardFileDone"),
-                ClipboardFileState.Failed => GetString("Session_ClipboardFileSyncFailed"),
-                _ => Heading.Text,
-            };
-        DetailText.Text = selected is { } file ? FileLabel(file) : ContentLabel();
+                ClipboardFileState.Downloading when selected.Total > 0 => SizePair(selected.Bytes, selected.Total),
+                ClipboardFileState.Available => FileAvailabilityLabel(selected),
+                _ => detail
+            }
+            : content;
+        StatusText.Text = status;
+        AutomationProperties.SetName(StatusButton, status);
+        _hint.Content = status;
+        DetailText.Text = detail;
         ContentText.Visibility = selected != null && _content != null ? Visibility.Visible : Visibility.Collapsed;
-        ContentText.Text = ContentLabel();
+        ContentText.Text = content;
         if (_detailsOpen) RenderFiles(selected, running);
         Visibility = !_indicatorEnabled || (IsHost && selected == null && _content == null)
             ? Visibility.Collapsed : Visibility.Visible;
@@ -152,21 +156,14 @@ public sealed partial class SessionClipboardStatus : UserControl
     private void DetailsOpened(object sender, object args)
     {
         _detailsOpen = true;
-        HideHint();
         Render();
     }
 
     private void DetailsClosed(object sender, object args) => _detailsOpen = false;
 
-    private void HideHint()
-    {
-        _hintTimer.Stop();
-        _hint.IsOpen = false;
-        _hint.Content = Heading.Text;
-    }
-
     private string ContentLabel() => _content switch
     {
+        null => GetString(_syncEnabled ? "Session_ClipboardEnabled" : "Session_ClipboardDisabled"),
         ClipboardUpdate.TooLarge => GetString("Session_ClipboardTooLarge"),
         ClipboardUpdate.Content { State: ClipboardContentState.Completed } content =>
             Format(content.Outgoing ? "Session_ClipboardSyncedTo" : "Session_ClipboardSyncedFrom", Peer),
@@ -175,10 +172,12 @@ public sealed partial class SessionClipboardStatus : UserControl
         _ => GetString("Session_ClipboardSyncFailed"),
     };
 
+    private static string FileAvailabilityLabel(ClipboardUpdate.File file) =>
+        GetString(file.Outgoing ? "Session_ClipboardFileAwaitingPaste" : "Session_ClipboardFileReady");
+
     private string FileLabel(ClipboardUpdate.File file) => file.State switch
     {
-        ClipboardFileState.Available => Format("Session_ClipboardStatusFmt",
-            GetString(file.Outgoing ? "Session_ClipboardFileAwaitingPaste" : "Session_ClipboardFileReady"), file.Name),
+        ClipboardFileState.Available => Format("Session_ClipboardStatusFmt", FileAvailabilityLabel(file), file.Name),
         ClipboardFileState.Downloading => WithDirection(GetString("Session_ClipboardFileSyncing"), file.Outgoing),
         ClipboardFileState.Completed or ClipboardFileState.Transferred => GetString("Session_ClipboardFileDone"),
         _ => GetString("Session_ClipboardFileSyncFailed"),

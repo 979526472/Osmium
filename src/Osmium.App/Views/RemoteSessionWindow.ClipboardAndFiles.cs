@@ -44,6 +44,8 @@ public sealed partial class RemoteSessionWindow : Window
         _fileTransferEnabled = _savedProfile?.FileTransfer ?? s.EnableFileTransfer;
 
         SharedClipboardMenuItem.IsChecked = _sharedClipboardEnabled;
+        ClipboardStatus.SetSyncEnabled(_sharedClipboardEnabled);
+        if (_launchArgs.IsLan) ClipboardStatus.SetIndicatorEnabled(false);
         FileTransferMenuItem.IsChecked = _fileTransferEnabled;
         UpdateTransferStatusHintUi();
     }
@@ -277,6 +279,7 @@ public sealed partial class RemoteSessionWindow : Window
     {
         if (_isUpdatingUi) return;
         _sharedClipboardEnabled = SharedClipboardMenuItem.IsChecked;
+        ClipboardStatus.SetSyncEnabled(_sharedClipboardEnabled);
 
         var s = App.Engine.SettingsService.Settings;
         s.EnableSharedClipboard = _sharedClipboardEnabled;
@@ -286,7 +289,6 @@ public sealed partial class RemoteSessionWindow : Window
         UpdateTransferStatusHintUi();
 
         Volatile.Read(ref _clipboardSync)?.Check(refresh: true, refreshFiles: true);
-        if (!_sharedClipboardEnabled) ClipboardStatus.Reset();
     }
 
     private void FileTransferMenuItem_Click(object sender, RoutedEventArgs e)
