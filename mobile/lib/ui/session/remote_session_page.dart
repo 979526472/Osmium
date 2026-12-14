@@ -100,6 +100,10 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       onProfileChanged: (p) => app.saveSessionProfile(deviceId, p),
       solveCaptcha: _solveCaptcha,
       refreshAuthToken: app.refreshLtokenForRemoteConnect,
+      recoveryToken: () async => _touchAccountScope != null &&
+              app.accountService.requestScope == _touchAccountScope
+          ? app.accountService.currentLtoken
+          : null,
       onDisconnectRequested: () => _exitSession(closeDialogs: true),
       onDesktopWallpaperReceived: widget.request.lanPeer != null ? null : (deviceId, bytes) {
         app.saveDeviceWallpaper(deviceId, bytes);

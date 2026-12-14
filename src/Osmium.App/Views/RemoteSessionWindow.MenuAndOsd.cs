@@ -489,6 +489,7 @@ public sealed partial class RemoteSessionWindow : Window
             return;
         }
 
+        if (route == 1 && silentMs >= 5000 && RecoverInterruptedLan()) return;
         long elapsedSeconds = (now - _linkInterruptedSince) / 1000;
         int limitSeconds = route == 4 ? CloudRelayTransport.RecoveryTimeoutSeconds :
             _launchArgs.AutomaticVideoRecovery && App.Engine.SettingsService.Settings.AutomaticRelayFallback ? 35 : 20;

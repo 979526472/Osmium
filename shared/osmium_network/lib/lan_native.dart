@@ -15,6 +15,12 @@ class LanNative {
     );
   }
 
+  static final lanSilenceMs = library.providesSymbol('OsmiumMobile_GetLanSilenceMs')
+      ? library.lookupFunction<Int32 Function(Pointer<Void>), int Function(Pointer<Void>)>(
+          'OsmiumMobile_GetLanSilenceMs',
+        )
+      : null;
+
   static final interfaces = library
       .lookupFunction<Int32 Function(Pointer<Uint8>, Int32), int Function(Pointer<Uint8>, int)>(
         'OsmiumMobile_LanInterfaces',

@@ -312,6 +312,8 @@
   "waitingForTheFirstFrame": "等待首帧画面",
   "connectionLost": "连接已断开",
   "reconnect": "重连",
+  "reconnectingNetwork": "网络已中断，正在重新连接…",
+  "waitForPairedLan": "正在等待已配对设备回到局域网…",
   "weakNetworkNotice": "网络不稳定，画面和操作可能延迟",
   "failureTitle": "{title}失败",
   "remotePowerRequiredBody": "目标电脑「{device}」尚未开启远程开关机功能。请先在该电脑的设置->远程开关机中开启，并确认主板BIOS已开启Wake-on-LAN。",

@@ -55,7 +55,8 @@ class SessionWindows {
       port.close();
       return false;
     }
-    final window = _Window(target, request, name, port);
+    final window = _Window(target, request, name, port,
+        (_app.accountService.session?.userId, _app.accountService.apiBaseUrl));
     _windows[target] = window;
     port.listen((message) => unawaited(_receive(window, message)));
     try {
@@ -192,6 +193,12 @@ class SessionWindows {
         return _app.signaling.ensureConnectedAndResponsive(
           timeout: Duration(milliseconds: value as int),
         );
+      case 'recoveryToken':
+        final account = _app.accountService;
+        if (!account.isLoggedIn || (account.session?.userId, account.apiBaseUrl) != window.owner) {
+          return null;
+        }
+        return account.currentLtoken;
       case 'token':
         return await _app.refreshLtokenForRemoteConnect() ??
             _app.accountService.currentLtoken;
@@ -256,7 +263,8 @@ class SessionWindows {
 }
 
 class _Window {
-  _Window(this.target, this.request, this.portName, this.port);
+  _Window(this.target, this.request, this.portName, this.port, this.owner);
+  final (String?, String) owner;
   final String target;
   final SessionConnectRequest request;
   final String portName;

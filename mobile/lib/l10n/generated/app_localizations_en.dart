@@ -976,6 +976,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get reconnect => 'Reconnect';
 
   @override
+  String get reconnectingNetwork => 'Connection lost. Reconnecting…';
+
+  @override
+  String get waitForPairedLan => 'Waiting for the paired device to return to the local network…';
+
+  @override
   String get weakNetworkNotice =>
       'Unstable network. Video and input may be delayed.';
 

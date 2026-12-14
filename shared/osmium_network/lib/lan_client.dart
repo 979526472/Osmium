@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -154,17 +155,61 @@ class LanClient {
     return digits.replaceRange(4, 4, ' ');
   }
 
-  Future<LanChannel> openSession(LanPeer target) async {
+  Future<LanChannel> openSession(LanPeer target, {bool Function()? recovering}) async {
+    if (recovering == null) return _openSession(target, null);
+    var delay = 1;
+    while (recovering()) {
+      try {
+        return await _openSession(target, recovering);
+      } catch (error) {
+        if (error != LanError.address && error is! SocketException && error is! TimeoutException) {
+          rethrow;
+        }
+      }
+      if (!recovering()) break;
+      await Future<void>.delayed(Duration(seconds: delay));
+      delay = delay < 4 ? delay * 2 : 5;
+    }
+    throw LanError.revoked;
+  }
+
+  Future<LanChannel> _openSession(LanPeer target, bool Function()? recovering) async {
     final hosts = await savedHosts();
     final saved = hosts[target.fingerprint];
     if (saved == null) throw LanError.revoked;
     final local = await identity();
-    Future<LanChannel> open(LanPeer peer) =>
-        LanChannel.open(local, peer.address, peer.port, pin: saved.fingerprint);
+    if (recovering != null) {
+      if (!recovering()) throw LanError.revoked;
+      try {
+        final peers = await LanNetwork.discover(untilFingerprint: saved.fingerprint);
+        target = peers.firstWhere(
+          (peer) => peer.fingerprint == saved.fingerprint,
+          orElse: () => saved,
+        );
+      } on SocketException {
+        target = saved;
+      }
+      if (!recovering()) throw LanError.revoked;
+    }
+    Future<LanChannel> open(LanPeer peer) async {
+      final channel = await LanChannel.open(local, peer.address, peer.port, pin: saved.fingerprint);
+      try {
+        if (!(await savedHosts()).containsKey(saved.fingerprint) || recovering?.call() == false) {
+          throw LanError.revoked;
+        }
+        return channel;
+      } catch (_) {
+        channel.close();
+        rethrow;
+      }
+    }
     try {
       return await open(target);
-    } catch (_) {
-      if (saved.endpoint == target.endpoint) rethrow;
+    } catch (error) {
+      if (error == LanError.revoked || error == LanError.storage ||
+          saved.endpoint == target.endpoint || recovering?.call() == false) {
+        rethrow;
+      }
       return open(saved);
     }
   }

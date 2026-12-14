@@ -170,7 +170,7 @@ class LanNetwork {
     }
   }
 
-  static Future<List<LanPeer>> discover() async {
+  static Future<List<LanPeer>> discover({String? untilFingerprint}) async {
     final networks = interfaces();
     if (networks.isEmpty) throw LanError.address;
     final query = Uint8List(_packetSize)
@@ -195,7 +195,7 @@ class LanNetwork {
           final peer = parseReply(packet, query, networks);
           if (peer == null) continue;
           peers.putIfAbsent(peer.fingerprint, () => peer);
-          if (peers.length == limit) finish();
+          if (peers.length == limit || peer.fingerprint == untilFingerprint) finish();
         }
       },
       onError: (Object _) => finish(),

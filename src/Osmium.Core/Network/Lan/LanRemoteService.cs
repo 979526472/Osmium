@@ -209,7 +209,9 @@ public sealed class LanRemoteService : IDisposable
         if (!peer.CanControl) throw new LanRemoteException("Lan_ErrorUnavailable");
         var trust = _store.Find(peer.Fingerprint, controller: false) ?? throw new LanRemoteException("Lan_ErrorNotPaired");
         IPEndPoint target = ParseEndpoint(peer.Address, peer.Port);
-        using var channel = await OpenTrustedHostAsync(target, trust, cancellation).ConfigureAwait(false);
+        using var channel = uiSink?.Recovering == true
+            ? await WaitForTrustedHostAsync(trust, cancellation).ConfigureAwait(false)
+            : await OpenTrustedHostAsync(target, trust, cancellation).ConfigureAwait(false);
         if (_store.Find(trust.Fingerprint, controller: false) == null) throw new LanRemoteException("Lan_ErrorNotPaired");
 
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellation, _shutdown.Token);
@@ -226,6 +228,37 @@ public sealed class LanRemoteService : IDisposable
             }
             openingWindow?.Invoke();
         }, lifetime, uiSink).ConfigureAwait(false);
+    }
+
+    private async Task<LanChannel> WaitForTrustedHostAsync(LanIdentityStore.Trust trust, CancellationToken cancellation)
+    {
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(cancellation, _shutdown.Token);
+        var token = wait.Token;
+        int delay = 1000;
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            trust = _store.Find(trust.Fingerprint, controller: false) ?? throw new LanRemoteException("Lan_ErrorNotPaired");
+            var target = ParseEndpoint(trust.Address, trust.Port);
+            try
+            {
+                var peers = await LanDiscovery.SearchAsync(token, trust.Fingerprint).ConfigureAwait(false);
+                var found = peers.FirstOrDefault(peer => peer.Fingerprint == trust.Fingerprint && peer.CanControl);
+                if (found != null) target = ParseEndpoint(found.Address, found.Port);
+            }
+            catch (SocketException) { }
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                return await OpenTrustedHostAsync(target, trust, token).ConfigureAwait(false);
+            }
+            catch (LanRemoteException ex) when (ex.ResourceKey == "Lan_ErrorAddress") { }
+            catch (SocketException) { }
+            catch (IOException ex) when (ex is not LanRemoteException) { }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
+            await Task.Delay(delay, token).ConfigureAwait(false);
+            delay = Math.Min(delay * 2, 5000);
+        }
     }
 
     private async Task<LanChannel> OpenTrustedHostAsync(IPEndPoint target, LanIdentityStore.Trust trust,

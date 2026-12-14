@@ -9,11 +9,33 @@ public partial class App
 {
     internal async Task RunRemoteConnectionAsync(string targetName,
         Func<ClientConnectUiSink, CancellationToken, Task<(bool Success, string Message)>> connect,
-        string? heading = null, string? initialStage = null, CancellationToken cancellation = default)
+        string? heading = null, string? initialStage = null, CancellationToken cancellation = default,
+        bool pairedLan = false)
+    {
+        var owner = (Engine.AccountService.IsLoggedIn, Engine.AccountService.CurrentUserId,
+            Engine.SettingsService.Settings.SignalingServerUrl);
+        bool SameOwner() => pairedLan || owner == (Engine.AccountService.IsLoggedIn,
+            Engine.AccountService.CurrentUserId, Engine.SettingsService.Settings.SignalingServerUrl);
+        bool recovering = false;
+        while (!cancellation.IsCancellationRequested && SameOwner())
+        {
+            var stage = recovering
+                ? LocalizationService.GetString(pairedLan ? "Conn_WaitForPairedLan" : "Conn_ReconnectingNetwork")
+                : initialStage;
+            if (!await RunConnectionWindowAsync(targetName, connect, heading, stage, cancellation,
+                    recovering, SameOwner)) return;
+            recovering = true;
+        }
+    }
+
+    private async Task<bool> RunConnectionWindowAsync(string targetName,
+        Func<ClientConnectUiSink, CancellationToken, Task<(bool Success, string Message)>> connect,
+        string? heading, string? initialStage, CancellationToken cancellation, bool recovering,
+        Func<bool> sameOwner)
     {
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         var token = lifetime.Token;
-        if (token.IsCancellationRequested) return;
+        if (token.IsCancellationRequested) return false;
 
         var window = new RemoteSessionWindow(targetName, heading, initialStage);
         lock (_remoteWindowsLock) _connectionWindows.Add(window);
@@ -44,17 +66,44 @@ public partial class App
         {
             window.Activate();
             shown = true;
-            var sink = new ClientConnectUiSink
+            var started = Environment.TickCount64;
+            int attempt = 0;
+            int cooldownMs = 0;
+            while (true)
             {
-                Stage = window.ReportConnectionStage,
-                LaunchSessionAsync = args => LaunchRemoteSessionWindowAsync(args, window, token)
-            };
-            var (success, message) = await connect(sink, token);
-            if (token.IsCancellationRequested || window.IsClosed) return;
-            if (success && window.HasAttachedSession) window.Close();
-            else window.ShowConnectionFailure(string.IsNullOrWhiteSpace(message)
-                ? LocalizationService.GetString("Conn_SessionEnded")
-                : message);
+                if (recovering)
+                {
+                    window.ReportConnectionStage(initialStage!, null);
+                    int delay = (attempt++) switch { 0 => 500, 1 => 1200, 2 => 2500, _ => 5000 };
+                    await Task.Delay(Math.Max(delay, cooldownMs), token);
+                    if (!sameOwner() || token.IsCancellationRequested || window.IsClosed)
+                    {
+                        if (!window.IsClosed) TryCloseRemoteWindow(window);
+                        return false;
+                    }
+                }
+
+                var sink = new ClientConnectUiSink
+                {
+                    Recovering = recovering,
+                    Stage = window.ReportConnectionStage,
+                    LaunchSessionAsync = args => LaunchRemoteSessionWindowAsync(args, window, token)
+                };
+                var (success, message) = await connect(sink, token);
+                if (token.IsCancellationRequested) return false;
+                if (window.IsClosed) return window.ReconnectAfterNetworkLoss;
+                if (recovering && !success && !window.HasAttachedSession && sink.RetryDelayMs is int delayMs &&
+                    Environment.TickCount64 - started + delayMs < 75_000)
+                {
+                    cooldownMs = delayMs;
+                    continue;
+                }
+                if (success && window.HasAttachedSession) window.Close();
+                else window.ShowConnectionFailure(string.IsNullOrWhiteSpace(message)
+                    ? LocalizationService.GetString("Conn_SessionEnded")
+                    : message);
+                return false;
+            }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
@@ -77,6 +126,7 @@ public partial class App
             if (token.IsCancellationRequested && !window.IsClosed && !window.HasAttachedSession)
                 TryCloseRemoteWindow(window);
         }
+        return false;
     }
 
     private Task LaunchRemoteSessionWindowAsync(RemoteSessionLaunchArgs launchArgs) =>

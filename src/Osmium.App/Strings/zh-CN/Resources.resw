@@ -369,6 +369,8 @@
   <data name="Conn_VersionTimeout" xml:space="preserve"><value>版本兼容性校验超时</value></data>
   <data name="Conn_BridgeTimeout" xml:space="preserve"><value>建立连接搭桥超时</value></data>
   <data name="Conn_Punching" xml:space="preserve"><value>正在建立直连通道...</value></data>
+  <data name="Conn_ReconnectingNetwork" xml:space="preserve"><value>网络已中断，正在重新连接…</value></data>
+  <data name="Conn_WaitForPairedLan" xml:space="preserve"><value>正在等待已配对设备回到局域网…</value></data>
   <data name="Conn_PunchFailed" xml:space="preserve"><value>连接通道建立失败（直连与云端中继均不可达）</value></data>
   <data name="Conn_VerifyingDirect" xml:space="preserve"><value>已建立直连，正在校验远控代码...</value></data>
   <data name="Conn_InvalidCode" xml:space="preserve"><value>远控代码不正确，对方拒绝接入</value></data>

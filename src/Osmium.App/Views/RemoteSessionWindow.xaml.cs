@@ -840,7 +840,11 @@ public sealed partial class RemoteSessionWindow : Window
         {
             if (_isClosed) return;
             App.Engine.Logging.Info($"Embedded stream ended ({code}): {msg}");
-            DispatcherQueue.TryEnqueue(() => HandleRemoteSessionEnded(msg));
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (code < 0 && (msg is "Transport closed" or "Connection timed out") && RecoverInterruptedLan()) return;
+                HandleRemoteSessionEnded(msg);
+            });
         };
 
         _statusJsonDel = json =>

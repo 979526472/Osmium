@@ -1619,6 +1619,10 @@ abstract class AppLocalizations {
   /// **'Reconnect'**
   String get reconnect;
 
+  String get reconnectingNetwork;
+
+  String get waitForPairedLan;
+
   /// No description provided for @weakNetworkNotice.
   ///
   /// In en, this message translates to:

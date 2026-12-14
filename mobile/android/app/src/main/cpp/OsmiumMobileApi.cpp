@@ -352,9 +352,9 @@ namespace
             eventQueue.push_back(std::move(ev));
         }
 
-        void PushStringEvent(int32_t type, const std::string& s)
+        void PushStringEvent(int32_t type, const std::string& s, int32_t flags = 0)
         {
-            PushEvent(type, 0, reinterpret_cast<const uint8_t*>(s.data()), s.size());
+            PushEvent(type, flags, reinterpret_cast<const uint8_t*>(s.data()), s.size());
         }
     };
 
@@ -466,7 +466,7 @@ namespace
             if (nowMs - lastRxMs > timeoutMs)
             {
                 ctx->sessionActive.store(false, std::memory_order_release);
-                ctx->PushStringEvent(4, "Connection timed out");
+                ctx->PushStringEvent(4, "Connection timed out", 1);
                 break;
             }
 
@@ -474,7 +474,7 @@ namespace
             if (r < 0)
             {
                 ctx->sessionActive.store(false, std::memory_order_release);
-                ctx->PushStringEvent(4, "Transport closed");
+                ctx->PushStringEvent(4, "Transport closed", 1);
                 break;
             }
 
@@ -504,7 +504,7 @@ namespace
                     if (r < 0)
                     {
                         ctx->sessionActive.store(false, std::memory_order_release);
-                        ctx->PushStringEvent(4, "Transport closed");
+                        ctx->PushStringEvent(4, "Transport closed", 1);
                         ended = true;
                         break;
                     }
@@ -1632,6 +1632,17 @@ extern "C"
             ctx->lastIdrRequestMs.store(0, std::memory_order_relaxed);
             ctx->RequestIdr(0, false);
         }
+    }
+
+    int32_t OsmiumMobile_GetLanSilenceMs(void* session)
+    {
+        const auto* ctx = static_cast<const MobileSessionContext*>(session);
+        if (!ctx || !ctx->transport ||
+            ctx->transport->GetRoute() != static_cast<int32_t>(TransportRoute::LanIPv4)) return 0;
+        const auto last = ctx->lastRecvAnyPktMs.load(std::memory_order_relaxed);
+        const auto now = MobileTransport::NowMillis();
+        if (last == 0 || now <= last) return 0;
+        return static_cast<int32_t>(std::min<uint64_t>(now - last, INT32_MAX));
     }
 
     int32_t OsmiumMobile_GetStats(void* session, OsmiumMobileStats* outStats)

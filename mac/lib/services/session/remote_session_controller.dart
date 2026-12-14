@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart';
 import 'package:osmium_network/lan_channel.dart';
 import 'package:osmium_network/lan_client.dart';
 import 'package:osmium_network/lan_network.dart';
+import 'package:osmium_network/lan_recovery.dart';
 
 import '../../core/constants/osmium_constants.dart';
 import '../../core/input/hid_key_map.dart';
@@ -251,6 +252,7 @@ class RemoteSessionController extends ChangeNotifier {
     this.onProfileChanged,
     this.solveCaptcha,
     this.refreshAuthToken,
+    this.recoveryToken,
     this.onDesktopWallpaperReceived,
     this.isSessionFocused,
     OsmiumEngine Function()? isolateEngineFactory,
@@ -271,6 +273,7 @@ class RemoteSessionController extends ChangeNotifier {
 
   final ConnectCaptchaSolver? solveCaptcha;
   final Future<String?> Function()? refreshAuthToken;
+  final Future<String?> Function()? recoveryToken;
   final bool Function()? isSessionFocused;
   final void Function(String deviceId, Uint8List wallpaperBytes)?
   onDesktopWallpaperReceived;
@@ -301,6 +304,7 @@ class RemoteSessionController extends ChangeNotifier {
   AccountChallengeInfo? _pendingCaptcha;
   AccountChallengeInfo? get pendingCaptcha => _pendingCaptcha;
 
+  final _lanRecovery = LanRecovery();
   SessionConnectRequest? _request;
   SessionConnectRequest? get request => _request;
   bool get isExtendedDisplay =>
@@ -568,7 +572,7 @@ class RemoteSessionController extends ChangeNotifier {
     try {
       await _connect(req, ltoken: ltoken, captchaRetried: false, authRetried: false);
     } finally {
-      if (_phase != SessionPhase.streaming) _clearControllerSession();
+      if (_phase != SessionPhase.streaming && !_lanRecovery.active) _clearControllerSession();
     }
   }
 
@@ -582,8 +586,10 @@ class RemoteSessionController extends ChangeNotifier {
     required String ltoken,
     required bool captchaRetried,
     bool authRetried = false,
+    bool afterCleanup = false,
   }) async {
-    if (_phase != SessionPhase.idle ||
+    final generation = _lanRecovery.generation;
+    if ((!afterCleanup && _phase != SessionPhase.idle) ||
         _transportHandle != null ||
         _sessionHandle != null ||
         _relayWs != null ||
@@ -591,6 +597,7 @@ class RemoteSessionController extends ChangeNotifier {
       await disconnect(notifySignaling: false, resetState: false);
     }
 
+    if (_disposed || generation != _lanRecovery.generation) return;
     final epoch = ++_connectEpoch;
     var relayOnly = !req.fileTransferOnly && _settings.relayOnly;
     _cancelling = false;
@@ -635,13 +642,23 @@ class RemoteSessionController extends ChangeNotifier {
     );
     if (aborted()) return;
     if (!ready || signaling.state != SignalingConnectionState.connected) {
-      _fail('信令服务未连接，请检查网络后重试');
+      _fail('信令服务未连接，请检查网络后重试', transient: true);
       return;
     }
 
     if (req.fileTransferOnly && (!req.sameAccount || req.extendedDisplay || req.viewOnly)) {
       _fail('独立文件传输只支持同账号设备');
       return;
+    }
+
+    if (_lanRecovery.active && ltoken.isEmpty && recoveryToken != null) {
+      final current = await recoveryToken!();
+      if (aborted()) return;
+      if (current == null) {
+        _fail(_accountRequiredText);
+        return;
+      }
+      ltoken = current;
     }
 
     if (ltoken.trim().isEmpty) {
@@ -682,8 +699,15 @@ class RemoteSessionController extends ChangeNotifier {
     _sessionEndSub = signaling.sessionEndedStream.listen((event) {
       if (event.$1 != sid || aborted()) return;
       final route = engine.getTransportRoute(_transportHandle);
-      if (event.$2 == SignalingClient.peerOfflineReason &&
-          _phase == SessionPhase.streaming && route >= 1 && route <= 3) return;
+      if (event.$2 == SignalingClient.peerOfflineReason) {
+        if (_phase == SessionPhase.streaming && route >= 1 && route <= 3) return;
+        if (_lanRecovery.active) {
+          _signalingEndSent = true;
+          _fail('目标设备已离线', transient: true);
+          if (!wsLostComp.isCompleted) wsLostComp.complete();
+          return;
+        }
+      }
       _handleRemoteEnded(event.$2, fromSignaling: true);
       if (!wsLostComp.isCompleted) wsLostComp.complete();
     });
@@ -736,7 +760,7 @@ class RemoteSessionController extends ChangeNotifier {
       ]);
       if (aborted()) return null;
       if (result is _SignalingLostSentinel) {
-        _fail('信令连接已断开，请重试');
+        _fail('信令连接已断开，请重试', transient: true);
         return null;
       }
       if (result is ConnectRejectEvent) {
@@ -757,6 +781,13 @@ class RemoteSessionController extends ChangeNotifier {
           captchaToSolve = challenge;
           return null;
         }
+        if (_lanRecovery.active &&
+            (numericCode == OsmiumErrorCode.connectCooldown ||
+                numericCode == OsmiumErrorCode.deviceOffline ||
+                result.code.trim().toUpperCase() == 'HOST_BUSY') &&
+            _retryNetwork(cooldownMs: result.cooldownMs)) {
+          return null;
+        }
         _pendingCaptcha = challenge;
         _fail(formatConnectReject(
           result,
@@ -766,7 +797,7 @@ class RemoteSessionController extends ChangeNotifier {
         return null;
       }
       if (result is _TimeoutSentinel) {
-        _fail('连接超时，请确认目标设备在线');
+        _fail('连接超时，请确认目标设备在线', transient: true);
         return null;
       }
       return result as T;
@@ -841,14 +872,14 @@ class RemoteSessionController extends ChangeNotifier {
                 'width': extWidth,
                 'height': extHeight,
                 'refreshRate': extRefreshHz,
-                if (req.extendedDisplayInviteId.isNotEmpty)
+                if (!_lanRecovery.active && req.extendedDisplayInviteId.isNotEmpty)
                   'inviteId': req.extendedDisplayInviteId,
               }
             : null,
       );
       _requestSubmitted = reqSent;
       if (!reqSent) {
-        _fail('信令连接已断开，请重试');
+        _fail('信令连接已断开，请重试', transient: true);
         return;
       }
 
@@ -1008,7 +1039,7 @@ class RemoteSessionController extends ChangeNotifier {
         candidatesJson: relayOnly ? '[]' : localCandidatesJson,
       );
       if (!authSent) {
-        _fail('信令连接已断开，请重试');
+        _fail('信令连接已断开，请重试', transient: true);
         return;
       }
 
@@ -1241,7 +1272,7 @@ class RemoteSessionController extends ChangeNotifier {
         usedRelay = await switchToRelay();
         if (aborted()) return;
         if (!usedRelay) {
-          _fail(connectionFailure());
+          _fail(connectionFailure(), transient: true);
           return;
         }
       }
@@ -1306,9 +1337,12 @@ class RemoteSessionController extends ChangeNotifier {
       if (aborted()) return;
       _reliableAuxTransport = usedRelay || bridge.kcpEnabled;
       if (authOutcome.$1 <= 0) {
-        _fail(req.fileTransferOnly && authOutcome.$1 == 0
-            ? fileWorkspaceP2pFailure
-            : authOutcome.$2.isNotEmpty ? authOutcome.$2 : '流媒体鉴权失败');
+        _fail(
+          req.fileTransferOnly && authOutcome.$1 == 0
+              ? fileWorkspaceP2pFailure
+              : authOutcome.$2.isNotEmpty ? authOutcome.$2 : '流媒体鉴权失败',
+          transient: authOutcome.$1 == 0,
+        );
         return;
       }
 
@@ -1385,7 +1419,7 @@ class RemoteSessionController extends ChangeNotifier {
       );
     } catch (e) {
       if (!aborted()) {
-        _fail('连接异常: $e');
+        _fail('连接异常: $e', transient: e is SocketException || e is TimeoutException);
       }
     } finally {
       final derived = derivedMaterial;
@@ -1427,9 +1461,13 @@ class RemoteSessionController extends ChangeNotifier {
   Future<void> _connectLan(int epoch, LanPeer peer) async {
     bool aborted() => _isStale(epoch);
     _sessionId = 'lan:${LanNetwork.hex(LanNetwork.randomBytes(16))}';
-    _setPhase(SessionPhase.negotiatingTransport, '正在建立局域网直连');
+    _setPhase(SessionPhase.negotiatingTransport,
+        _lanRecovery.active ? '正在等待已配对设备回到局域网…' : '正在建立局域网直连');
     try {
-      final link = await LanClient.instance.openSession(peer);
+      final link = await LanClient.instance.openSession(
+        peer,
+        recovering: _lanRecovery.active ? () => !aborted() : null,
+      );
       if (aborted()) {
         link.close();
         return;
@@ -1476,6 +1514,7 @@ class RemoteSessionController extends ChangeNotifier {
       await link.expect(LanMessage.established, seconds: 45);
       if (aborted()) return;
       _sessionEstablished = true;
+      _lanRecovery.reset();
       _publishAuxSettings();
       notifyListeners();
       if (aborted()) return;
@@ -1489,17 +1528,18 @@ class RemoteSessionController extends ChangeNotifier {
         if (!aborted()) _emitToast(lanErrorText(error));
       }
     } catch (error) {
-      if (!aborted()) _fail(lanErrorText(error));
+      if (aborted()) return;
+      _fail(lanErrorText(error), transient: error == LanError.busy);
     }
   }
 
   Future<void> _monitorLan(LanChannel channel) async {
-    try {
-      await channel.waitForClose();
-    } catch (_) {
-    } finally {
-      if (_lanChannel == channel) _handleRemoteEnded('局域网连接已断开');
+    final interrupted = await LanRecovery.waitForInterruption(channel);
+    if (_disposed || _cancelling || _lanChannel != channel) return;
+    if ((interrupted || LanRecovery.silent(_sessionHandle)) && _recoverLostLan()) {
+      return;
     }
+    _handleRemoteEnded('局域网连接已断开');
   }
 
   Future<void> _sendLanReady(LanChannel channel) async {
@@ -2008,6 +2048,7 @@ class RemoteSessionController extends ChangeNotifier {
             }
             break;
           case 4: // SessionEnded
+            if (ev.flags == 1 && _recoverLostLan()) return;
             final reason = utf8.decode(ev.payload, allowMalformed: true);
             _handleRemoteEnded(reason.isNotEmpty ? reason : '连接已断开');
             return;
@@ -2048,6 +2089,10 @@ class RemoteSessionController extends ChangeNotifier {
     _statsTimer = Timer.periodic(const Duration(milliseconds: 300), (_) {
       if (_sessionHandle == null || _disposed) return;
       final next = engine.getStats(_sessionHandle);
+      if (next.transportRoute == 1 && next.sessionActive &&
+          LanRecovery.silent(_sessionHandle) && _recoverLostLan()) {
+        return;
+      }
       if (next.firstFrameRendered && !_hasReceivedFirstFrame) {
         _onFirstFrameRendered();
       }
@@ -2286,6 +2331,7 @@ class RemoteSessionController extends ChangeNotifier {
 
   void _onFirstFrameRendered() {
     _hasReceivedFirstFrame = true;
+    if (_lanChannel == null) _lanRecovery.reset();
     _firstFrameTimer?.cancel();
     _confirmSessionAfterFirstFrame();
     _requestTextFocus();
@@ -2354,8 +2400,52 @@ class RemoteSessionController extends ChangeNotifier {
     return trimmed;
   }
 
+  bool _recoverLostLan() {
+    if (_disposed || _cancelling || _phase != SessionPhase.streaming ||
+        !_hasReceivedFirstFrame || (_lanChannel != null && !_sessionEstablished) ||
+        engine.getTransportRoute(_transportHandle) != 1) {
+      return false;
+    }
+    return _retryNetwork();
+  }
+
+  bool _retryNetwork({int cooldownMs = 0}) {
+    final req = _request;
+    if (_disposed || _cancelling || req == null || req.fileTransferOnly) return false;
+    final paired = req.lanPeer != null;
+    final wait = _lanRecovery.nextDelay(cooldownMs: cooldownMs);
+    if (wait == null) return false;
+    final generation = _lanRecovery.generation;
+    _cancelling = true;
+    _sendSessionEnd('LAN_PATH_LOST', failed: true);
+    final release = _cleanupNative(notifySignaling: false);
+    _hasReceivedFirstFrame = false;
+    _stats = const SessionStatsSnapshot();
+    _weakNetwork = false;
+    _setPhase(SessionPhase.requesting, paired
+        ? '正在等待已配对设备回到局域网…'
+        : '网络已中断，正在重新连接…');
+    unawaited(_reconnect(req, generation, release, wait));
+    return true;
+  }
+
+  Future<void> _reconnect(SessionConnectRequest req, int generation,
+      Future<void> release, Duration wait) async {
+    try {
+      await release;
+      await Future<void>.delayed(wait);
+      if (_disposed || _lanRecovery.generation != generation) return;
+      await _connect(req, ltoken: '', captchaRetried: false, afterCleanup: true);
+    } catch (_) {
+      if (_disposed || _lanRecovery.generation != generation) return;
+      _cancelling = false;
+      _fail(req.lanPeer != null ? lanErrorText(LanError.unavailable) : '信令服务未连接，请检查网络后重试');
+    }
+  }
+
   void _handleRemoteEnded(String reason, {bool fromSignaling = false}) {
     if (_disposed || _cancelling || _phase == SessionPhase.ended) return;
+    _lanRecovery.reset();
     _cancelling = true;
     if (fromSignaling) {
       _signalingEndSent = true;
@@ -2371,8 +2461,10 @@ class RemoteSessionController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _fail(String message) {
+  void _fail(String message, {bool transient = false}) {
     if (_disposed || _cancelling) return;
+    if (transient && _lanRecovery.active && _retryNetwork()) return;
+    _lanRecovery.reset();
     _sendSessionEnd(message, failed: true);
     unawaited(_cleanupNative(notifySignaling: false));
     _clearControllerSession();
@@ -2780,6 +2872,7 @@ class RemoteSessionController extends ChangeNotifier {
     bool notifySignaling = true,
     bool resetState = true,
   }) async {
+    if (resetState || _disposed) _lanRecovery.reset();
     _cancelling = true;
     try {
       await _cleanupNative(notifySignaling: notifySignaling);

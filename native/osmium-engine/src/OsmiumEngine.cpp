@@ -5235,6 +5235,7 @@ namespace
 
         std::atomic<bool> stopFlag{false};
         std::atomic<bool> remoteEnded{false};
+        std::atomic<bool> transportLost{false};
         std::mutex endReasonMutex;
         std::string remoteEndReason;
 
@@ -5697,6 +5698,7 @@ namespace
             int r = ctx->transport->ReceiveEncrypted(plain, 8);
             if (r < 0)
             {
+                ctx->transportLost.store(true);
                 ctx->remoteEnded.store(true);
                 ctx->queueCv.notify_all();
                 break;
@@ -5775,6 +5777,7 @@ namespace
                     r = ctx->transport->ReceiveEncrypted(plain, 0);
                     if (r < 0)
                     {
+                        ctx->transportLost.store(true);
                         ctx->remoteEnded.store(true);
                         ctx->queueCv.notify_all();
                         ended = true;
@@ -6818,7 +6821,10 @@ namespace
                 std::lock_guard<std::mutex> lock(ctx->endReasonMutex);
                 reason = ctx->remoteEndReason;
             }
-            ctx->callbacks.onEnded(0, reason.empty() ? "Host ended the session" : reason.c_str());
+            if (ctx->transportLost.load())
+                ctx->callbacks.onEnded(-1, "Transport closed");
+            else
+                ctx->callbacks.onEnded(0, reason.empty() ? "Host ended the session" : reason.c_str());
         }
     }
 }

@@ -11,6 +11,7 @@ namespace Osmium.Core.Network;
 public sealed partial class P2PCoordinator
 {
     private const string LanSessionPrefix = "lan:";
+    public const string LanPathLost = "LAN_PATH_LOST";
     private const int LanSetupTimeoutMs = 45_000;
     private const int LanAuthTimeoutMs = 4000;
     private const int MaxLanClientSessions = 4;
@@ -113,6 +114,7 @@ public sealed partial class P2PCoordinator
         Task window)
     {
         var received = channel.ExpectAsync(LanMessage.Established, 0, setup.Token);
+        bool interrupted = false;
         try
         {
             var ready = state.LanReady!.Task.WaitAsync(setup.Token);
@@ -125,9 +127,14 @@ public sealed partial class P2PCoordinator
             lock (_clientLock) state.Established = true;
             ClientSessionEstablished?.Invoke(state.SessionId, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
             await channel.WaitForCloseAsync(setup.Token).ConfigureAwait(false);
+            interrupted = !LanNetwork.GetInterfaces().Any(net => net.Address.Equals(channel.Local.Address) &&
+                net.Reaches(channel.Remote.Address));
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or SocketException or OperationCanceledException)
         {
+            interrupted = state.Established && !setup.IsCancellationRequested &&
+                ex is IOException or SocketException;
+            if (interrupted) await Task.WhenAny(window, Task.Delay(350)).ConfigureAwait(false);
         }
         finally
         {
@@ -141,7 +148,7 @@ public sealed partial class P2PCoordinator
                 state.PeerEnded = true;
             }
 
-            if (notify) ClientSessionEnded?.Invoke(state.SessionId, string.Empty);
+            if (notify) ClientSessionEnded?.Invoke(state.SessionId, interrupted ? LanPathLost : string.Empty);
         }
     }
 

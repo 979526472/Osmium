@@ -959,6 +959,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get reconnect => '重连';
 
   @override
+  String get reconnectingNetwork => '网络已中断，正在重新连接…';
+
+  @override
+  String get waitForPairedLan => '正在等待已配对设备回到局域网…';
+
+  @override
   String get weakNetworkNotice => '网络不稳定，画面和操作可能延迟';
 
   @override

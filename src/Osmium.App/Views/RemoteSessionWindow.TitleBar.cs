@@ -1009,7 +1009,22 @@ public sealed partial class RemoteSessionWindow : Window
         if (_isClosed) return;
         // Other windows may be controlling other devices; only react to our own session.
         if (!string.Equals(sessionId, _launchArgs.SessionId, StringComparison.Ordinal)) return;
-        DispatcherQueue.TryEnqueue(() => HandleRemoteSessionEnded(reason));
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_launchArgs.IsLan && reason == P2PCoordinator.LanPathLost && RecoverInterruptedLan()) return;
+            HandleRemoteSessionEnded(reason);
+        });
+    }
+
+    internal bool ReconnectAfterNetworkLoss { get; private set; }
+
+    private bool RecoverInterruptedLan()
+    {
+        if (_isClosed || _remoteSessionEnded || !_firstVideoFrameSeen ||
+            !_sessionMutuallyEstablished || CurrentVideoRoute != 1) return false;
+        ReconnectAfterNetworkLoss = true;
+        HandleRemoteSessionEnded(P2PCoordinator.LanPathLost);
+        return true;
     }
 
     private static string BuildSessionEndedText(string? msg)

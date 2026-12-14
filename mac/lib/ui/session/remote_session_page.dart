@@ -117,6 +117,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     final deviceId = widget.request.targetDeviceId;
     final profile = widget.windowProfile ?? app!.sessionProfileFor(deviceId);
     final account = widget.windowAccount ?? app!.accountService;
+    final owner = (account.session?.userId, account.apiBaseUrl);
     _session =
         (widget.controller ??
               RemoteSessionController(
@@ -136,6 +137,12 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                 refreshAuthToken: window != null
                     ? () => window.call<String>('token')
                     : app!.refreshLtokenForRemoteConnect,
+                recoveryToken: window != null
+                    ? () => window.call<String>('recoveryToken')
+                    : () async => account.isLoggedIn &&
+                            (account.session?.userId, account.apiBaseUrl) == owner
+                        ? account.currentLtoken
+                        : null,
                 onDesktopWallpaperReceived: widget.request.lanPeer != null ? null : (id, bytes) async {
                   if (window != null) {
                     await window.call<void>('wallpaper', bytes);

@@ -253,6 +253,7 @@ public sealed partial class LanDevicesPage : Page
                 }
                 catch (LanRemoteException ex)
                 {
+                    if (ui.Recovering && ex.ResourceKey == "Lan_ErrorBusy") ui.RetryDelayMs = 0;
                     return (false, LocalizationService.GetString(ex.ResourceKey));
                 }
                 catch (OperationCanceledException) when (!token.IsCancellationRequested)
@@ -264,7 +265,7 @@ public sealed partial class LanDevicesPage : Page
                     App.Engine.Logging.Warn($"LAN connection failed ({ex.GetType().Name})");
                     return (false, LocalizationService.GetString("Lan_ErrorUnavailable"));
                 }
-            }, cancellation: operation.Token), showInPage: false);
+            }, cancellation: operation.Token, pairedLan: true), showInPage: false);
         }
         else
         {

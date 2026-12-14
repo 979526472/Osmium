@@ -29,6 +29,7 @@ import 'package:osmium_mobile/services/engine/platform_bridge.dart';
 import 'package:osmium_network/lan_channel.dart';
 import 'package:osmium_mobile/services/network/lan_client.dart';
 import 'package:osmium_network/lan_network.dart';
+import 'package:osmium_network/lan_recovery.dart';
 import 'package:osmium_mobile/services/signaling/signaling_client.dart';
 import 'package:osmium_mobile/services/session/aux_channel.dart';
 import 'package:osmium_mobile/services/session/community_relay_connection.dart';
@@ -248,6 +249,7 @@ class RemoteSessionController extends ChangeNotifier {
     this.onProfileChanged,
     this.solveCaptcha,
     this.refreshAuthToken,
+    this.recoveryToken,
     this.onDesktopWallpaperReceived,
     this.onDisconnectRequested,
     this.lockPinStore,
@@ -267,6 +269,7 @@ class RemoteSessionController extends ChangeNotifier {
 
   final ConnectCaptchaSolver? solveCaptcha;
   final Future<String?> Function()? refreshAuthToken;
+  final Future<String?> Function()? recoveryToken;
   final Future<void> Function()? onDisconnectRequested;
   final LockPinStore? lockPinStore;
   final bool Function()? isSessionForeground;
@@ -328,6 +331,7 @@ class RemoteSessionController extends ChangeNotifier {
   AccountChallengeInfo? _pendingCaptcha;
   AccountChallengeInfo? get pendingCaptcha => _pendingCaptcha;
 
+  final _lanRecovery = LanRecovery();
   SessionConnectRequest? _request;
   SessionConnectRequest? get request => _request;
   bool get isExtendedDisplay =>
@@ -624,8 +628,10 @@ class RemoteSessionController extends ChangeNotifier {
     required String ltoken,
     required bool captchaRetried,
     bool authRetried = false,
+    bool afterCleanup = false,
   }) async {
-    if (_phase != SessionPhase.idle ||
+    final generation = _lanRecovery.generation;
+    if ((!afterCleanup && _phase != SessionPhase.idle) ||
         _transportHandle != null ||
         _sessionHandle != null ||
         _relayWs != null ||
@@ -633,6 +639,7 @@ class RemoteSessionController extends ChangeNotifier {
       await disconnect(notifySignaling: false, resetState: false);
     }
 
+    if (_disposed || generation != _lanRecovery.generation) return;
     final epoch = ++_connectEpoch;
     final clipboardSource = _loadClipboardSource();
     final connectionMode = _settings.connectionMode;
@@ -658,8 +665,10 @@ class RemoteSessionController extends ChangeNotifier {
     // "Direct only" must not punch through NAT; punch-only and direct-only may
     // never fall back to the cloud relay — until the strict window runs out.
     var punchEnabled = connectionMode != RemoteConnectionMode.directOnly;
-    var relayFallbackAllowed =
-        connectionMode == RemoteConnectionMode.auto || relayOnly;
+    final allowRecoveryRelay = !_lanRecovery.active ||
+        (_settings.automaticRelayFallback && connectionMode == RemoteConnectionMode.auto);
+    var relayFallbackAllowed = allowRecoveryRelay &&
+        (connectionMode == RemoteConnectionMode.auto || relayOnly);
     final strictDeadline = DateTime.now().add(strictModeGrace);
     _cancelling = false;
     _request = req;
@@ -704,8 +713,18 @@ class RemoteSessionController extends ChangeNotifier {
     );
     if (aborted()) return;
     if (!ready || signaling.state != SignalingConnectionState.connected) {
-      _fail(OsmiumI18n.current.notConnectedToSignalingCheckYourNetworkAndTryAga);
+      _fail(OsmiumI18n.current.notConnectedToSignalingCheckYourNetworkAndTryAga, transient: true);
       return;
+    }
+
+    if (_lanRecovery.active && ltoken.isEmpty && recoveryToken != null) {
+      final current = await recoveryToken!();
+      if (aborted()) return;
+      if (current == null) {
+        _fail(_accountRequiredText);
+        return;
+      }
+      ltoken = current;
     }
 
     if (ltoken.trim().isEmpty) {
@@ -749,11 +768,14 @@ class RemoteSessionController extends ChangeNotifier {
     _sessionEndSub = signaling.sessionEndedStream.listen((event) {
       if (event.$1 != sid || aborted()) return;
       final route = engine.getTransportRoute(_transportHandle);
-      if (event.$2 == SignalingClient.peerOfflineReason &&
-          _phase == SessionPhase.streaming &&
-          route >= 1 &&
-          route <= 3) {
-        return;
+      if (event.$2 == SignalingClient.peerOfflineReason) {
+        if (_phase == SessionPhase.streaming && route >= 1 && route <= 3) return;
+        if (_lanRecovery.active) {
+          _signalingEndSent = true;
+          _fail(OsmiumI18n.current.theTargetDeviceIsOffline, transient: true);
+          if (!wsLostComp.isCompleted) wsLostComp.complete();
+          return;
+        }
       }
       _handleRemoteEnded(event.$2, fromSignaling: true);
       if (!wsLostComp.isCompleted) wsLostComp.complete();
@@ -806,7 +828,7 @@ class RemoteSessionController extends ChangeNotifier {
       ]);
       if (aborted()) return null;
       if (result is _SignalingLostSentinel) {
-        _fail(OsmiumI18n.current.signalingDisconnectedPleaseTryAgain);
+        _fail(OsmiumI18n.current.signalingDisconnectedPleaseTryAgain, transient: true);
         return null;
       }
       if (result is ConnectRejectEvent) {
@@ -827,12 +849,19 @@ class RemoteSessionController extends ChangeNotifier {
           captchaToSolve = challenge;
           return null;
         }
+        if (_lanRecovery.active &&
+            (numericCode == OsmiumErrorCode.connectCooldown ||
+                numericCode == OsmiumErrorCode.deviceOffline ||
+                result.code.trim().toUpperCase() == 'HOST_BUSY') &&
+            _retryNetwork(cooldownMs: result.cooldownMs)) {
+          return null;
+        }
         _pendingCaptcha = challenge;
         _fail(formatConnectReject(result));
         return null;
       }
       if (result is _TimeoutSentinel) {
-        _fail(OsmiumI18n.current.connectionTimedOutMakeSureTheTargetDeviceIsOnlin);
+        _fail(OsmiumI18n.current.connectionTimedOutMakeSureTheTargetDeviceIsOnlin, transient: true);
         return null;
       }
       return result as T;
@@ -928,14 +957,14 @@ class RemoteSessionController extends ChangeNotifier {
                   'physicalWidthMm': extPhysicalWidthMm,
                 if (extPhysicalHeightMm > 0)
                   'physicalHeightMm': extPhysicalHeightMm,
-                if (req.extendedDisplayInviteId.isNotEmpty)
+                if (!_lanRecovery.active && req.extendedDisplayInviteId.isNotEmpty)
                   'inviteId': req.extendedDisplayInviteId,
               }
             : null,
       );
       _requestSubmitted = reqSent;
       if (!reqSent) {
-        _fail(OsmiumI18n.current.signalingDisconnectedPleaseTryAgain);
+        _fail(OsmiumI18n.current.signalingDisconnectedPleaseTryAgain, transient: true);
         return;
       }
 
@@ -968,6 +997,10 @@ class RemoteSessionController extends ChangeNotifier {
       // request as older builds did, otherwise the client advertises punch
       // candidates the host will never use and the session strands on a direct
       // attempt before it ever asks for a relay route.
+      if (challenge.relayOnly && !allowRecoveryRelay) {
+        _fail(OsmiumI18n.current.connectionLost);
+        return;
+      }
       if (challenge.relayOnly) {
         relayOnly = true;
         punchEnabled = false;
@@ -1107,7 +1140,7 @@ class RemoteSessionController extends ChangeNotifier {
         candidatesJson: advertisedCandidatesJson,
       );
       if (!authSent) {
-        _fail(OsmiumI18n.current.signalingDisconnectedPleaseTryAgain);
+        _fail(OsmiumI18n.current.signalingDisconnectedPleaseTryAgain, transient: true);
         return;
       }
 
@@ -1331,6 +1364,10 @@ class RemoteSessionController extends ChangeNotifier {
       final punched = await tryDirectVideo();
       if (aborted()) return;
       if (!punched) {
+        if (!allowRecoveryRelay) {
+          _fail(failedDirectPath(), transient: true);
+          return;
+        }
         if (!relayFallbackAllowed) {
           // Punch-only and direct-only hold for 2 seconds, then behave like Auto.
           final remaining = strictDeadline.difference(DateTime.now());
@@ -1352,6 +1389,7 @@ class RemoteSessionController extends ChangeNotifier {
           final base = connectionFailure();
           _fail(
             _relayStage.isEmpty || !kDebugMode ? base : '$base [$_relayStage]',
+            transient: true,
           );
           return;
         }
@@ -1414,7 +1452,10 @@ class RemoteSessionController extends ChangeNotifier {
       if (aborted()) return;
       _reliableAuxTransport = usedRelay || bridge.kcpEnabled;
       if (authOutcome.$1 <= 0) {
-        _fail(authOutcome.$2.isNotEmpty ? authOutcome.$2 : OsmiumI18n.current.streamAuthenticationFailed);
+        _fail(
+          authOutcome.$2.isNotEmpty ? authOutcome.$2 : OsmiumI18n.current.streamAuthenticationFailed,
+          transient: authOutcome.$1 == 0,
+        );
         return;
       }
 
@@ -1432,7 +1473,8 @@ class RemoteSessionController extends ChangeNotifier {
         _sessionDebugLog?.record('connect_exception', {
           'type': e.runtimeType.toString(),
         });
-        _fail(OsmiumI18n.current.connectionError(e));
+        _fail(OsmiumI18n.current.connectionError(e),
+            transient: e is SocketException || e is TimeoutException);
       }
     } finally {
       bridgeRetry?.cancel();
@@ -1548,12 +1590,17 @@ class RemoteSessionController extends ChangeNotifier {
       unawaited(WakelockPlus.enable().catchError((_) {}));
       unawaited(platformBridge.setImmersiveMode(true));
       _sessionId = LanNetwork.hex(LanNetwork.randomBytes(16));
-      _setPhase(SessionPhase.requesting, OsmiumI18n.current.contactingTheHost);
+      _setPhase(SessionPhase.requesting, _lanRecovery.active
+          ? OsmiumI18n.current.waitForPairedLan
+          : OsmiumI18n.current.contactingTheHost);
       final display = await resolveNativeExtendedDisplaySpec(platformBridge);
       if (aborted()) return;
       _controllerDisplay = display;
       final settings = _resolveVideoSettings().copyWith(enableEncryption: true);
-      final channel = await LanClient.instance.openSession(peer);
+      final channel = await LanClient.instance.openSession(
+        peer,
+        recovering: _lanRecovery.active ? () => !aborted() : null,
+      );
       if (aborted()) {
         channel.close();
         return;
@@ -1597,6 +1644,7 @@ class RemoteSessionController extends ChangeNotifier {
       await channel.expect(LanMessage.established, seconds: 45);
       if (aborted()) return;
       _sessionEstablished = true;
+      _lanRecovery.reset();
       _sendAuxFeatureConfig();
       notifyListeners();
       try {
@@ -1607,16 +1655,20 @@ class RemoteSessionController extends ChangeNotifier {
         if (!aborted()) _emitToast(lanErrorText(error));
       }
       if (aborted()) return;
-      await channel.waitForClose();
-      if (!aborted()) _handleRemoteEnded(OsmiumI18n.current.connectionLost);
+      unawaited(_monitorLan(channel));
     } catch (error) {
       if (aborted()) return;
-      if (_sessionEstablished) {
-        _handleRemoteEnded(OsmiumI18n.current.connectionLost);
-      } else {
-        _fail(lanErrorText(error));
-      }
+      _fail(lanErrorText(error), transient: error == LanError.busy);
     }
+  }
+
+  Future<void> _monitorLan(LanChannel channel) async {
+    final interrupted = await LanRecovery.waitForInterruption(channel);
+    if (_disposed || _cancelling || _lanChannel != channel) return;
+    if ((interrupted || LanRecovery.silent(_sessionHandle)) && _recoverLostLan()) {
+      return;
+    }
+    _handleRemoteEnded(OsmiumI18n.current.connectionLost);
   }
 
   Future<void> _sendLanReady(LanChannel channel) async {
@@ -2480,6 +2532,7 @@ class RemoteSessionController extends ChangeNotifier {
             }
             break;
           case 4: // SessionEnded
+            if (ev.flags == 1 && _recoverLostLan()) return;
             final reason = utf8.decode(ev.payload, allowMalformed: true);
             _handleRemoteEnded(reason.isNotEmpty ? reason : OsmiumI18n.current.connectionLost);
             return;
@@ -2539,6 +2592,10 @@ class RemoteSessionController extends ChangeNotifier {
     _statsTimer = Timer.periodic(const Duration(milliseconds: 300), (_) {
       if (_sessionHandle == null || _disposed) return;
       final next = engine.getStats(_sessionHandle);
+      if (next.transportRoute == 1 && next.sessionActive &&
+          LanRecovery.silent(_sessionHandle) && _recoverLostLan()) {
+        return;
+      }
       final yuvFallbackStarted =
           next.yuv420FallbackActive && !_stats.yuv420FallbackActive;
       final debugLog = _sessionDebugLog;
@@ -2821,6 +2878,7 @@ class RemoteSessionController extends ChangeNotifier {
 
   void _onFirstFrameRendered() {
     _hasReceivedFirstFrame = true;
+    if (_lanChannel == null) _lanRecovery.reset();
     if (_hostStatus.lockPinSupported) _pinAutofill?.update(_hostStatus);
     unawaited(platformBridge.setRemotePlayback(_sessionId, active: true));
     _sessionDebugLog?.record('first_frame_rendered');
@@ -2904,8 +2962,52 @@ class RemoteSessionController extends ChangeNotifier {
     return trimmed;
   }
 
+  bool _recoverLostLan() {
+    if (_disposed || _cancelling || _phase != SessionPhase.streaming ||
+        !_hasReceivedFirstFrame || (_lanChannel != null && !_sessionEstablished) ||
+        engine.getTransportRoute(_transportHandle) != 1) {
+      return false;
+    }
+    return _retryNetwork();
+  }
+
+  bool _retryNetwork({int cooldownMs = 0}) {
+    final req = _request;
+    if (_disposed || _cancelling || req == null) return false;
+    final paired = req.lanPeer != null;
+    final wait = _lanRecovery.nextDelay(cooldownMs: cooldownMs);
+    if (wait == null) return false;
+    final generation = _lanRecovery.generation;
+    _cancelling = true;
+    _sendSessionEnd('LAN_PATH_LOST', failed: true);
+    final release = _cleanupNative(notifySignaling: false);
+    _hasReceivedFirstFrame = false;
+    _stats = const SessionStatsSnapshot();
+    _weakNetwork = false;
+    _setPhase(SessionPhase.requesting, paired
+        ? OsmiumI18n.current.waitForPairedLan
+        : OsmiumI18n.current.reconnectingNetwork);
+    unawaited(_reconnect(req, generation, release, wait));
+    return true;
+  }
+
+  Future<void> _reconnect(SessionConnectRequest req, int generation,
+      Future<void> release, Duration wait) async {
+    try {
+      await release;
+      await Future<void>.delayed(wait);
+      if (_disposed || _lanRecovery.generation != generation) return;
+      await _connect(req, ltoken: '', captchaRetried: false, afterCleanup: true);
+    } catch (_) {
+      if (_disposed || _lanRecovery.generation != generation) return;
+      _cancelling = false;
+      _fail(req.lanPeer != null ? lanErrorText(LanError.unavailable) : OsmiumI18n.current.notConnectedToSignalingCheckYourNetworkAndTryAga);
+    }
+  }
+
   void _handleRemoteEnded(String reason, {bool fromSignaling = false}) {
     if (_disposed || _cancelling || _phase == SessionPhase.ended) return;
+    _lanRecovery.reset();
     _cancelling = true;
     _sessionDebugLog?.record('remote_ended', {
       'source': fromSignaling ? 'signaling' : 'native',
@@ -2927,8 +3029,10 @@ class RemoteSessionController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _fail(String message) {
+  void _fail(String message, {bool transient = false}) {
     if (_disposed || _cancelling) return;
+    if (transient && _lanRecovery.active && _retryNetwork()) return;
+    _lanRecovery.reset();
     _sessionDebugLog?.record('connection_failed', {'phase': _phase.name});
     _sendSessionEnd(message, failed: true);
     unawaited(_cleanupNative(notifySignaling: false));
@@ -3791,6 +3895,7 @@ class RemoteSessionController extends ChangeNotifier {
     bool notifySignaling = true,
     bool resetState = true,
   }) async {
+    if (resetState || _disposed) _lanRecovery.reset();
     _cancelling = true;
     await _cleanupNative(notifySignaling: notifySignaling);
     if (resetState && !_disposed) {

@@ -47,7 +47,7 @@ internal static class LanDiscovery
     private const byte Query = 1;
     private const byte Reply = 2;
 
-    public static async Task<List<LanPeer>> SearchAsync(CancellationToken cancellation)
+    public static async Task<List<LanPeer>> SearchAsync(CancellationToken cancellation, string? untilFingerprint = null)
     {
         var networks = LanNetwork.GetInterfaces();
         var peers = new Dictionary<string, LanPeer>(StringComparer.Ordinal);
@@ -91,7 +91,9 @@ internal static class LanDiscovery
                     !buffer.AsSpan(NonceOffset, NonceBytes).SequenceEqual(request.AsSpan(NonceOffset, NonceBytes))) continue;
 
                 var peer = ParseReply(buffer, source.Address);
-                if (peer != null) peers.TryAdd(peer.Fingerprint, peer);
+                if (peer == null) continue;
+                peers.TryAdd(peer.Fingerprint, peer);
+                if (peer.Fingerprint == untilFingerprint) break;
             }
         }
         catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
