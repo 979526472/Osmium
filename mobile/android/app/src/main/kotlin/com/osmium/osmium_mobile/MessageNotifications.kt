@@ -27,6 +27,11 @@ internal class MessageNotifications(private val activity: Activity) {
         show(message)
     }
 
+    fun dismiss(id: Long) {
+        if (pending?.id == id) pending = null
+        activity.getSystemService(NotificationManager::class.java)?.cancel("osmium.message.$id", 0)
+    }
+
     fun onPermissionResult(requestCode: Int) {
         if (requestCode != PERMISSION_REQUEST) return
         requesting = false

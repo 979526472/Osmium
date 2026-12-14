@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_miuix/miuix.dart' show MiuixCircularProgressIndicator;
 import 'package:osmium_message_center/osmium_message_center.dart';
 import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 import 'package:osmium_mobile/ui/shared/miuix_dialogs.dart';
+import 'package:osmium_mobile/ui/shared/osmium_ui_kit.dart'
+    show MobilePullToRefresh;
 
 class MessageCenterEntry extends StatelessWidget {
   const MessageCenterEntry({
@@ -40,6 +43,29 @@ class MessageCenterPage extends StatelessWidget {
   final MessageCenter center;
   final Future<bool> Function(String) openLink;
 
+  Future<void> _delete(BuildContext context, InboxMessage message) async {
+    final text = context.l10n;
+    if (!center.signedIn) {
+      showMiuixToast(context, text.messageCenterDeleteSignIn);
+      return;
+    }
+    final confirmed = await showMiuixConfirmDialog(
+      context: context,
+      title: text.messageCenterDeleteTitle,
+      message: text.messageCenterDeleteBody,
+      confirmLabel: text.messageCenterDelete,
+      destructive: true,
+    );
+    if (!confirmed || !context.mounted || !center.owns(message)) return;
+    try {
+      await center.delete(message);
+    } catch (_) {
+      if (context.mounted) {
+        showMiuixToast(context, text.messageCenterDeleteFailed);
+      }
+    }
+  }
+
   Future<void> _open(BuildContext context, InboxMessage message) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
@@ -73,13 +99,13 @@ class MessageCenterPage extends StatelessWidget {
         listenable: center,
         builder: (context, _) {
           if (center.loading) {
-            return const Center(child: CircularProgressIndicator());
+            return const Center(child: MiuixCircularProgressIndicator());
           }
           final items = center.messages;
-          return RefreshIndicator(
+          return MobilePullToRefresh(
             onRefresh: center.refresh,
             child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
+              physics: MobilePullToRefresh.physics,
               padding: const EdgeInsets.fromLTRB(16, 6, 16, 28),
               children: [
                 if (items.isEmpty)
@@ -95,20 +121,31 @@ class MessageCenterPage extends StatelessWidget {
                   ),
                 for (final message in items)
                   ListTile(
+                    key: ValueKey(message.id),
                     contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 10,
+                      horizontal: 4,
                       vertical: 4,
                     ),
-                    leading: SizedBox(
-                      width: 8,
-                      child: center.isUnread(message)
-                          ? Icon(Icons.circle, color: colors.error, size: 8)
-                          : null,
-                    ),
-                    title: Text(
-                      message.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    onLongPress: () => _delete(context, message),
+                    title: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            message.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (center.isUnread(message))
+                          Padding(
+                            padding: const EdgeInsets.only(left: 8),
+                            child: Icon(
+                              Icons.circle,
+                              color: colors.error,
+                              size: 8,
+                            ),
+                          ),
+                      ],
                     ),
                     subtitle: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -197,7 +234,7 @@ class _MessageDetailState extends State<_MessageDetail> {
             }
             final doc = snapshot.data;
             if (doc == null) {
-              return const Center(child: CircularProgressIndicator());
+              return const Center(child: MiuixCircularProgressIndicator());
             }
             return ListView.builder(
               padding: const EdgeInsets.fromLTRB(22, 8, 22, 28),

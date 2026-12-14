@@ -382,6 +382,8 @@ export class OsmiumApi {
     if (envelope === null || envelope.ok !== true || OsmiumApi.serverCode(envelope) !== 0) {
       return false;
     }
+    const current = Store.loadSession();
+    if (current === null || current.userId !== session.userId || current.stoken !== session.stoken) return false;
     const data = envelope.data as LtokenData;
     const now = Math.floor(Date.now() / 1000);
     if (data.ltoken !== undefined && data.ltoken.length > 0) {
@@ -422,11 +424,38 @@ export class OsmiumApi {
     }
     // A 2xx proves the server still accepts this ltoken. Heal a stale local
     // expiry so the connect flow does not try to refresh on every launch.
-    if (res.reachable && res.code >= 200 && res.code < 300 && !session.isLtokenValid()) {
+    if (res.reachable && res.code >= 200 && res.code < 300 && !session.isLtokenValid() &&
+      Store.loadSession()?.ltoken === session.ltoken) {
       session.ltokenExpiresAt = Math.floor(Date.now() / 1000) + 86400;
       Store.saveSession(session);
     }
     return res;
+  }
+
+  static async messageCenterData(owner: string, id: number, before: string = '', remove: boolean = false): Promise<Object> {
+    const session = Store.loadSession();
+    const signedIn = session !== null && !session.isDemo && session.userId.length > 0;
+    if (owner !== (signedIn ? session?.userId : '') || !Number.isSafeInteger(id) ||
+      (remove && id === 0) || (!signedIn && (remove || id < 0))) throw new Error('Invalid message scope');
+    const path = signedIn ? '/api/account/message-center' : '/api/message-center';
+    const lang = (AppStorage.get<string>('lang') ?? 'zh-Hans').startsWith('zh') ? 'zh' : 'en';
+    let suffix = '';
+    if (id !== 0) suffix = (signedIn && id > 0 ? '/public/' : '/') + Math.abs(id).toString();
+    if (signedIn) suffix += '?notices=security&loginAlerts=' + lang;
+    if (before.length > 0) suffix += (signedIn ? '&cursor=' : '?before=') + encodeURIComponent(before);
+    let res: HttpOutcome;
+    if (signedIn && session !== null) {
+      res = remove ? await OsmiumApi.authedSend(path + '/delete', http.RequestMethod.POST,
+        JSON.stringify({ id: id }), session) : await OsmiumApi.authedSend(path + suffix, http.RequestMethod.GET, '', session);
+    } else {
+      res = await OsmiumApi.send(path + suffix, http.RequestMethod.GET, '', null);
+    }
+    const current = Store.loadSession();
+    if (owner !== (current && !current.isDemo ? current.userId : '') || !res.reachable || res.code !== 200 ||
+      res.body.length > 163840) throw new Error('Message unavailable');
+    const envelope = OsmiumApi.envelope(res.body);
+    if (envelope?.ok !== true || !envelope.data) throw new Error('Invalid message response');
+    return envelope.data;
   }
 
   static async fetchDevices(session: AccountSession): Promise<DeviceListOutcome> {

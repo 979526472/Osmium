@@ -1,6 +1,7 @@
 {
   "src": [
     "pages/Index",
+    "pages/MessageCenterPage",
     "pages/SessionPage",
     "pages/SettingsPage",
     "pages/AboutPage",

@@ -268,6 +268,10 @@ class MainActivity : FlutterActivity() {
                 "shareSessionDebugLog" -> {
                     result.success(shareSessionDebugLog(call.argument<String>("name")))
                 }
+                "dismissMessageNotification" -> {
+                    call.argument<Number>("id")?.let { messageNotifications.dismiss(it.toLong()) }
+                    result.success(null)
+                }
                 "postMessageNotification" -> {
                     val id = call.argument<Number>("id")?.toLong()
                     val title = call.argument<String>("title")

@@ -537,7 +537,7 @@ void main() {
             color: app.dark ? const Color(0xFF252525) : const Color(0xFFF1F1F3),
             child: ProviderScope(
               overrides: [
-                messageRequestProvider.overrideWithValue((uri, token) async {
+                messageRequestProvider.overrideWithValue((uri, token, deleteId) async {
                   if (name.endsWith('11_messages_error')) {
                     throw const FormatException();
                   }

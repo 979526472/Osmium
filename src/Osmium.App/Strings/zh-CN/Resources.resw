@@ -1708,5 +1708,10 @@
   <data name="MessageCenter_ShareGuide" xml:space="preserve"><value>点击侧边栏的账户，打开键位模板-管理模板，切换到收件箱。选择该方案，检查按键后点击确认接收。分享自发送起30天内有效。</value></data>
   <data name="MessageCenter_ShareAccepted" xml:space="preserve"><value>你已接收这份方案，可在我的模板中查看。</value></data>
   <data name="MessageCenter_ShareSender" xml:space="preserve"><value>分享者</value></data>
+  <data name="MessageCenter_Delete" xml:space="preserve"><value>删除消息</value></data>
+  <data name="MessageCenter_DeleteTitle" xml:space="preserve"><value>永久删除这条消息？</value></data>
+  <data name="MessageCenter_DeleteBody" xml:space="preserve"><value>这条消息将从你的云端消息中心和所有已登录设备中移除，无法恢复。</value></data>
+  <data name="MessageCenter_DeleteFailed" xml:space="preserve"><value>未能删除消息，请刷新后重试。</value></data>
+  <data name="MessageCenter_DeleteSignIn" xml:space="preserve"><value>请先登录再删除消息。</value></data>
   <data name="MessageCenter_MarkAllRead" xml:space="preserve"><value>一键已读</value></data>
 </root>

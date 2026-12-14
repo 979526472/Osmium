@@ -4969,6 +4969,16 @@ abstract class AppLocalizations {
 
   String get messageCenterMarkAllRead;
 
+  String get messageCenterDelete;
+
+  String get messageCenterDeleteTitle;
+
+  String get messageCenterDeleteBody;
+
+  String get messageCenterDeleteFailed;
+
+  String get messageCenterDeleteSignIn;
+
   String get appBackground;
 
   String get appBackgroundHint;

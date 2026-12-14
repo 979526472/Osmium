@@ -118,8 +118,15 @@ public sealed partial class SignalingClient : IDisposable
                     if (socket == _ws) AvatarReviewChanged?.Invoke();
                     break;
                 case "message_center_changed":
-                    MessageCenterChanged?.Invoke();
+                {
+                    if (socket != _ws) break;
+                    var recipient = root.TryGetProperty("recipient", out var recipientValue) &&
+                        recipientValue.ValueKind == JsonValueKind.String ? recipientValue.GetString() : null;
+                    long? removed = root.TryGetProperty("deletedId", out var noticeId) &&
+                        noticeId.ValueKind == JsonValueKind.Number && noticeId.TryGetInt64(out var valueId) ? valueId : null;
+                    MessageCenterChanged?.Invoke(recipient, removed);
                     break;
+                }
                 case "service_policy":
                     SetGuestControllerPolicy(root.TryGetProperty("guestControllerEnabled", out var guestEnabled) &&
                                              guestEnabled.ValueKind == JsonValueKind.True);

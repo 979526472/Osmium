@@ -134,6 +134,50 @@ const DICT: DictEntry[] = [
   new DictEntry('离线', ['離線', 'Offline', 'オフライン', '오프라인', 'Hors ligne', 'Offline', 'Desconectado',
     'Не в сети', 'Offline']),
   new DictEntry('自动', ['自動', 'Auto', '自動', '자동', 'Auto', 'Auto', 'Auto', 'Авто', 'Auto']),
+  new DictEntry('消息中心', [
+    '訊息中心', 'Message center', 'メッセージセンター', '메시지 센터',
+    'Centre de messages', 'Nachrichtencenter', 'Centro de mensajes',
+    'Центр сообщений', 'Central de mensagens']),
+  new DictEntry('消息中心，有新消息', [
+    '訊息中心，有新訊息', 'Message center, new messages', 'メッセージセンターに新着があります', '메시지 센터에 새 메시지 있음',
+    'Nouveaux messages', 'Neue Nachrichten', 'Mensajes nuevos',
+    'Есть новые сообщения', 'Novas mensagens']),
+  new DictEntry('一键已读', [
+    '全部標為已讀', 'Mark all as read', 'すべて既読にする', '모두 읽음으로 표시',
+    'Tout marquer comme lu', 'Alle als gelesen markieren', 'Marcar todo como leído',
+    'Прочитать все', 'Marcar tudo como lido']),
+  new DictEntry('暂无消息', [
+    '暫無訊息', 'No messages', 'メッセージはありません', '메시지가 없습니다',
+    'Aucun message', 'Keine Nachrichten', 'Sin mensajes',
+    'Нет сообщений', 'Nenhuma mensagem']),
+  new DictEntry('加载更多', [
+    '載入更多', 'Load more', 'さらに読み込む', '더 보기',
+    'Charger plus', 'Mehr laden', 'Cargar más',
+    'Загрузить ещё', 'Carregar mais']),
+  new DictEntry('消息加载失败，请重试。', [
+    '訊息載入失敗，請重試。', 'Could not load messages. Try again.', '読み込めませんでした。もう一度お試しください。', '메시지를 불러오지 못했습니다. 다시 시도하세요.',
+    'Chargement impossible. Réessayez.', 'Laden fehlgeschlagen. Erneut versuchen.', 'Error al cargar. Inténtalo de nuevo.',
+    'Не удалось загрузить сообщения. Повторите попытку.', 'Falha ao carregar. Tente novamente.']),
+  new DictEntry('删除消息', [
+    '刪除訊息', 'Delete message', 'メッセージを削除', '메시지 삭제',
+    'Supprimer le message', 'Nachricht löschen', 'Eliminar mensaje',
+    'Удалить сообщение', 'Excluir mensagem']),
+  new DictEntry('永久删除这条消息？', [
+    '永久刪除這則訊息？', 'Permanently delete this message?', 'このメッセージを完全に削除しますか？', '이 메시지를 영구 삭제할까요?',
+    'Supprimer définitivement ce message ?', 'Diese Nachricht endgültig löschen?', '¿Eliminar este mensaje de forma permanente?',
+    'Удалить сообщение навсегда?', 'Excluir esta mensagem permanentemente?']),
+  new DictEntry('这条消息将从你的云端消息中心和所有已登录设备中移除，无法恢复。', [
+    '這則訊息將從你的雲端訊息中心和所有已登入裝置移除，無法復原。', 'This removes the message from your cloud inbox and all signed-in devices. This cannot be undone.', 'クラウドとログイン中のすべての端末から削除されます。元に戻せません。', '클라우드와 로그인한 모든 기기에서 삭제되며 복구할 수 없습니다.',
+    'Ce message sera supprimé du cloud et de tous vos appareils connectés. Cette action est irréversible.', 'Die Nachricht wird aus der Cloud und von allen angemeldeten Geräten entfernt. Dies lässt sich nicht rückgängig machen.', 'Se eliminará de la nube y de todos tus dispositivos conectados. Esta acción no se puede deshacer.',
+    'Сообщение будет удалено из облака и со всех подключённых устройств. Отменить это действие нельзя.', 'A mensagem será removida da nuvem e de todos os dispositivos conectados. A ação não pode ser desfeita.']),
+  new DictEntry('请先登录再删除消息。', [
+    '請先登入再刪除訊息。', 'Sign in to delete messages.', 'メッセージを削除するにはログインしてください。', '메시지를 삭제하려면 로그인하세요.',
+    'Connectez-vous pour supprimer un message.', 'Zum Löschen bitte anmelden.', 'Inicia sesión para eliminar mensajes.',
+    'Войдите, чтобы удалить сообщение.', 'Entre para excluir mensagens.']),
+  new DictEntry('未能删除消息，请刷新后重试。', [
+    '未能刪除訊息，請重新整理後再試。', 'Could not delete the message. Refresh and try again.', '削除できませんでした。更新してもう一度お試しください。', '삭제하지 못했습니다. 새로고침 후 다시 시도하세요.',
+    'Échec de la suppression. Actualisez et réessayez.', 'Löschen fehlgeschlagen. Bitte aktualisieren und erneut versuchen.', 'No se pudo eliminar. Actualiza e inténtalo de nuevo.',
+    'Не удалось удалить. Обновите список и повторите попытку.', 'Falha ao excluir. Atualize e tente novamente.']),
   new DictEntry('取消', ['取消', 'Cancel', 'キャンセル', '취소', 'Annuler', 'Abbrechen', 'Cancelar',
     'Отмена', 'Cancelar']),
   new DictEntry('保存', ['儲存', 'Save', '保存', '저장', 'Enregistrer', 'Speichern', 'Guardar', 'Сохранить',

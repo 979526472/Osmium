@@ -3230,6 +3230,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get layoutShareDisclosure => 'The recipient can see your username, avatar and account email in the message details.';
 
   @override
+  String get messageCenterDelete => 'Delete message';
+
+  @override
+  String get messageCenterDeleteTitle => 'Permanently delete this message?';
+
+  @override
+  String get messageCenterDeleteBody => 'This will remove the message from your cloud inbox and all signed-in devices. This cannot be undone.';
+
+  @override
+  String get messageCenterDeleteFailed => 'Could not delete the message. Refresh and try again.';
+
+  @override
+  String get messageCenterDeleteSignIn => 'Sign in to delete messages.';
+
+  @override
   String get messageCenterMarkAllRead => 'Mark all as read';
 
   @override

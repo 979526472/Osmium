@@ -56,7 +56,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
   Timer? _vpnNoticeTimer;
   bool _vpnActive = false;
   VoidCallback? _dismissVpnNotice;
-  StreamSubscription<void>? _messagesSub;
+  StreamSubscription<(String, int)?>? _messagesSub;
   StreamSubscription<AccountSessionData?>? _messageAccountSub;
   StreamSubscription<void>? _reviewSub;
   late final _reviews = AvatarReviewMonitor(
@@ -82,16 +82,21 @@ class _HomeShellState extends ConsumerState<HomeShell>
     token: (force) async => await _messageAccount.ensureAuthenticated(forceRotate: force)
         ? _messageAccount.currentLtoken
         : '',
+    language: () => Localizations.localeOf(context).languageCode,
     shareTitle: () => context.l10n.layoutShareMessageTitle,
     rejection: (kind) => kind == 'layout_icon_rejected'
         ? (title: context.l10n.layoutIconRejectedTitle, body: context.l10n.layoutIconRejectedBody)
         : (title: context.l10n.avatarReviewRejectedTitle, body: context.l10n.avatarReviewRejectedBody),
-    request: (uri, token) => fetchMessageJson(
+    request: (uri, token, deleteId) => fetchMessageJson(
       uri,
+      deleteId: deleteId,
       token: token,
       version: OsmiumConstants.protocolVersion,
       createClient: HttpClient.new,
     ),
+    dismiss: (id) async {
+      if (mounted) await ref.read(platformBridgeProvider).dismissMessageNotification(id);
+    },
     notify: (message) async {
       if (!mounted) return;
       await ref.read(platformBridgeProvider).postMessageNotification(
@@ -157,8 +162,8 @@ class _HomeShellState extends ConsumerState<HomeShell>
       _reviews.update(session?.avatarReview ?? AvatarReview.none);
       if (mounted) _messageCenter.accountChanged();
     });
-    _messagesSub = app.signaling.messageCenterChanges.listen((_) {
-      unawaited(_messageCenter.refresh());
+    _messagesSub = app.signaling.messageCenterChanges.listen((removal) {
+      unawaited(_messageCenter.inboxChanged(removal));
     });
     _extDisplayInviteSub = app.signaling.extendedDisplayInviteStream.listen((
       invite,

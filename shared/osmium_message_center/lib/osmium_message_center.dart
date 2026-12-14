@@ -11,23 +11,37 @@ export 'src/message_body.dart';
 
 class _ExpiredSession implements Exception {}
 
-typedef MessageRequest = Future<Object?> Function(Uri uri, String? token);
+typedef MessageRequest = Future<Object?> Function(
+  Uri uri,
+  String? token,
+  int? deleteId,
+);
 typedef MessageNotification = Future<void> Function(InboxMessage message);
 
 Future<Object?> fetchMessageJson(
   Uri uri, {
   required String version,
   String? token,
+  int? deleteId,
   required HttpClient Function() createClient,
 }) async {
   final client = createClient()..connectionTimeout = const Duration(seconds: 8);
   try {
     return await (() async {
-      final request = await client.getUrl(uri);
+      final request = await client.openUrl(
+        deleteId == null ? 'GET' : 'POST',
+        uri,
+      );
       request.followRedirects = false;
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       request.headers.set('X-Client-Version', version);
       if (token != null) request.headers.set('X-LToken', token);
+      if (deleteId != null) {
+        request.headers.contentType = ContentType.json;
+        final body = utf8.encode(jsonEncode({'id': deleteId}));
+        request.contentLength = body.length;
+        request.add(body);
+      }
       final response = await request.close();
       if (token != null &&
           (response.statusCode == 401 || response.statusCode == 403)) {
@@ -62,7 +76,7 @@ class InboxMessage {
   ) : id = json['id'] as int,
       title = _isRejection(json)
           ? rejection(json['kind'] as String).title
-          : (json['id'] as int) < 0
+          : (json['id'] as int) < 0 && json['kind'] != 'login_ip'
           ? shareTitle()
           : json['title'] as String,
       preview = _isRejection(json)
@@ -107,7 +121,8 @@ class ShareSender {
 
 class MessageDocument {
   MessageDocument.fromJson(Map json, this.message)
-    : sender = message.id < 0 && !_isRejection(json)
+    : sender =
+          message.id < 0 && !_isRejection(json) && json['kind'] != 'login_ip'
           ? ShareSender.fromJson(json['sender'] as Map)
           : null,
       accepted = json['accepted'] == true,
@@ -218,25 +233,32 @@ class MessageCenter extends ChangeNotifier {
     required String Function() baseUrl,
     required String? Function() userId,
     required Future<String> Function(bool refresh) token,
+    required String Function() language,
     required String Function() shareTitle,
     required ReviewNotice rejection,
     required MessageRequest request,
     required MessageNotification notify,
+    required Future<void> Function(int) dismiss,
   }) : _baseUrl = baseUrl,
        _userId = userId,
        _token = token,
+       _language = language,
        _shareTitle = shareTitle,
        _rejection = rejection,
        _request = request,
-       _notify = notify;
+       _notify = notify,
+       _dismiss = dismiss;
 
   final String Function() _baseUrl;
   final String? Function() _userId;
   final Future<String> Function(bool) _token;
+  final String Function() _language;
   final String Function() _shareTitle;
+  final _deleted = <int>{};
   final ReviewNotice _rejection;
   final MessageRequest _request;
   final MessageNotification _notify;
+  final Future<void> Function(int) _dismiss;
   final _preferences = SharedPreferencesAsync();
   _ReadState _public = _ReadState('');
   _ReadState _private = _ReadState('');
@@ -270,7 +292,52 @@ class MessageCenter extends ChangeNotifier {
           _private.latest > _private.readThrough) &&
       (hasMore || _messages.any(isUnread));
 
-  bool owns(InboxMessage item) => _active(item.generation);
+  bool get signedIn => _scope?.user != null && _scope == _current;
+
+  bool owns(InboxMessage item) {
+    if (!_active(item.generation) || _deleted.contains(item.id)) return false;
+    if (_messages.any((row) => row.id == item.id)) return true;
+    return hasMore &&
+        !_messages.any(
+          (row) => row.id.sign == item.id.sign && row.id.abs() < item.id.abs(),
+        );
+  }
+
+  Future<void> delete(InboxMessage item) async {
+    final scope = _scope;
+    if (scope == null || !signedIn || !owns(item)) {
+      throw StateError('Message unavailable');
+    }
+    final receipt = await _fetch(
+      scope,
+      item.generation,
+      '/api/account/message-center/delete',
+      null,
+      item.id,
+    );
+    if (!_active(item.generation)) return;
+    if (receipt['deleted'] != true || receipt['id'] != item.id) {
+      throw const FormatException('Invalid deletion receipt');
+    }
+    if (_forget(item.id)) await refresh();
+  }
+
+  Future<void> inboxChanged((String, int)? removal) {
+    if (removal != null &&
+        (!signedIn || _scope?.user != removal.$1 || !_forget(removal.$2))) {
+      return Future.value();
+    }
+    return refresh();
+  }
+
+  bool _forget(int id) {
+    if (id == 0 || !_deleted.add(id)) return false;
+    _messages = _messages.where((row) => row.id != id).toList(growable: false);
+    if (id < 0 && _private.read.remove(-id)) _save();
+    unawaited(_dismiss(id).catchError((Object _) {}));
+    _changed();
+    return true;
+  }
 
   _ReadState _state(InboxMessage message) =>
       message.id < 0 ? _private : _public;
@@ -310,6 +377,7 @@ class MessageCenter extends ChangeNotifier {
     if (_scope != scope) {
       _generation++;
       _scope = scope;
+      _deleted.clear();
       _before = null;
       _messages = const [];
       _public = _ReadState('');
@@ -415,6 +483,8 @@ class MessageCenter extends ChangeNotifier {
       throw StateError('Message center unavailable');
     final path = message.id < 0
         ? '/api/account/message-center/${-message.id}'
+        : scope.user != null
+        ? '/api/account/message-center/public/${message.id}'
         : '/api/message-center/${message.id}';
     final data = await _fetch(scope, message.generation, path);
     if (!owns(message) || data['id'] != message.id) {
@@ -447,9 +517,15 @@ class MessageCenter extends ChangeNotifier {
     int generation,
     String path, [
     Map<String, String>? query,
+    int? deleteId,
   ]) async {
-    final uri = scope.origin.replace(path: path, queryParameters: query);
     final private = path.startsWith('/api/account/');
+    final uri = scope.origin.replace(
+      path: path,
+      queryParameters: private && deleteId == null
+          ? {...?query, 'loginAlerts': _language() == 'zh' ? 'zh' : 'en'}
+          : query,
+    );
     Future<Object?> send(bool force) async {
       if (!_active(generation)) throw StateError('Account changed');
       final token = private ? await _token(force) : null;
@@ -457,7 +533,7 @@ class MessageCenter extends ChangeNotifier {
           (private && (scope.user == null || token!.isEmpty))) {
         throw StateError('Account changed');
       }
-      return _request(uri, token);
+      return _request(uri, token, deleteId);
     }
 
     Object? payload;
@@ -475,6 +551,7 @@ class MessageCenter extends ChangeNotifier {
 
   List<InboxMessage> _items(Map page, int generation) => (page['items'] as List)
       .cast<Map>()
+      .where((row) => !_deleted.contains(row['id']))
       .map(
         (row) =>
             InboxMessage.fromJson(row, generation, _shareTitle, _rejection),

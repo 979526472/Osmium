@@ -5,6 +5,7 @@ import { AppIcon } from '../common/Icons';
 import { Layout } from '../common/Layout';
 import { T, Languages } from '../common/I18n';
 import { AccountSession } from '../models/Models';
+import { MessageCenterEntry } from '../components/MessageCenterEntry';
 import { PageHeader, SectionHeader, ToggleRow, ValueRow } from '../components/Basics';
 import { Store } from '../services/Store';
 import { DeviceIdentity } from '../services/DeviceIdentity';
@@ -298,7 +299,10 @@ export struct MeView {
         vpWidth: this.vpWidth,
         topInset: Layout.topInset(this.vpWidth),
         trailing: (): void => {
-          this.scanAction()
+          Row({ space: 6 }) {
+            MessageCenterEntry({ isDark: this.isDark })
+            this.scanAction()
+          }
         }
       })
 

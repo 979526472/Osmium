@@ -403,6 +403,14 @@ final class OsmiumNativePlugin: NSObject, FlutterPlugin {
     case "showMainWindow":
       (NSApp.delegate as? AppDelegate)?.showWindow()
       result(nil)
+    case "dismissMessageNotification":
+      if let id = args["id"] as? NSNumber {
+        let center = UNUserNotificationCenter.current()
+        let identifiers = ["osmium.message.\(id)"]
+        center.removePendingNotificationRequests(withIdentifiers: identifiers)
+        center.removeDeliveredNotifications(withIdentifiers: identifiers)
+      }
+      result(nil)
     case "postMessageNotification":
       if let id = args["id"] as? NSNumber, let title = args["title"] as? String,
           let preview = args["preview"] as? String {

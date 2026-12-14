@@ -1,6 +1,7 @@
 import { AbilityConstant, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
+import { MessageCenter } from '../services/MessageCenter';
 import { Store } from '../services/Store';
 import { ThemeManager } from '../services/ThemeManager';
 import { Layout } from '../common/Layout';
@@ -20,6 +21,7 @@ export default class EntryAbility extends UIAbility {
   }
 
   onDestroy(): void {
+    MessageCenter.stop();
     hilog.info(DOMAIN, 'Osmium', 'Ability onDestroy');
   }
 
@@ -57,10 +59,12 @@ export default class EntryAbility extends UIAbility {
   }
 
   onForeground(): void {
+    MessageCenter.start(this.context);
     hilog.info(DOMAIN, 'Osmium', 'Ability onForeground');
   }
 
   onBackground(): void {
+    MessageCenter.stop();
     hilog.info(DOMAIN, 'Osmium', 'Ability onBackground');
   }
 }
