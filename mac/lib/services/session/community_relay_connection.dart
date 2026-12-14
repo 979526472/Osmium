@@ -202,7 +202,7 @@ Future<WebSocket> openVerifiedRelaySocket(
   if (address == null || address.isEmpty) return openRelaySocket(legacy());
   final target = InternetAddress.tryParse(address);
   if (target == null || target.type != InternetAddressType.IPv4) {
-    throw const FormatException('Invalid relay address');
+    return openRelaySocket(legacy());
   }
   final port = endpoint.hasPort ? endpoint.port : 443;
   final client = HttpClient();
@@ -219,9 +219,13 @@ Future<WebSocket> openVerifiedRelaySocket(
       headers: headers,
       customClient: client,
     ));
+  } catch (_) {
+    // Fall back to the endpoint host name (and configured proxy policy) when
+    // connecting directly to the pinned IPv4 node address fails.
   } finally {
     client.close();
   }
+  return openRelaySocket(legacy());
 }
 
 Future<WebSocket> openRelaySocket(
