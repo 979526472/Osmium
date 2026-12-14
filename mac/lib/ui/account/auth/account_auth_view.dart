@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:macos_ui/macos_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../../../core/strings.dart';
 import '../../theme/osmium_typography.dart';
 import '../../../core/constants/osmium_constants.dart';
 import '../../../core/models/account_models.dart';
@@ -29,7 +30,13 @@ class AccountAuthView extends ConsumerStatefulWidget {
 }
 
 class _AccountAuthState extends ConsumerState<AccountAuthView> {
-  static const _modeTitles = ['登录现有账户', '扫码登录', '使用登录密钥登录', '注册新账户', '找回与重置密码'];
+  static List<String> get _modeTitles => [
+    tr("登录现有账户"),
+    tr("扫码登录"),
+    tr("使用登录密钥登录"),
+    tr("注册新账户"),
+    tr("找回与重置密码"),
+  ];
   static const _fieldWidth = 260.0;
   final _email = TextEditingController();
   final _name = TextEditingController();
@@ -134,7 +141,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
     } on FormatException catch (e) {
       if (mounted) _message = e.message;
     } catch (_) {
-      if (mounted) _message = '操作失败，请重试';
+      if (mounted) _message = tr("操作失败，请重试");
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -142,9 +149,9 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
 
   String _failure(AccountApiResult<dynamic> result) =>
       result.httpStatusCode == 0
-      ? '无法连接账户服务'
+      ? tr("无法连接账户服务")
       : result.message.isEmpty
-      ? '操作失败，请重试'
+      ? tr("操作失败，请重试")
       : result.message;
 
   Future<Map<String, dynamic>?> _captcha(AccountChallengeInfo challenge) =>
@@ -182,7 +189,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
 
   String _validEmail() {
     final email = _email.text.trim();
-    if (!email.contains('@')) throw const FormatException('请输入有效的电子邮箱地址');
+    if (!email.contains('@')) throw FormatException(tr("请输入有效的电子邮箱地址"));
     return email;
   }
 
@@ -201,11 +208,11 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
       if (channel.isRecovery) {
         final address = await showOsmiumTextInput(
           context,
-          title: '确认保密邮箱',
+          title: tr("确认保密邮箱"),
           placeholder: channel.masked,
         );
         if (!mounted || address == null) return false;
-        if (!address.contains('@')) throw const FormatException('请输入保密邮箱');
+        if (!address.contains('@')) throw FormatException(tr("请输入保密邮箱"));
         _email.text = email = address;
       }
       _recoveryChannel = channel.channel;
@@ -219,7 +226,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
             confirmEmail: email,
           );
     if (!await _verified(result)) return false;
-    _message = '验证码已发送至$email';
+    _message = tr("验证码已发送至{0}", [email]);
     return true;
   }
 
@@ -228,14 +235,14 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
     final mode = _mode;
     final code = _code.text.trim();
     if (_twoFa != null) {
-      if (code.isEmpty) throw const FormatException('请输入6位数字动态验证码');
+      if (code.isEmpty) throw FormatException(tr("请输入6位数字动态验证码"));
       await _finish(
         await _service.verifyTwoFaLogin(twoFaToken: _twoFa!, code: code),
       );
       return;
     }
     if (mode == _Mode.key) {
-      if (_password.text.trim().isEmpty) throw const FormatException('请输入登录密钥');
+      if (_password.text.trim().isEmpty) throw FormatException(tr("请输入登录密钥"));
       await _finish(
         await _service.loginWithKey(
           loginKey: _password.text,
@@ -250,7 +257,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
         _step = 1;
         return;
       }
-      if (_password.text.isEmpty) throw const FormatException('请输入密码');
+      if (_password.text.isEmpty) throw FormatException(tr("请输入密码"));
       await _finish(
         await _service.startLogin(
           email: email,
@@ -266,7 +273,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
         _recoveryToken = '';
         if (mode == _Mode.register) {
           final config = await _service.registrationConfig();
-          if (!config.enabled) throw const FormatException('此服务器暂未开放注册');
+          if (!config.enabled) throw FormatException(tr("此服务器暂未开放注册"));
           _registrationVerifyEmail = config.verifyEmail;
           if (!config.verifyEmail) {
             _step = 2;
@@ -276,12 +283,12 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
         if (await _sendCode()) _step = 1;
         return;
       case 1:
-        if (code.isEmpty) throw const FormatException('请输入6位邮箱验证码');
+        if (code.isEmpty) throw FormatException(tr("请输入6位邮箱验证码"));
         _step = 2;
         return;
     }
     if (_password.text.isEmpty || _password.text != _confirm.text) {
-      throw const FormatException('两次输入的密码不一致');
+      throw FormatException(tr("两次输入的密码不一致"));
     }
     if (mode == _Mode.register) {
       await _finish(
@@ -304,7 +311,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
       if (await _verified(result)) {
         _select(_Mode.password);
         _step = 1;
-        _message = '密码重置成功，请使用新密码登录';
+        _message = tr("密码重置成功，请使用新密码登录");
       }
     }
   });
@@ -328,7 +335,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
       'qr_url',
       'poll_url',
     ].any((key) => data[key] is! String || (data[key] as String).isEmpty)) {
-      throw const FormatException('无法生成二维码');
+      throw FormatException(tr("无法生成二维码"));
     }
     if (!mounted) {
       unawaited(
@@ -381,7 +388,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
         if (status == 'confirmed') {
           final session = data['session'];
           if (session is! Map<String, dynamic>) {
-            throw const FormatException('登录凭证缺失');
+            throw FormatException(tr("登录凭证缺失"));
           }
           await _service.adoptDesktopQrSession(session);
           return;
@@ -389,7 +396,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
         if (status == 'expired' || status == 'cancelled') return;
       }
     } catch (_) {
-      if (mounted && _qr == qr) setState(() => _message = '扫码登录失败，请刷新二维码');
+      if (mounted && _qr == qr) setState(() => _message = tr("扫码登录失败，请刷新二维码"));
     }
   }
 
@@ -411,7 +418,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
     setState(() => _oauth = oauth);
     try {
       if (!await bridge.openExternalUrl(oauth.authorizeUrl)) {
-        throw const FormatException('无法打开浏览器');
+        throw FormatException(tr("无法打开浏览器"));
       }
       final until = DateTime.now().add(
         Duration(seconds: oauth.expiresIn.clamp(15, 600)),
@@ -439,7 +446,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
         }
         throw FormatException(_failure(result));
       }
-      if (mounted && _oauth == oauth) throw const FormatException('授权已过期');
+      if (mounted && _oauth == oauth) throw FormatException(tr("授权已过期"));
     } finally {
       if (_oauth == oauth) {
         if (_service.isLoggedIn || _twoFa != null) {
@@ -523,7 +530,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
         final oauth = [
           if (p?.google == true) ('google', 'Google'),
           if (p?.qq == true) ('qq', 'QQ'),
-          if (p?.wechat == true) ('wechat', '微信'),
+          if (p?.wechat == true) ('wechat', tr("微信")),
         ];
         return SettingsGroup(
           children: [
@@ -534,12 +541,12 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
                   size: 18,
                   color: OsmiumMacTheme.danger,
                 ),
-                title: upgradeRequired ? '需要更新客户端' : '暂时无法获取第三方登录方式',
+                title: upgradeRequired ? tr("需要更新客户端") : tr("暂时无法获取第三方登录方式"),
                 caption: upgradeRequired
                     ? result?.message
-                    : '可以继续使用邮箱、扫码或登录密钥。',
+                    : tr("可以继续使用邮箱、扫码或登录密钥。"),
                 trailing: _button(
-                  '重试',
+                  tr("重试"),
                   snapshot.connectionState == ConnectionState.done
                       ? () {
                           final probe = _service.fetchOAuthProviders();
@@ -574,7 +581,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
                   spacing: 12,
                   children: [
                     OsmiumText(
-                      '其他登录方式',
+                      tr("其他登录方式"),
                       style: accountLabel(context)
                           .copyWith(fontWeight: FontWeight.w500),
                     ),
@@ -607,12 +614,12 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
             if (_oauth != null)
               AccountRow(
                 leading: const ProgressCircle(radius: 8),
-                title: '等待浏览器授权',
+                title: tr("等待浏览器授权"),
                 trailing: OsmiumButton(
                   controlSize: accountControlSize,
                   secondary: true,
                   onPressed: () => setState(_stopOAuth),
-                  child: const OsmiumText('取消'),
+                  child: OsmiumText(tr("取消")),
                 ),
               ),
           ],
@@ -622,9 +629,9 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
   }
 
   List<String> _stepLabels(_Mode mode) => switch (mode) {
-    _Mode.password => const ['账户邮箱', '验证密码'],
-    _Mode.register => const ['账户邮箱', '邮箱验证', '设置密码'],
-    _ => const ['账户邮箱', '邮箱验证', '设置新密码'],
+    _Mode.password => [tr("账户邮箱"), tr("验证密码")],
+    _Mode.register => [tr("账户邮箱"), tr("邮箱验证"), tr("设置密码")],
+    _ => [tr("账户邮箱"), tr("邮箱验证"), tr("设置新密码")],
   };
 
   Widget _stepper(_Mode mode) {
@@ -682,7 +689,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
           ],
           const Spacer(),
           OsmiumText(
-            '步骤${_step + 1} / ${labels.length}',
+            tr("步骤{0} / {1}", [_step + 1, labels.length]),
             style: accountLabel(context),
           ),
         ],
@@ -692,7 +699,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
 
   Widget _summary(IconData icon, String value, Widget action) => AccountRow(
     icon: icon,
-    title: '当前邮箱',
+    title: tr("当前邮箱"),
     trailing: AccountTrailing(spacing: 10, [AccountStatus(value), action]),
   );
 
@@ -706,45 +713,45 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
       rows = [
         AccountRow(
           icon: CupertinoIcons.lock_shield,
-          title: '动态验证码',
-          trailing: _field(_code, placeholder: '请输入6位数字验证码'),
+          title: tr("动态验证码"),
+          trailing: _field(_code, placeholder: tr("请输入6位数字验证码")),
         ),
       ];
-      primary = '验证并登录';
+      primary = tr("验证并登录");
     } else if (mode == _Mode.key) {
       rows = [
         AccountRow(
           leading: const AccountGlyphIcon(AccountGlyph.key, size: 19),
-          title: '登录密钥',
+          title: tr("登录密钥"),
           trailing: _field(
             _password,
-            placeholder: '输入osmk_开头的登录密钥',
+            placeholder: tr("输入osmk_开头的登录密钥"),
             secret: true,
           ),
         ),
       ];
-      primary = '立即登录';
+      primary = tr("立即登录");
     } else if (_step == 0) {
       rows = [
         AccountRow(
           icon: CupertinoIcons.envelope,
-          title: '电子邮箱',
-          trailing: _field(_email, placeholder: '请输入邮箱地址'),
+          title: tr("电子邮箱"),
+          trailing: _field(_email, placeholder: tr("请输入邮箱地址")),
         ),
         if (mode == _Mode.register)
           AccountRow(
             indent: true,
-            title: '用户名称',
+            title: tr("用户名称"),
             trailing: AccountTrailing([
-              _field(_name, placeholder: '自动生成或手动输入名称', width: 182),
+              _field(_name, placeholder: tr("自动生成或手动输入名称"), width: 182),
               _button(
-                '随机生成',
+                tr("随机生成"),
                 () => setState(() => _name.text = randomAccountUsername()),
               ),
             ]),
           ),
       ];
-      primary = setting ? '发送验证码并继续' : '下一步';
+      primary = setting ? tr("发送验证码并继续") : tr("下一步");
       last = false;
     } else if (setting && _step == 1) {
       rows = [
@@ -753,16 +760,16 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
           email,
           ConstrainedBox(
             constraints: const BoxConstraints(minWidth: 96),
-            child: _button('重新发送', () => _run(_sendCode)),
+            child: _button(tr("重新发送"), () => _run(_sendCode)),
           ),
         ),
         AccountRow(
           indent: true,
-          title: '邮箱验证码',
-          trailing: _field(_code, placeholder: '6位数字验证码'),
+          title: tr("邮箱验证码"),
+          trailing: _field(_code, placeholder: tr("6位数字验证码")),
         ),
       ];
-      primary = '下一步';
+      primary = tr("下一步");
       last = false;
     } else {
       final name = _name.text.trim();
@@ -770,24 +777,32 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
         _summary(
           CupertinoIcons.person_crop_circle,
           mode == _Mode.register && name.isNotEmpty ? '$email · $name' : email,
-          _button('修改', () => setState(() => _step = 0)),
+          _button(tr("修改"), () => setState(() => _step = 0)),
         ),
         AccountRow(
           indent: true,
-          title: mode == _Mode.reset ? '新密码' : '账户密码',
-          trailing: _field(_password, placeholder: '请输入至少8位密码', secret: true),
+          title: mode == _Mode.reset ? tr("新密码") : tr("账户密码"),
+          trailing: _field(
+            _password,
+            placeholder: tr("请输入至少8位密码"),
+            secret: true,
+          ),
         ),
         if (setting)
           AccountRow(
             indent: true,
-            title: '确认密码',
-            trailing: _field(_confirm, placeholder: '请再次输入密码', secret: true),
+            title: tr("确认密码"),
+            trailing: _field(
+              _confirm,
+              placeholder: tr("请再次输入密码"),
+              secret: true,
+            ),
           ),
       ];
       primary = switch (mode) {
-        _Mode.register => '完成注册并登录',
-        _Mode.reset => '确认重置密码',
-        _ => '立即登录',
+        _Mode.register => tr("完成注册并登录"),
+        _Mode.reset => tr("确认重置密码"),
+        _ => tr("立即登录"),
       };
     }
     return SettingsGroup(
@@ -799,14 +814,14 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
             spacing: 8,
             children: [
               _button(
-                '上一步',
+                tr("上一步"),
                 _back,
-                child: const Row(
+                child: Row(
                   mainAxisSize: MainAxisSize.min,
                   spacing: 6,
                   children: [
                     MacosIcon(CupertinoIcons.chevron_left, size: 12),
-                    OsmiumText('上一步'),
+                    OsmiumText(tr("上一步")),
                   ],
                 ),
               ),
@@ -847,13 +862,13 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
         ? 0
         : _qrDeadline!.difference(DateTime.now()).inSeconds.clamp(0, 600);
     final status = switch (state) {
-      'pending' => '请使用手机端Osmium扫码',
-      'scanned' => '已扫码，请在手机端完成安全验证',
-      'awaiting_confirm' => '请在手机端确认登录',
-      'expired' => '二维码已失效',
-      'cancelled' => '已取消本次扫码登录',
+      'pending' => tr("请使用手机端Osmium扫码"),
+      'scanned' => tr("已扫码，请在手机端完成安全验证"),
+      'awaiting_confirm' => tr("请在手机端确认登录"),
+      'expired' => tr("二维码已失效"),
+      'cancelled' => tr("已取消本次扫码登录"),
       '' => '',
-      _ => '正在登录…',
+      _ => tr("正在登录…"),
     };
     final ended = state == 'expired' || state == 'cancelled';
     final scanned = state == 'scanned' || state == 'awaiting_confirm';
@@ -892,7 +907,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
                                     onPressed: _busy
                                         ? null
                                         : () => _run(_beginQr),
-                                    child: const OsmiumText('刷新二维码'),
+                                    child: OsmiumText(tr("刷新二维码")),
                                   )
                                 : Container(
                                     width: 48,
@@ -944,19 +959,19 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
           child: Row(
             children: [
               _button(
-                '上一步',
+                tr("上一步"),
                 () => _select(null),
-                child: const Row(
+                child: Row(
                   mainAxisSize: MainAxisSize.min,
                   spacing: 6,
                   children: [
                     MacosIcon(CupertinoIcons.chevron_left, size: 12),
-                    OsmiumText('上一步'),
+                    OsmiumText(tr("上一步")),
                   ],
                 ),
               ),
               const Spacer(),
-              _button('刷新二维码', () => _run(_beginQr)),
+              _button(tr("刷新二维码"), () => _run(_beginQr)),
             ],
           ),
         ),

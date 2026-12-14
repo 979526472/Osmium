@@ -4,6 +4,7 @@ abstract final class OsmiumTypography {
   static const lineHeight = 1.4;
 
   static TextStyle apply(TextStyle style) => style.copyWith(
+    fontFamilyFallback: const ['OsmiumDesktop'],
     height: lineHeight,
     leadingDistribution: TextLeadingDistribution.even,
   );

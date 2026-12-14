@@ -8,6 +8,7 @@ import 'package:osmium_network/relay_probe.dart';
 import 'package:osmium_network/route_ipv4.dart';
 import 'package:osmium_network/socket_timeout.dart';
 
+import '../../core/strings.dart';
 import '../../core/constants/osmium_constants.dart';
 import '../../core/models/account_models.dart';
 import '../../core/models/device_identity.dart';
@@ -281,7 +282,7 @@ class QuickLaunchStartResponseEvent {
 // The existing signaling protocol forwards the peer profile and challenge.
 const fileWorkspacePurpose = 'file-workspace-v1';
 const fileWorkspaceChallengePrefix = '$fileWorkspacePurpose:';
-const fileWorkspaceP2pFailure = '无法建立 P2P 直连。文件传输仅支持 P2P。';
+String get fileWorkspaceP2pFailure => tr("无法建立 P2P 直连。文件传输仅支持 P2P。");
 
 bool isFileWorkspaceRequest(Map<String, dynamic> message) {
   final profile = message['requestedProfile'];
@@ -294,7 +295,7 @@ class IncomingConnectEvent {
       clientId = DeviceIdentity.normalizeDeviceId(
         json['clientDeviceId'] as String? ?? '',
       ),
-      clientName = json['clientName'] as String? ?? '远程设备',
+      clientName = json['clientName'] as String? ?? tr("远程设备"),
       controllerUserId = json['controllerUserId'] as String?,
       controllerUserName = json['controllerUserName'] as String?,
       controllerDeviceName = json['controllerDeviceName'] as String?,
@@ -1533,7 +1534,7 @@ class SignalingClient {
           sid,
           root['peerOffline'] == true
               ? peerOfflineReason
-              : (root['reason'] ?? '会话已结束').toString(),
+              : (root['reason'] ?? tr("会话已结束")).toString(),
         ));
         break;
 

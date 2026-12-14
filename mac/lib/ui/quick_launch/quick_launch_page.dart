@@ -5,9 +5,10 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:macos_glass/macos_glass.dart'
-    show GlassMenuItem, GlassPopupButton, GlassSpinner, showGlassMenu;
+    show GlassMenuItem, GlassSpinner, showGlassMenu;
 import 'package:macos_ui/macos_ui.dart';
 
+import '../../core/strings.dart';
 import '../theme/osmium_typography.dart';
 import '../../core/constants/osmium_constants.dart';
 import '../../core/models/account_models.dart';
@@ -21,41 +22,41 @@ import '../widgets/osmium_card.dart';
 import '../widgets/osmium_dialogs.dart';
 import '../widgets/osmium_page.dart';
 
-const _errorTitle = '连接失败';
-const _selfDevicePrompt =
-    '该程序位于当前计算机上，无法对本机发起远程控制。你可以在手机或其他登录同一账户的电脑上点击此图标以远程启动，或选择直接在本机打开。';
+String get _errorTitle => tr("连接失败");
+String get _selfDevicePrompt =>
+    tr("该程序位于当前计算机上，无法对本机发起远程控制。你可以在手机或其他登录同一账户的电脑上点击此图标以远程启动，或选择直接在本机打开。");
 
 /// Windows `FormatQuickLaunchError`.
 String _qlError(int code, String reason) {
   switch (reason.toUpperCase()) {
     case 'DIRECTORY_NOT_FOUND':
     case 'PATH_NOT_FOUND':
-      return '目标计算机上不存在该目录，请检查路径是否正确';
+      return tr("目标计算机上不存在该目录，请检查路径是否正确");
     case 'BINARY_NOT_FOUND':
     case 'NO_EXECUTABLE_IN_DIR':
     case 'NOT_VALID_EXE':
     case 'INVALID_EXECUTABLE':
-      return '目标目录中未找到有效的可执行二进制文件';
+      return tr("目标目录中未找到有效的可执行二进制文件");
     case 'PROCESS_EXITED_EARLY':
-      return '程序启动后已提前退出，未检测到前台窗口';
+      return tr("程序启动后已提前退出，未检测到前台窗口");
     case 'FOREGROUND_TIMEOUT':
     case 'LAUNCH_TIMEOUT':
-      return '等待程序窗口抵达前台超时，请检查目标计算机状态';
+      return tr("等待程序窗口抵达前台超时，请检查目标计算机状态");
     case 'HOST_BUSY':
-      return '目标计算机当前正在进行其他远程会话，请稍后再试';
+      return tr("目标计算机当前正在进行其他远程会话，请稍后再试");
     case 'ACCESS_DENIED':
-      return '无权访问目标计算机上的该目录';
+      return tr("无权访问目标计算机上的该目录");
   }
   return switch (code) {
-    OsmiumErrorCode.deviceOffline => '目标计算机当前离线，无法校验并启动程序',
-    OsmiumErrorCode.forbidden => '目标设备不属于当前登录账户，无法操作',
-    OsmiumErrorCode.quickLaunchDisabled => '目标计算机未开启快速启动功能',
-    OsmiumErrorCode.remoteDisabled => '目标计算机未允许远程控制',
-    OsmiumErrorCode.concurrentOperation => '目标计算机当前正在进行其他远程会话，请稍后再试',
-    OsmiumErrorCode.quickLaunchNotFound => '目标目录中未找到有效的可执行二进制文件',
-    OsmiumErrorCode.quickLaunchLimitExceeded => '已达到快速启动程序数量上限（最多100个）',
+    OsmiumErrorCode.deviceOffline => tr("目标计算机当前离线，无法校验并启动程序"),
+    OsmiumErrorCode.forbidden => tr("目标设备不属于当前登录账户，无法操作"),
+    OsmiumErrorCode.quickLaunchDisabled => tr("目标计算机未开启快速启动功能"),
+    OsmiumErrorCode.remoteDisabled => tr("目标计算机未允许远程控制"),
+    OsmiumErrorCode.concurrentOperation => tr("目标计算机当前正在进行其他远程会话，请稍后再试"),
+    OsmiumErrorCode.quickLaunchNotFound => tr("目标目录中未找到有效的可执行二进制文件"),
+    OsmiumErrorCode.quickLaunchLimitExceeded => tr("已达到快速启动程序数量上限（最多100个）"),
     OsmiumErrorCode.selfConnect => _selfDevicePrompt,
-    _ => '操作未能完成，请检查网络与目标计算机状态后重试',
+    _ => tr("操作未能完成，请检查网络与目标计算机状态后重试"),
   };
 }
 
@@ -176,26 +177,26 @@ class _QuickLaunchPageState extends ConsumerState<QuickLaunchPage> {
       await showOsmiumAlert(
         context,
         title: _errorTitle,
-        message: '等待${(cooldown / 1000).ceil()}秒',
-        okLabel: '确定',
+        message: tr("等待{0}秒", [(cooldown / 1000).ceil()]),
+        okLabel: tr("确定"),
       );
       return;
     }
 
     final scope = ShellScope.of(context);
     final cancel = _cancel = ValueNotifier(false);
-    final status = ValueNotifier(const _LaunchStatus('正在校验目标设备在线状态、权限与程序目录…'));
+    final status = ValueNotifier(_LaunchStatus(tr("正在校验目标设备在线状态、权限与程序目录…")));
     BuildContext? dialogContext;
     var dialogOpen = true;
     setState(() => _launching = true);
     unawaited(
-      showMacosAlertDialog<void>(
+      showCupertinoDialog<void>(
         context: context,
         barrierDismissible: false,
         builder: (ctx) {
           dialogContext = ctx;
           return _LaunchDialog(
-            title: '正在启动${entry.name}',
+            title: tr("正在启动{0}", [entry.name]),
             status: status,
             onClose: () {
               if (!status.value.failed) cancel.value = true;
@@ -222,7 +223,9 @@ class _QuickLaunchPageState extends ConsumerState<QuickLaunchPage> {
             targetDeviceId: entry.deviceId,
             targetDeviceName: result.deviceName,
             sameAccount: true,
-            viewOnly: app.findAccountDevice(entry.deviceId)?.requiresViewOnly ?? false,
+            viewOnly:
+                app.findAccountDevice(entry.deviceId)?.requiresViewOnly ??
+                false,
           ),
         );
       } else if (dialogOpen) {
@@ -240,7 +243,7 @@ class _QuickLaunchPageState extends ConsumerState<QuickLaunchPage> {
       context,
       title: entry.name,
       message: _selfDevicePrompt,
-      confirmLabel: '直接在本机启动',
+      confirmLabel: tr("直接在本机启动"),
     )) {
       return;
     }
@@ -250,7 +253,7 @@ class _QuickLaunchPageState extends ConsumerState<QuickLaunchPage> {
         context,
         title: _errorTitle,
         message: _qlError(OsmiumErrorCode.quickLaunchNotFound, ''),
-        okLabel: '确定',
+        okLabel: tr("确定"),
       );
     }
   }
@@ -258,9 +261,9 @@ class _QuickLaunchPageState extends ConsumerState<QuickLaunchPage> {
   Future<void> _delete(AppController app, QuickLaunchAppDto entry) async {
     if (!await showOsmiumConfirm(
       context,
-      title: '删除快速启动项',
-      message: '确定要移除${entry.name}吗？该操作不会删除目标计算机上的程序文件。',
-      confirmLabel: '删除',
+      title: tr("删除快速启动项"),
+      message: tr("确定要移除{0}吗？该操作不会删除目标计算机上的程序文件。", [entry.name]),
+      confirmLabel: tr("删除"),
       destructive: true,
     )) {
       return;
@@ -273,7 +276,7 @@ class _QuickLaunchPageState extends ConsumerState<QuickLaunchPage> {
         context,
         title: _errorTitle,
         message: _qlError(res.code, ''),
-        okLabel: '确定',
+        okLabel: tr("确定"),
       );
     }
   }
@@ -291,10 +294,10 @@ class _QuickLaunchPageState extends ConsumerState<QuickLaunchPage> {
       items: [
         GlassMenuItem(
           value: 0,
-          label: local ? '直接在本机启动' : '启动并远程控制',
+          label: local ? tr("直接在本机启动") : tr("启动并远程控制"),
           enabled: !_launching,
         ),
-        const GlassMenuItem(value: 1, label: '删除'),
+        GlassMenuItem(value: 1, label: tr("删除")),
       ],
     );
     if (!mounted || picked == null) return;
@@ -312,7 +315,7 @@ class _QuickLaunchPageState extends ConsumerState<QuickLaunchPage> {
     if (_wizard) {
       return OsmiumPage(
         key: const ValueKey('ql-wizard'),
-        title: '添加快速启动程序',
+        title: tr("添加快速启动程序"),
         children: [
           _AddWizard(app: app, onClose: (added) => _closeWizard(app, added)),
         ],
@@ -321,12 +324,12 @@ class _QuickLaunchPageState extends ConsumerState<QuickLaunchPage> {
 
     final loggedIn = app.isLoggedIn;
     final localId = _localId(app);
-    final filters = <String, String>{'': '全部计算机'};
+    final filters = <String, String>{'': tr("全部计算机")};
     for (final a in app.quickLaunchApps) {
       final id = DeviceIdentity.normalizeDeviceId(a.deviceId);
       if (id.isEmpty || filters.containsKey(id)) continue;
       final name = _deviceName(app, id, a.deviceName);
-      filters[id] = id == localId ? '$name (本机)' : name;
+      filters[id] = id == localId ? tr("{0} (本机)", [name]) : name;
     }
     final filter = filters.containsKey(_filter) ? _filter : '';
     final apps = filter.isEmpty
@@ -342,13 +345,10 @@ class _QuickLaunchPageState extends ConsumerState<QuickLaunchPage> {
       children: [
         IntrinsicWidth(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 148, maxWidth: 240),
-            child: GlassPopupButton<String>(
+            constraints: const BoxConstraints(minWidth: 148, maxWidth: 176),
+            child: OsmiumDropdown<String>(
               value: filter,
-              items: [
-                for (final e in filters.entries)
-                  GlassMenuItem(value: e.key, label: e.value),
-              ],
+              options: filters,
               onChanged: loggedIn ? (v) => setState(() => _filter = v) : null,
             ),
           ),
@@ -359,22 +359,20 @@ class _QuickLaunchPageState extends ConsumerState<QuickLaunchPage> {
           onPressed: loggedIn && !_refreshing && !app.refreshingQuickLaunch
               ? () => _refresh(app)
               : null,
-          child: const Row(
+          child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(CupertinoIcons.arrow_clockwise, size: 13),
               SizedBox(width: 6),
-              OsmiumText('刷新'),
+              OsmiumText(tr("刷新")),
             ],
           ),
         ),
         const SizedBox(width: 8),
         OsmiumButton(
           onPressed: loggedIn ? () => setState(() => _wizard = true) : null,
-          child: const OsmiumText('添加程序'),
+          child: OsmiumText(tr("添加程序")),
         ),
-        // Line the right edge up with the page content below.
-        const SizedBox(width: 16),
       ],
     );
 
@@ -383,10 +381,10 @@ class _QuickLaunchPageState extends ConsumerState<QuickLaunchPage> {
       content = Center(
         child: EmptyState(
           icon: CupertinoIcons.person_crop_circle,
-          title: '请先登录账户',
+          title: tr("请先登录账户"),
           action: OsmiumButton(
             controlSize: ControlSize.large,
-            child: const OsmiumText('前往登录'),
+            child: OsmiumText(tr("前往登录")),
             onPressed: () =>
                 ShellScope.of(context).navigate(ShellDestination.account),
           ),
@@ -400,7 +398,7 @@ class _QuickLaunchPageState extends ConsumerState<QuickLaunchPage> {
             const GlassSpinner(radius: 13),
             const SizedBox(height: 10),
             OsmiumText(
-              '正在加载程序列表…',
+              tr("正在加载程序列表…"),
               style: _text(
                 context,
                 12.5,
@@ -413,11 +411,11 @@ class _QuickLaunchPageState extends ConsumerState<QuickLaunchPage> {
       content = Center(
         child: EmptyState(
           icon: CupertinoIcons.square_grid_2x2,
-          title: '尚未添加任何程序',
+          title: tr("尚未添加任何程序"),
           action: OsmiumButton(
             controlSize: ControlSize.large,
             onPressed: () => setState(() => _wizard = true),
-            child: const OsmiumText('添加程序'),
+            child: OsmiumText(tr("添加程序")),
           ),
         ),
       );
@@ -434,7 +432,7 @@ class _QuickLaunchPageState extends ConsumerState<QuickLaunchPage> {
                 status: _liveStatus(app, entry),
                 deviceLabel:
                     DeviceIdentity.normalizeDeviceId(entry.deviceId) == localId
-                    ? '本机'
+                    ? tr("本机")
                     : _deviceName(app, entry.deviceId, entry.deviceName),
                 onTap: _launching ? null : () => _launch(app, entry),
                 onMenu: (at, local) => _menu(app, entry, local, at),
@@ -446,8 +444,8 @@ class _QuickLaunchPageState extends ConsumerState<QuickLaunchPage> {
 
     return OsmiumPage(
       key: const ValueKey('ql-main'),
-      title: '快速启动',
-      actions: [CustomToolbarItem(inToolbarBuilder: (_) => header)],
+      title: tr("快速启动"),
+      actions: [header],
       body: Padding(
         padding: OsmiumMacTheme.pagePadding.copyWith(bottom: 0),
         child: Align(
@@ -462,7 +460,7 @@ class _QuickLaunchPageState extends ConsumerState<QuickLaunchPage> {
                 SettingsGroup(
                   children: [
                     SwitchRow(
-                      title: '允许快速启动程序',
+                      title: tr("允许快速启动程序"),
                       value: app.settings.hostAllowQuickLaunch,
                       onChanged: app.host.streaming
                           ? null
@@ -504,14 +502,18 @@ class _LaunchDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
     valueListenable: status,
-    builder: (context, s, _) => MacosAlertDialog(
-      appIcon: const Image(
-        image: AssetImage('assets/images/osmium_logo.png'),
-        width: 56,
-        height: 56,
-      ),
-      title: OsmiumText(s.failed ? _errorTitle : title),
-      message: s.failed
+    builder: (context, s, _) => OsmiumSheet(
+      width: 440,
+      title: s.failed ? _errorTitle : title,
+      actions: [
+        OsmiumButton(
+          controlSize: ControlSize.large,
+          secondary: !s.failed,
+          onPressed: onClose,
+          child: OsmiumText(s.failed ? tr("确定") : tr("取消连接")),
+        ),
+      ],
+      child: s.failed
           ? OsmiumText(s.text, textAlign: TextAlign.center)
           : Row(
               mainAxisSize: MainAxisSize.min,
@@ -521,12 +523,6 @@ class _LaunchDialog extends StatelessWidget {
                 Flexible(child: OsmiumText(s.text)),
               ],
             ),
-      primaryButton: PushButton(
-        controlSize: ControlSize.large,
-        secondary: !s.failed,
-        onPressed: onClose,
-        child: OsmiumText(s.failed ? '确定' : '取消连接'),
-      ),
     ),
   );
 }
@@ -796,7 +792,7 @@ class _AddWizardState extends State<_AddWizard> {
     if (widget.app.settings.hostAllowQuickLaunch)
       AccountDeviceDto(
         deviceId: _localId(widget.app),
-        deviceName: '${widget.app.identity.deviceName}（本机）',
+        deviceName: tr("{0}（本机）", [widget.app.identity.deviceName]),
         osVersion: 'macOS',
         isOnline: true,
         allowQuickLaunch: true,
@@ -822,7 +818,7 @@ class _AddWizardState extends State<_AddWizard> {
       if (!response.isCompleted && matches(value, id)) response.complete(value);
     });
     try {
-      if (!send(id)) throw StateError('信令服务未连接');
+      if (!send(id)) throw StateError(tr("信令服务未连接"));
       return await response.future.timeout(const Duration(seconds: 12));
     } finally {
       await sub.cancel();
@@ -838,11 +834,11 @@ class _AddWizardState extends State<_AddWizard> {
     try {
       await action();
     } on TimeoutException {
-      if (mounted) _error = '主机响应超时';
+      if (mounted) _error = tr("主机响应超时");
     } on StateError catch (e) {
       if (mounted) _error = e.message;
     } on FileSystemException {
-      if (mounted) _error = '无法读取该目录';
+      if (mounted) _error = tr("无法读取该目录");
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -897,7 +893,7 @@ class _AddWizardState extends State<_AddWizard> {
 
   Future<void> _validate(String path) async {
     if (path.trim().isEmpty) {
-      setState(() => _error = '请先选择或输入目标目录及程序路径');
+      setState(() => _error = tr("请先选择或输入目标目录及程序路径"));
       return;
     }
     await _run(() async {
@@ -1032,7 +1028,7 @@ class _AddWizardState extends State<_AddWizard> {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
         child: OsmiumText(
-          '当前没有在线且已开启快速启动功能的同账户计算机。你可以先开启上方允许快速启动程序开关，或在其他电脑的设置中开启。',
+          tr("当前没有在线且已开启快速启动功能的同账户计算机。你可以先开启上方允许快速启动程序开关，或在其他电脑的设置中开启。"),
           style: _text(
             context,
             13,
@@ -1080,7 +1076,7 @@ class _AddWizardState extends State<_AddWizard> {
               OsmiumButton(
                 secondary: true,
                 onPressed: _busy ? null : () => _browse(''),
-                child: const OsmiumText('磁盘列表'),
+                child: OsmiumText(tr("磁盘列表")),
               ),
               const SizedBox(width: 6),
               OsmiumButton(
@@ -1088,7 +1084,7 @@ class _AddWizardState extends State<_AddWizard> {
                 onPressed: _busy || _path.text.isEmpty
                     ? null
                     : () => _browse(_parent),
-                child: const OsmiumText('上一级'),
+                child: OsmiumText(tr("上一级")),
               ),
             ],
           ),
@@ -1098,7 +1094,7 @@ class _AddWizardState extends State<_AddWizard> {
               Expanded(
                 child: OsmiumField(
                   controller: _path,
-                  placeholder: '输入文件夹或应用路径（.exe、.app）',
+                  placeholder: tr("输入文件夹或应用路径（.exe、.app）"),
                   enabled: !_busy,
                   inputFormatters: [LengthLimitingTextInputFormatter(520)],
                   onSubmitted: (_) => _open(),
@@ -1109,14 +1105,14 @@ class _AddWizardState extends State<_AddWizard> {
                 controlSize: ControlSize.large,
                 secondary: true,
                 onPressed: _busy ? null : _open,
-                child: const OsmiumText('打开'),
+                child: OsmiumText(tr("打开")),
               ),
             ],
           ),
           if (_candidates) ...[
             const SizedBox(height: 10),
             OsmiumText(
-              '该目录包含多个可执行程序，请选择要启动的程序',
+              tr("该目录包含多个可执行程序，请选择要启动的程序"),
               style: _text(
                 context,
                 12.5,
@@ -1216,7 +1212,7 @@ class _AddWizardState extends State<_AddWizard> {
             children: [
               Expanded(
                 child: OsmiumText(
-                  '显示名称',
+                  tr("显示名称"),
                   style: _text(context, 14, weight: FontWeight.w500),
                 ),
               ),
@@ -1248,12 +1244,12 @@ class _AddWizardState extends State<_AddWizard> {
           OsmiumButton(
             secondary: true,
             onPressed: _busy ? null : _back,
-            child: const Row(
+            child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(CupertinoIcons.chevron_left, size: 11),
                 SizedBox(width: 6),
-                OsmiumText('返回'),
+                OsmiumText(tr("返回")),
               ],
             ),
           ),
@@ -1272,7 +1268,7 @@ class _AddWizardState extends State<_AddWizard> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    OsmiumText(_step == 1 ? '下一步' : '确认添加'),
+                    OsmiumText(_step == 1 ? tr("下一步") : tr("确认添加")),
                     if (_step == 1) ...const [
                       SizedBox(width: 6),
                       Icon(CupertinoIcons.chevron_right, size: 11),
@@ -1294,7 +1290,7 @@ class _Stepper extends StatelessWidget {
 
   final int step;
 
-  static const _labels = ['选择计算机', '选择目录', '确认添加'];
+  static List<String> get _labels => [tr("选择计算机"), tr("选择目录"), tr("确认添加")];
 
   @override
   Widget build(BuildContext context) {

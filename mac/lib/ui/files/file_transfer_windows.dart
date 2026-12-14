@@ -6,6 +6,8 @@ import 'dart:ui' show IsolateNameServer;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../core/strings.dart';
+import '../shell/window_language.dart';
 import '../../core/models/device_identity.dart';
 import '../../core/models/osmium_settings.dart';
 import '../../services/session/remote_session_controller.dart';
@@ -41,6 +43,8 @@ class FileTransferWindows {
     if (_windows.length == 1) {
       signaling.forwardFileWindowMessage = _forward;
     }
+    void publish() => _publish(window);
+    _app.addListener(publish);
     final state = signaling.stateStream.listen((_) => _publish(window));
     final auth = signaling.accountAuthStatusStream.listen(
       (_) => _publish(window),
@@ -52,10 +56,11 @@ class FileTransferWindows {
     try {
       return await _native.invokeMethod<bool>('openFileTransferWindow', {
             'port': name,
-            'title': '文件传输 · ${request.targetDeviceName}',
+            'title': tr("文件传输 · {0}", [request.targetDeviceName]),
           }) ??
           false;
     } finally {
+      _app.removeListener(publish);
       await account.cancel();
       await state.cancel();
       await auth.cancel();
@@ -64,6 +69,7 @@ class FileTransferWindows {
   }
 
   Map<String, Object> _state() => {
+    'language': _app.settings.languagePreference.name,
     'signaling': _app.signaling.sessionWindowState,
     'proxy': _app.signaling.proxy.systemProxy,
     'bypass': _app.signaling.proxy.bypass,
@@ -253,6 +259,7 @@ class FileTransferWindowClient {
   void _receive(Object? message) {
     if (message case ['ready' || 'state', final String payload]) {
       final state = jsonDecode(payload) as Map<String, dynamic>;
+      updateWindowLanguage(state['language']);
       signaling.updateSessionWindowState(
         state['signaling'] as Map<String, dynamic>,
       );
@@ -260,8 +267,9 @@ class FileTransferWindowClient {
         state['proxy'] as Map,
       );
       signaling.proxy.bypass = state['bypass'] == true;
-      if (message case ['ready', _] when !_boot.isCompleted)
+      if (message case ['ready', _] when !_boot.isCompleted) {
         _boot.complete(state);
+      }
     } else if (message case ['signal', final String raw]) {
       signaling.receiveSessionWindowMessage(raw);
     } else if (message case ['close']) {

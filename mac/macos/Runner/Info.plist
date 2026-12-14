@@ -29,7 +29,7 @@
 	<key>NSScreenCaptureUsageDescription</key>
 	<string>在你允许远程协助时，将这台Mac的屏幕画面共享给已连接的设备。</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>在局域网内直接连接你选择的远程设备。</string>
+	<string>查找局域网内的 Osmium 设备，并直接连接你选择的设备。</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>允许同一账号下的设备请求关机或重启这台Mac。</string>
 	<key>NSMainNibFile</key>

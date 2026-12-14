@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:macos_ui/macos_ui.dart';
 
+import '../../core/strings.dart';
 import '../theme/osmium_typography.dart';
 import '../../core/models/device_identity.dart';
 import '../../services/session/remote_session_controller.dart';
@@ -47,11 +48,11 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
     final peer = app.findAccountDevice(id);
     final code = DeviceIdentity.normalizeAccessCode(_code.text);
     if (id.length != 9 || id == app.identity.deviceId) {
-      setState(() => _error = '请输入其他设备的 9 位设备ID');
+      setState(() => _error = tr("请输入其他设备的 9 位设备ID"));
       return;
     }
     if (code.isEmpty && peer == null) {
-      setState(() => _error = '请输入远控代码');
+      setState(() => _error = tr("请输入远控代码"));
       return;
     }
     setState(() => _error = null);
@@ -76,7 +77,7 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
     );
     final hostControlled = app.host.streaming;
     return OsmiumPage(
-      title: '开始协助',
+      title: tr("开始协助"),
       children: [
         LocalAccessCard(app: app),
         OsmiumCard(
@@ -88,19 +89,20 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
               Row(
                 spacing: 6,
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: OsmiumText(
-                      '远控伙伴设备',
+                      tr("远控伙伴设备"),
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
-                  if (!app.isLoggedIn && !app.signaling.guestControllerEnabled) ...[
-                    OsmiumText('请先登录后发起远程控制', style: label),
+                  if (!app.isLoggedIn &&
+                      !app.signaling.guestControllerEnabled) ...[
+                    OsmiumText(tr("请先登录后发起远程控制"), style: label),
                     _Link(
-                      '前往登录',
+                      tr("前往登录"),
                       () =>
                           ShellScope.of(context)
                               .navigate(ShellDestination.account),
@@ -118,10 +120,10 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       spacing: 6,
                       children: [
-                        OsmiumText('伙伴的设备ID', style: label),
+                        OsmiumText(tr("伙伴的设备ID"), style: label),
                         OsmiumField(
                           controller: _id,
-                          placeholder: '请输入设备ID',
+                          placeholder: tr("请输入设备ID"),
                           inputFormatters: [
                             FilteringTextInputFormatter.allow(
                               RegExp(r'[0-9 ]'),
@@ -139,10 +141,10 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       spacing: 6,
                       children: [
-                        OsmiumText('远控代码', style: label),
+                        OsmiumText(tr("远控代码"), style: label),
                         OsmiumField(
                           controller: _code,
-                          placeholder: '请输入远控代码',
+                          placeholder: tr("请输入远控代码"),
                           secret: true,
                           onSubmitted: (_) => _connect(),
                         ),
@@ -154,7 +156,7 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
                     child: OsmiumButton(
                       controlSize: ControlSize.large,
                       onPressed: _connect,
-                      child: const OsmiumText('连接'),
+                      child: OsmiumText(tr("连接")),
                     ),
                   ),
                 ],
@@ -171,9 +173,9 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
               ),
               Row(
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: OsmiumText(
-                      '最近连接',
+                      tr("最近连接"),
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -182,13 +184,13 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
                   ),
                   if (app.history.isNotEmpty)
                     _Link(
-                      '清除记录',
+                      tr("清除记录"),
                       hostControlled
                           ? null
                           : () async {
                               if (await showOsmiumConfirm(
                                 context,
-                                title: '清除最近连接记录？',
+                                title: tr("清除最近连接记录？"),
                                 destructive: true,
                               )) {
                                 await app.clearConnectionHistory();
@@ -200,7 +202,7 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
                 ],
               ),
               if (app.history.isEmpty)
-                OsmiumText('暂无历史连接记录', style: label)
+                OsmiumText(tr("暂无历史连接记录"), style: label)
               else
                 Wrap(
                   spacing: 10,
@@ -261,7 +263,10 @@ class _Link extends StatelessWidget {
                 spacing: 5,
                 children: [
                   if (icon != null) MacosIcon(icon, size: 14, color: color),
-                  OsmiumText(text, style: TextStyle(fontSize: 12, color: color)),
+                  OsmiumText(
+                    text,
+                    style: TextStyle(fontSize: 12, color: color),
+                  ),
                 ],
               ),
             ),

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:macos_glass/macos_glass.dart';
 import 'package:macos_ui/macos_ui.dart';
 
+import '../../core/strings.dart';
 import '../theme/osmium_typography.dart';
 import '../../core/models/gamepad_mapping.dart';
 import '../../services/engine/platform_bridge.dart';
@@ -25,32 +26,32 @@ class GamepadPage extends ConsumerStatefulWidget {
 }
 
 /// Windows part names (Gamepad_Part_*) keyed by [GamepadMapping] output.
-const _partNames = {
-  'A': 'A键',
-  'B': 'B键',
-  'X': 'X键',
-  'Y': 'Y键',
-  'LB': 'LB左肩键',
-  'RB': 'RB右肩键',
-  'LT': 'LT左扳机',
-  'RT': 'RT右扳机',
-  '返回': 'View视图键',
-  '主页': 'Guide主页键',
-  '开始': 'Menu菜单键',
-  'L3': 'L3左摇杆按下',
-  'R3': 'R3右摇杆按下',
-  'LX': '左摇杆X轴',
-  'LY': '左摇杆Y轴',
-  'RX': '右摇杆X轴',
-  'RY': '右摇杆Y轴',
-  '↑': '方向键 ↑',
-  '↓': '方向键 ↓',
-  '←': '方向键 ←',
-  '→': '方向键 →',
+Map<String, String> get _partNames => {
+  'A': tr("A键"),
+  'B': tr("B键"),
+  'X': tr("X键"),
+  'Y': tr("Y键"),
+  'LB': tr("LB左肩键"),
+  'RB': tr("RB右肩键"),
+  'LT': tr("LT左扳机"),
+  'RT': tr("RT右扳机"),
+  '返回': tr("View视图键"),
+  '主页': tr("Guide主页键"),
+  '开始': tr("Menu菜单键"),
+  'L3': tr("L3左摇杆按下"),
+  'R3': tr("R3右摇杆按下"),
+  'LX': tr("左摇杆X轴"),
+  'LY': tr("左摇杆Y轴"),
+  'RX': tr("右摇杆X轴"),
+  'RY': tr("右摇杆Y轴"),
+  '↑': tr("方向键 ↑"),
+  '↓': tr("方向键 ↓"),
+  '←': tr("方向键 ←"),
+  '→': tr("方向键 →"),
 };
 
 String _partName(String key) {
-  if (key.startsWith('-')) return '${_partName(key.substring(1))}（反向）';
+  if (key.startsWith('-')) return tr("{0}（反向）", [_partName(key.substring(1))]);
   return _partNames[key] ?? key;
 }
 
@@ -161,7 +162,7 @@ class _GamepadPageState extends ConsumerState<GamepadPage> {
     };
     setState(() {
       _listening = null;
-      _status = '已将 [${_partName(target)}] 绑定到${_partName(input!)}';
+      _status = tr("已将 [{0}] 绑定到{1}", [_partName(target), _partName(input!)]);
     });
     unawaited(_save(app, GamepadMapping.decode(mapping)));
   }
@@ -176,7 +177,7 @@ class _GamepadPageState extends ConsumerState<GamepadPage> {
     };
     setState(() {
       _listening = null;
-      _status = '已清除 [${_partName(target)}] 的绑定';
+      _status = tr("已清除 [{0}] 的绑定", [_partName(target)]);
     });
     unawaited(_save(app, GamepadMapping.decode(mapping)));
   }
@@ -185,8 +186,8 @@ class _GamepadPageState extends ConsumerState<GamepadPage> {
     final profile = _selectedProfile;
     if (!await showOsmiumConfirm(
           context,
-          title: '恢复默认布局？',
-          confirmLabel: '恢复',
+          title: tr("恢复默认布局？"),
+          confirmLabel: tr("恢复"),
           destructive: true,
         ) ||
         !mounted ||
@@ -198,7 +199,7 @@ class _GamepadPageState extends ConsumerState<GamepadPage> {
       _status = '';
     });
     await _save(app, const {});
-    if (mounted) OsmiumToast.show(context, '已恢复标准手柄默认布局');
+    if (mounted) OsmiumToast.show(context, tr("已恢复标准手柄默认布局"));
   }
 
   Future<void> _save(AppController app, Map<String, String> edited) {
@@ -218,17 +219,17 @@ class _GamepadPageState extends ConsumerState<GamepadPage> {
     Map<String, String>? bindings;
     final result = await showOsmiumTextInput(
       context,
-      title: '编辑映射文本',
+      title: tr("编辑映射文本"),
       initial: initial,
       placeholder: 'A:B, LY:-LY, RB:',
-      confirmLabel: '保存',
+      confirmLabel: tr("保存"),
       maxLength: 512,
       validate: (text) {
         try {
           bindings = GamepadMapping.parseText(text);
           return null;
         } on FormatException {
-          return '请用逗号分隔「输出:输入」，输出不能重复。';
+          return tr("请用逗号分隔「输出:输入」，输出不能重复。");
         }
       },
     );
@@ -248,10 +249,10 @@ class _GamepadPageState extends ConsumerState<GamepadPage> {
         child: StatefulBuilder(
           builder: (context, setSheetState) {
             final inputs = {
-              '': '未绑定',
+              '': tr("未绑定"),
               for (final b in GamepadMapping.buttons.keys) b: b,
               for (final a in GamepadMapping.axes) a: a,
-              for (final a in GamepadMapping.axes) '-$a': '$a（反向）',
+              for (final a in GamepadMapping.axes) '-$a': tr("{0}（反向）", [a]),
             };
             return SizedBox(
               width: 440,
@@ -286,18 +287,18 @@ class _GamepadPageState extends ConsumerState<GamepadPage> {
                         OsmiumButton(
                           secondary: true,
                           onPressed: () => setSheetState(mapping.clear),
-                          child: const OsmiumText('恢复默认'),
+                          child: OsmiumText(tr("恢复默认")),
                         ),
                         OsmiumButton(
                           secondary: true,
                           onPressed: () => Navigator.of(context).pop(),
-                          child: const OsmiumText('取消'),
+                          child: OsmiumText(tr("取消")),
                         ),
                         OsmiumButton(
                           onPressed: () =>
                               Navigator.of(context)
                                   .pop(GamepadMapping.decode(mapping)),
-                          child: const OsmiumText('保存'),
+                          child: OsmiumText(tr("保存")),
                         ),
                       ],
                     ),
@@ -344,29 +345,24 @@ class _GamepadPageState extends ConsumerState<GamepadPage> {
         .join(', ');
 
     return OsmiumPage(
-      title: '手柄映射',
+      title: tr("手柄映射"),
       spacing: 14,
       actions: [
-        CustomToolbarItem(
-          inToolbarBuilder: (_) => OsmiumButton(
-            secondary: true,
-            onPressed: () => _reset(app),
-            child: const OsmiumText('恢复默认布局'),
-          ),
+        OsmiumButton(
+          secondary: true,
+          onPressed: () => _reset(app),
+          child: OsmiumText(tr("恢复默认布局")),
         ),
-        CustomToolbarItem(
-          inToolbarBuilder: (_) => Padding(
-            // Right inset lines the buttons up with the page content below.
-            padding: const EdgeInsets.only(left: 8, right: 16),
-            child: OsmiumButton(
-              secondary: true,
-              onPressed: _refresh,
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 6,
-                children: [Icon(CupertinoIcons.refresh, size: 14), OsmiumText('刷新')],
-              ),
-            ),
+        OsmiumButton(
+          secondary: true,
+          onPressed: _refresh,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 6,
+            children: [
+              Icon(CupertinoIcons.refresh, size: 14),
+              OsmiumText(tr("刷新")),
+            ],
           ),
         ),
       ],
@@ -374,17 +370,17 @@ class _GamepadPageState extends ConsumerState<GamepadPage> {
         SettingsGroup(
           children: [
             if (_devices.isEmpty)
-              const PopupRow<int>(
+              PopupRow<int>(
                 icon: CupertinoIcons.game_controller,
-                title: '选择控制器',
+                title: tr("选择控制器"),
                 value: -1,
-                options: {-1: '未检测到手柄'},
+                options: {-1: tr("未检测到手柄")},
                 onChanged: null,
               )
             else
               PopupRow<int>(
                 icon: CupertinoIcons.game_controller,
-                title: '选择控制器',
+                title: tr("选择控制器"),
                 value: _selected,
                 options: {
                   for (final d in _devices) d.index: '#${d.index} ${d.name}',
@@ -407,8 +403,8 @@ class _GamepadPageState extends ConsumerState<GamepadPage> {
                 child: Row(
                   spacing: 10,
                   children: [
-                    const OsmiumText(
-                      '图形化按键映射与实时测试',
+                    OsmiumText(
+                      tr("图形化按键映射与实时测试"),
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
@@ -416,7 +412,7 @@ class _GamepadPageState extends ConsumerState<GamepadPage> {
                     ),
                     if (s.swapFaceButtons)
                       StatusPill(
-                        label: '已启用A/B - X/Y键值互换',
+                        label: tr("已启用A/B - X/Y键值互换"),
                         color: OsmiumMacTheme.brand(context),
                       ),
                     const Spacer(),
@@ -424,7 +420,7 @@ class _GamepadPageState extends ConsumerState<GamepadPage> {
                       OsmiumButton(
                         secondary: true,
                         onPressed: _clearBinding,
-                        child: const OsmiumText('清除该键'),
+                        child: OsmiumText(tr("清除该键")),
                       ),
                       OsmiumButton(
                         secondary: true,
@@ -432,7 +428,7 @@ class _GamepadPageState extends ConsumerState<GamepadPage> {
                           _listening = null;
                           _status = '';
                         }),
-                        child: const OsmiumText('取消监听'),
+                        child: OsmiumText(tr("取消监听")),
                       ),
                     ],
                   ],
@@ -451,8 +447,10 @@ class _GamepadPageState extends ConsumerState<GamepadPage> {
                   ),
                   child: OsmiumText(
                     _listening == null
-                        ? '点击手柄图中的任意按键或摇杆即可开始自定义映射'
-                        : '正在监听 [${_partName(_listening!)}] — 请按下物理手柄按键或拨动摇杆...',
+                        ? tr("点击手柄图中的任意按键或摇杆即可开始自定义映射")
+                        : tr("正在监听 [{0}] — 请按下物理手柄按键或拨动摇杆...", [
+                            _partName(_listening!),
+                          ]),
                     style: TextStyle(fontSize: 12, color: secondary),
                   ),
                 ),
@@ -476,7 +474,7 @@ class _GamepadPageState extends ConsumerState<GamepadPage> {
                 spacing: 10,
                 children: [
                   OsmiumText(
-                    '映射配置预览',
+                    tr("映射配置预览"),
                     style: TextStyle(fontSize: 12, color: secondary),
                   ),
                   Expanded(child: _PreviewField(text: preview)),
@@ -484,44 +482,47 @@ class _GamepadPageState extends ConsumerState<GamepadPage> {
                     secondary: true,
                     controlSize: ControlSize.large,
                     onPressed: () => _editRawBindings(app, preview),
-                    child: const OsmiumText('编辑文本'),
+                    child: OsmiumText(tr("编辑文本")),
                   ),
                   OsmiumButton(
                     controlSize: ControlSize.large,
                     onPressed: () => _editBindings(app),
-                    child: const OsmiumText('编辑'),
+                    child: OsmiumText(tr("编辑")),
                   ),
                 ],
               ),
               if (_status.isNotEmpty)
-                OsmiumText(_status, style: TextStyle(fontSize: 12, color: secondary)),
+                OsmiumText(
+                  _status,
+                  style: TextStyle(fontSize: 12, color: secondary),
+                ),
             ],
           ),
         ),
         SettingsGroup(
-          title: '手柄控制行为',
+          title: tr("手柄控制行为"),
           children: [
             SwitchRow(
               icon: CupertinoIcons.game_controller,
-              title: '长按 Start 键启用手柄鼠标',
+              title: tr("长按 Start 键启用手柄鼠标"),
               value: s.gamepadMouse,
               onChanged: (v) =>
                   app.updateSettings(app.settings.copyWith(gamepadMouse: v)),
             ),
             SwitchRow(
-              title: '支持多手柄接入',
+              title: tr("支持多手柄接入"),
               value: s.multiController,
               onChanged: (v) =>
                   app.updateSettings(s.copyWith(multiController: v)),
             ),
             SwitchRow(
-              title: '交换手柄A/B与X/Y按键',
+              title: tr("交换手柄A/B与X/Y按键"),
               value: s.swapFaceButtons,
               onChanged: (v) =>
                   app.updateSettings(s.copyWith(swapFaceButtons: v)),
             ),
             SwitchRow(
-              title: '窗口失焦时保持手柄输入',
+              title: tr("窗口失焦时保持手柄输入"),
               value: s.backgroundGamepad,
               onChanged: (v) =>
                   app.updateSettings(s.copyWith(backgroundGamepad: v)),

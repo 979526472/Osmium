@@ -7,6 +7,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/cupertino.dart';
 import 'package:macos_ui/macos_ui.dart';
 
+import '../../core/strings.dart';
 import '../theme/osmium_typography.dart';
 import '../theme/osmium_mac_theme.dart';
 import '../widgets/glass_focus.dart';
@@ -32,10 +33,10 @@ class DeviceHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (label, color) = controlled
-        ? ('被控中', OsmiumMacTheme.controlledStatusColor(context))
+        ? (tr("被控中"), OsmiumMacTheme.controlledStatusColor(context))
         : online
-        ? ('在线', OsmiumMacTheme.success)
-        : ('离线', OsmiumMacTheme.secondaryText(context));
+        ? (tr("在线"), OsmiumMacTheme.success)
+        : (tr("离线"), OsmiumMacTheme.secondaryText(context));
     return ConstrainedBox(
       constraints: BoxConstraints(
         minHeight: MediaQuery.textScalerOf(context).scale(30),
@@ -137,8 +138,12 @@ List<List<DockAction>> _dockRows(
   for (final action in actions) {
     painter.text = TextSpan(text: action.label, style: style);
     painter.layout();
-    widths.add(painter.maxIntrinsicWidth.ceilToDouble() +
-        _dockIconSize + _dockSpacing + 2 * _dockPadding);
+    widths.add(
+      painter.maxIntrinsicWidth.ceilToDouble() +
+          _dockIconSize +
+          _dockSpacing +
+          2 * _dockPadding,
+    );
   }
   painter.dispose();
 
@@ -150,7 +155,9 @@ List<List<DockAction>> _dockRows(
       final cells = end - start;
       if (cells > 1) {
         final cell = widths.getRange(start, end).reduce(math.max);
-        final required = cells * cell + (cells - 1) * _dividerWidth +
+        final required =
+            cells * cell +
+            (cells - 1) * _dividerWidth +
             (row == count ? _moreWidth + _dividerWidth : 0);
         if (required > width) break;
       }
@@ -316,11 +323,16 @@ class _DeviceHeroState extends State<DeviceHero> {
           ),
           LayoutBuilder(
             builder: (context, constraints) {
-              final rows = _dockRows(context, widget.actions, constraints.maxWidth);
+              final rows = _dockRows(
+                context,
+                widget.actions,
+                constraints.maxWidth,
+              );
               final height = math.max(
                 50.0,
                 MediaQuery.textScalerOf(context).scale(_dockLabel.fontSize!) *
-                        OsmiumTypography.lineHeight + 16,
+                        OsmiumTypography.lineHeight +
+                    16,
               );
               return Column(
                 children: [

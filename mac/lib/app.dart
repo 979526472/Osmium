@@ -6,11 +6,13 @@ import 'package:macos_glass/macos_glass.dart';
 import 'package:macos_ui/macos_ui.dart';
 
 import 'core/models/osmium_settings.dart';
+import 'core/strings.dart';
+import 'ui/shell/window_language.dart';
 import 'state/app_controller.dart';
 import 'ui/shell/mac_shell.dart';
 import 'ui/theme/osmium_mac_theme.dart';
 
-class OsmiumMacApp extends ConsumerWidget {
+class OsmiumMacApp extends ConsumerStatefulWidget {
   const OsmiumMacApp({
     super.key,
     this.disableWallpaperTinting = false,
@@ -23,7 +25,47 @@ class OsmiumMacApp extends ConsumerWidget {
   final ThemePreference? sessionTheme;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<OsmiumMacApp> createState() => _OsmiumMacAppState();
+}
+
+class _OsmiumMacAppState extends ConsumerState<OsmiumMacApp>
+    with WidgetsBindingObserver {
+  bool? _nativeEnglish;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    windowLanguage.addListener(_refresh);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    windowLanguage.removeListener(_refresh);
+    super.dispose();
+  }
+
+  void _refresh() => setState(() {});
+  @override
+  void didChangeLocales(List<Locale>? locales) => _refresh();
+  @override
+  Widget build(BuildContext context) {
+    final sessionTheme = widget.sessionTheme;
+    final language = sessionTheme == null
+        ? ref.watch(
+            appControllerProvider.select((c) => c.settings.languagePreference),
+          )
+        : windowLanguage.value;
+    useEnglish =
+        language == AppLanguage.en ||
+        (language == AppLanguage.system &&
+            WidgetsBinding.instance.platformDispatcher.locale.languageCode !=
+                'zh');
+    if (sessionTheme == null && _nativeEnglish != useEnglish) {
+      _nativeEnglish = useEnglish;
+      ref.read(platformBridgeProvider).setEnglish(useEnglish);
+    }
+
     final pref =
         sessionTheme ??
         ref.watch<ThemePreference>(
@@ -39,7 +81,7 @@ class OsmiumMacApp extends ConsumerWidget {
         ThemePreference.dark => ThemeMode.dark,
         ThemePreference.system => ThemeMode.system,
       },
-      locale: const Locale('zh', 'CN'),
+      locale: useEnglish ? const Locale('en', 'US') : const Locale('zh', 'CN'),
       supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US')],
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
@@ -77,8 +119,8 @@ class OsmiumMacApp extends ConsumerWidget {
         ),
       ),
       home:
-          sessionPage ??
-          MacShell(disableWallpaperTinting: disableWallpaperTinting),
+          widget.sessionPage ??
+          MacShell(disableWallpaperTinting: widget.disableWallpaperTinting),
     );
   }
 }

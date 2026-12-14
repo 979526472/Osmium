@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:macos_ui/macos_ui.dart';
 
+import '../../core/strings.dart';
 import '../theme/osmium_typography.dart';
 import '../../core/models/account_models.dart';
 import '../../core/models/device_identity.dart';
@@ -36,14 +37,17 @@ class _PeerDevicePageState extends ConsumerState<PeerDevicePage> {
   String get deviceId => widget.deviceId;
 
   bool _canDisconnect(AppController app, AccountDeviceDto device) =>
-      app.isLoggedIn && app.signaling.supportsPeerSessionActions &&
-      device.isOnline && device.isBeingControlled &&
+      app.isLoggedIn &&
+      app.signaling.supportsPeerSessionActions &&
+      device.isOnline &&
+      device.isBeingControlled &&
       device.activeSessionId?.isNotEmpty == true &&
       device.controllerDeviceId?.isNotEmpty == true;
 
   bool _sameSession(AppController app, AccountDeviceDto device) {
     final current = app.findAccountDevice(deviceId);
-    return current != null && _canDisconnect(app, current) &&
+    return current != null &&
+        _canDisconnect(app, current) &&
         current.deviceId == device.deviceId &&
         current.activeSessionId == device.activeSessionId &&
         current.controllerDeviceId == device.controllerDeviceId &&
@@ -53,9 +57,12 @@ class _PeerDevicePageState extends ConsumerState<PeerDevicePage> {
   bool _canBlockController(AppController app, AccountDeviceDto device) {
     final account = app.account;
     final controllerId = device.controllerUserId;
-    return _canDisconnect(app, device) && device.isComputerDevice &&
-        account != null && !account.locked &&
-        controllerId != null && controllerId.isNotEmpty &&
+    return _canDisconnect(app, device) &&
+        device.isComputerDevice &&
+        account != null &&
+        !account.locked &&
+        controllerId != null &&
+        controllerId.isNotEmpty &&
         controllerId.toLowerCase() != account.userId.toLowerCase();
   }
 
@@ -74,15 +81,18 @@ class _PeerDevicePageState extends ConsumerState<PeerDevicePage> {
       } else if (blacklist && !_canBlockController(app, device)) {
         result = PeerSessionResult.failed;
       } else {
-        result = await app.signaling.sendPeerSessionAction(device, blacklist: blacklist);
+        result = await app.signaling.sendPeerSessionAction(
+          device,
+          blacklist: blacklist,
+        );
       }
       if (app.account?.userId != userId) return;
       if (mounted && deviceId == device.deviceId) {
         final message = switch (result) {
           PeerSessionResult.applied => null,
-          PeerSessionResult.changed => '远控已结束或控制方已变化，请查看当前会话。',
-          PeerSessionResult.failed => '操作失败，请刷新设备列表后重试。',
-          PeerSessionResult.unconfirmed => '未收到操作结果，请确认当前会话状态。',
+          PeerSessionResult.changed => tr("远控已结束或控制方已变化，请查看当前会话。"),
+          PeerSessionResult.failed => tr("操作失败，请刷新设备列表后重试。"),
+          PeerSessionResult.unconfirmed => tr("未收到操作结果，请确认当前会话状态。"),
         };
         if (message != null) OsmiumToast.show(context, message);
       }
@@ -92,14 +102,17 @@ class _PeerDevicePageState extends ConsumerState<PeerDevicePage> {
     }
   }
 
-  Future<void> _blockController(AppController app, AccountDeviceDto device) async {
+  Future<void> _blockController(
+    AppController app,
+    AccountDeviceDto device,
+  ) async {
     final userId = app.account?.userId;
     if (!_sameSession(app, device) || !_canBlockController(app, device)) return;
     final confirmed = await showOsmiumConfirm(
       context,
-      title: '拉黑当前控制方？',
-      message: '这会断开当前远控，并阻止对方账号控制你账号下的设备。',
-      confirmLabel: '拉黑',
+      title: tr("拉黑当前控制方？"),
+      message: tr("这会断开当前远控，并阻止对方账号控制你账号下的设备。"),
+      confirmLabel: tr("拉黑"),
       destructive: true,
     );
     if (!confirmed ||
@@ -119,15 +132,21 @@ class _PeerDevicePageState extends ConsumerState<PeerDevicePage> {
   ) async {
     if (_invitingExtDisplay) return;
     setState(() => _invitingExtDisplay = true);
-    OsmiumToast.show(context, '已向「${device.displayName}」发送扩展屏邀请，请在目标设备确认…');
+    OsmiumToast.show(
+      context,
+      tr("已向「{0}」发送扩展屏邀请，请在目标设备确认…", [device.displayName]),
+    );
     try {
       final res = await app.inviteDeviceAsExtendedDisplay(device);
       if (!context.mounted) return;
       if (res.ok) {
         if (res.code == 'ALREADY_CONNECTED') {
-          OsmiumToast.show(context, '「${device.displayName}」已作为扩展屏连接');
+          OsmiumToast.show(context, tr("「{0}」已作为扩展屏连接", [device.displayName]));
         } else {
-          OsmiumToast.show(context, '「${device.displayName}」已接受，正在建立扩展屏…');
+          OsmiumToast.show(
+            context,
+            tr("「{0}」已接受，正在建立扩展屏…", [device.displayName]),
+          );
         }
       } else {
         OsmiumToast.show(context, res.message);
@@ -155,7 +174,7 @@ class _PeerDevicePageState extends ConsumerState<PeerDevicePage> {
     }
     final res = await app.executeRemotePowerAction(device, action);
     if (context.mounted) {
-      OsmiumToast.show(context, res.ok ? '已发送$label指令' : res.message);
+      OsmiumToast.show(context, res.ok ? tr("已发送{0}指令", [label]) : res.message);
     }
   }
 
@@ -166,20 +185,23 @@ class _PeerDevicePageState extends ConsumerState<PeerDevicePage> {
     try {
       final confirmed = await showOsmiumConfirm(
         context,
-        title: '远程更新',
-        message: '让${device.displayName}检查并安装最新可用版本？更新期间，该设备会暂时离线。',
-        confirmLabel: '更新',
+        title: tr("远程更新"),
+        message: tr("让{0}检查并安装最新可用版本？更新期间，该设备会暂时离线。", [device.displayName]),
+        confirmLabel: tr("更新"),
       );
       if (!mounted || !confirmed || app.account?.userId != userId) return;
-      final status = await app.accountService.requestDeviceUpdate(device.deviceId, userId);
+      final status = await app.accountService.requestDeviceUpdate(
+        device.deviceId,
+        userId,
+      );
       if (!mounted || app.account?.userId != userId) return;
       OsmiumToast.show(context, switch (status) {
-        'started' => '目标设备已启动更新。',
-        'current' => '目标设备已是最新可用版本。',
-        'busy' => '目标设备正在使用中，请等设备空闲后重试。',
-        'unavailable' => '目标设备已离线或暂不支持远程更新。',
-        'unconfirmed' => '未收到目标设备的确认，请稍后查看设备状态。',
-        _ => '未能启动远程更新，请稍后重试。',
+        'started' => tr("目标设备已启动更新。"),
+        'current' => tr("目标设备已是最新可用版本。"),
+        'busy' => tr("目标设备正在使用中，请等设备空闲后重试。"),
+        'unavailable' => tr("目标设备已离线或暂不支持远程更新。"),
+        'unconfirmed' => tr("未收到目标设备的确认，请稍后查看设备状态。"),
+        _ => tr("未能启动远程更新，请稍后重试。"),
       });
     } finally {
       if (mounted) setState(() => _requestingRemoteUpdate = false);
@@ -191,10 +213,10 @@ class _PeerDevicePageState extends ConsumerState<PeerDevicePage> {
     final app = ref.watch(appControllerProvider);
     final d = app.findAccountDevice(deviceId);
     if (d == null) {
-      return const OsmiumPage(
-        title: '设备',
+      return OsmiumPage(
+        title: tr("设备"),
         children: [
-          EmptyState(icon: CupertinoIcons.desktopcomputer, title: '设备已移除'),
+          EmptyState(icon: CupertinoIcons.desktopcomputer, title: tr("设备已移除")),
         ],
       );
     }
@@ -226,13 +248,20 @@ class _PeerDevicePageState extends ConsumerState<PeerDevicePage> {
         (d.controllerUserId ?? '').toLowerCase() == uid.toLowerCase();
     final supportsPower = d.isComputerDevice && d.allowRemotePower;
     final canPower = !hostStreaming && app.isLoggedIn;
-    final canUpdate = d.isOnline && d.supportsRemoteUpdate &&
-        d.deviceId != app.identity.deviceId && app.isLoggedIn && app.account?.locked == false;
+    final canUpdate =
+        d.isOnline &&
+        d.supportsRemoteUpdate &&
+        d.deviceId != app.identity.deviceId &&
+        app.isLoggedIn &&
+        app.account?.locked == false;
 
     void connect({required bool viewOnly}) {
       final current = app.findAccountDevice(d.deviceId);
-      if (!mounted || deviceId != d.deviceId || current == null ||
-          !current.isOnline || !current.allowRemote ||
+      if (!mounted ||
+          deviceId != d.deviceId ||
+          current == null ||
+          !current.isOnline ||
+          !current.allowRemote ||
           (!viewOnly && !current.allowInput)) {
         return;
       }
@@ -247,8 +276,9 @@ class _PeerDevicePageState extends ConsumerState<PeerDevicePage> {
     }
 
     final startViewing = canConnect ? () => connect(viewOnly: true) : null;
-    final startRemoteControl =
-        canConnect && d.allowInput ? () => connect(viewOnly: false) : null;
+    final startRemoteControl = canConnect && d.allowInput
+        ? () => connect(viewOnly: false)
+        : null;
 
     Future<void> openFiles() => ShellScope.of(context).openSession(
       SessionConnectRequest(
@@ -274,16 +304,17 @@ class _PeerDevicePageState extends ConsumerState<PeerDevicePage> {
         ),
       );
     }
+
     Future<void> rename() async {
       final name = await showOsmiumTextInput(
         context,
-        title: '重命名设备',
+        title: tr("重命名设备"),
         initial: d.displayName,
         maxLength: 32,
       );
       if (name == null || name.isEmpty) return;
       final ok = await app.renameRemoteDevice(deviceId, name);
-      if (!ok && context.mounted) OsmiumToast.show(context, '重命名失败');
+      if (!ok && context.mounted) OsmiumToast.show(context, tr("重命名失败"));
     }
 
     void copyId() => Clipboard.setData(
@@ -301,15 +332,15 @@ class _PeerDevicePageState extends ConsumerState<PeerDevicePage> {
               app.findAccountDevice(controllerId)?.displayName,
               d.controllerDeviceName,
             ], DeviceIdentity.formatDeviceId(controllerId))
-          : pick([d.controllerUserName, d.controllerDeviceName], '远控用户');
+          : pick([d.controllerUserName, d.controllerDeviceName], tr("远控用户"));
       final whom = selfController
           ? d.displayName
           : pick([d.hostDisplayName], d.displayName);
-      title = '$who正在远控$whom';
+      title = tr("{0}正在远控{1}", [who, whom]);
     }
 
     return OsmiumPage(
-      title: '设备',
+      title: '',
       spacing: 18,
       children: [
         DeviceHeader(
@@ -320,28 +351,31 @@ class _PeerDevicePageState extends ConsumerState<PeerDevicePage> {
           menu: [
             MacosPulldownMenuItem(
               title: viewOnly
-                  ? const MacosTooltip(
-                      message: '目标设备尚未授权键鼠控制',
-                      child: OsmiumText('远程控制'),
+                  ? MacosTooltip(
+                      message: tr("目标设备尚未授权键鼠控制"),
+                      child: OsmiumText(tr("远程控制")),
                     )
-                  : const OsmiumText('远程控制'),
+                  : OsmiumText(tr("远程控制")),
               enabled: startRemoteControl != null,
               onTap: startRemoteControl,
             ),
             MacosPulldownMenuItem(
-              title: const OsmiumText('仅观看'),
+              title: OsmiumText(tr("仅观看")),
               enabled: canConnect,
               onTap: startViewing,
             ),
             if (canConnectAsExtDisplay)
               MacosPulldownMenuItem(
-                title: const OsmiumText('作为扩展显示器'),
+                title: OsmiumText(tr("作为扩展显示器")),
                 onTap: connectAsExtendedDisplay,
               ),
             if (extDisplayActive || (canInviteExtClient && d.isOnline))
               MacosPulldownMenuItem(
-                title: OsmiumText(extDisplayActive ? '断开扩展屏' : '作为本机扩展屏'),
-                enabled: extDisplayActive ||
+                title: OsmiumText(
+                  extDisplayActive ? tr("断开扩展屏") : tr("作为本机扩展屏"),
+                ),
+                enabled:
+                    extDisplayActive ||
                     (app.host.isVirtualDisplaySupported &&
                         !_invitingExtDisplay),
                 onTap: extDisplayActive
@@ -350,29 +384,32 @@ class _PeerDevicePageState extends ConsumerState<PeerDevicePage> {
               ),
             if (canUpdate)
               MacosPulldownMenuItem(
-                title: const OsmiumText('远程更新'),
+                title: OsmiumText(tr("远程更新")),
                 enabled: !_requestingRemoteUpdate,
                 onTap: () => _remoteUpdate(app, d),
               ),
             if (_canBlockController(app, d))
               MacosPulldownMenuItem(
-                title: const OsmiumText('拉黑控制方…'),
+                title: OsmiumText(tr("拉黑控制方…")),
                 onTap: () => _blockController(app, d),
               ),
             const MacosPulldownMenuDivider(),
             MacosPulldownMenuItem(
-              title: const OsmiumText('重命名设备'),
+              title: OsmiumText(tr("重命名设备")),
               enabled: !hostStreaming,
               onTap: rename,
             ),
             MacosPulldownMenuItem(
-              title: const OsmiumText('备注和颜色标签'),
+              title: OsmiumText(tr("备注和颜色标签")),
               enabled: !hostStreaming && app.account?.locked == false,
               onTap: () => editDeviceAnnotations(context, app, d),
             ),
-            MacosPulldownMenuItem(title: const OsmiumText('复制识别码'), onTap: copyId),
             MacosPulldownMenuItem(
-              title: const OsmiumText('刷新'),
+              title: OsmiumText(tr("复制识别码")),
+              onTap: copyId,
+            ),
+            MacosPulldownMenuItem(
+              title: OsmiumText(tr("刷新")),
               onTap: app.refreshAccountDevices,
             ),
           ],
@@ -388,7 +425,7 @@ class _PeerDevicePageState extends ConsumerState<PeerDevicePage> {
           wallpaper: app.wallpaperPathFor(deviceId),
           wallpaperAction: DockAction(
             CupertinoIcons.desktopcomputer,
-            viewOnly ? '开始观看' : '开始远控',
+            viewOnly ? tr("开始观看") : tr("开始远控"),
             viewOnly ? startViewing : startRemoteControl,
           ),
           overlayTitle: title,
@@ -399,18 +436,14 @@ class _PeerDevicePageState extends ConsumerState<PeerDevicePage> {
             if (app.isLoggedIn && d.isComputerDevice)
               DockAction(
                 CupertinoIcons.folder,
-                '文件传输',
+                tr("文件传输"),
                 d.isOnline ? openFiles : null,
               ),
-            DockAction(
-              CupertinoIcons.eye,
-              '仅观看',
-              startViewing,
-            ),
+            DockAction(CupertinoIcons.eye, tr("仅观看"), startViewing),
             if (app.isLoggedIn && AppController.canBeExtendedDisplayHost(d))
               DockAction(
                 CupertinoIcons.rectangle_on_rectangle,
-                '作为扩展显示器',
+                tr("作为扩展显示器"),
                 canConnectAsExtDisplay ? connectAsExtendedDisplay : null,
               ),
             if (extDisplayActive || canInviteExtClient)
@@ -419,8 +452,8 @@ class _PeerDevicePageState extends ConsumerState<PeerDevicePage> {
                     ? CupertinoIcons.xmark_rectangle
                     : CupertinoIcons.plus_rectangle_on_rectangle,
                 extDisplayActive
-                    ? '断开扩展屏'
-                    : (_invitingExtDisplay ? '邀请中…' : '作为本机扩展屏'),
+                    ? tr("断开扩展屏")
+                    : (_invitingExtDisplay ? tr("邀请中…") : tr("作为本机扩展屏")),
                 extDisplayActive
                     ? () => app.host.disconnectExtendedDisplayByDevice(deviceId)
                     : (d.isOnline &&
@@ -432,24 +465,24 @@ class _PeerDevicePageState extends ConsumerState<PeerDevicePage> {
             if (supportsPower && !d.isOnline)
               DockAction(
                 CupertinoIcons.power,
-                '远程开机',
+                tr("远程开机"),
                 canPower && d.wolMacs.isNotEmpty
-                    ? () => _power(context, app, d, 'wake', '远程开机')
+                    ? () => _power(context, app, d, 'wake', tr("远程开机"))
                     : null,
               ),
             if (supportsPower && d.isOnline) ...[
               DockAction(
                 CupertinoIcons.arrow_clockwise,
-                '远程重启',
+                tr("远程重启"),
                 canPower
-                    ? () => _power(context, app, d, 'restart', '远程重启')
+                    ? () => _power(context, app, d, 'restart', tr("远程重启"))
                     : null,
               ),
               DockAction(
                 CupertinoIcons.power,
-                '远程关机',
+                tr("远程关机"),
                 canPower
-                    ? () => _power(context, app, d, 'shutdown', '远程关机')
+                    ? () => _power(context, app, d, 'shutdown', tr("远程关机"))
                     : null,
                 danger: true,
               ),
@@ -457,31 +490,37 @@ class _PeerDevicePageState extends ConsumerState<PeerDevicePage> {
           ],
           more: [
             MacosPulldownMenuItem(
-              title: const OsmiumText('重命名设备'),
+              title: OsmiumText(tr("重命名设备")),
               enabled: !hostStreaming,
               onTap: rename,
             ),
-            MacosPulldownMenuItem(title: const OsmiumText('复制识别码'), onTap: copyId),
             MacosPulldownMenuItem(
-              title: const OsmiumText('刷新'),
+              title: OsmiumText(tr("复制识别码")),
+              onTap: copyId,
+            ),
+            MacosPulldownMenuItem(
+              title: OsmiumText(tr("刷新")),
               onTap: app.refreshAccountDevices,
             ),
             const MacosPulldownMenuDivider(),
             MacosPulldownMenuItem(
-              title: const OsmiumText('已登录设备'),
+              title: OsmiumText(tr("已登录设备")),
               onTap: () =>
                   ShellScope.of(context).navigate(ShellDestination.account),
             ),
           ],
         ),
         if (d.note case final note? when note.isNotEmpty)
-          OsmiumText(note, style: TextStyle(color: OsmiumMacTheme.secondaryText(context))),
+          OsmiumText(
+            note,
+            style: TextStyle(color: OsmiumMacTheme.secondaryText(context)),
+          ),
         OsmiumCard(
           child: Row(
             children: [
-              _Meta('操作系统', d.osVersion.isEmpty ? '-' : d.osVersion),
-              _Meta('最近登录IP', d.lastIp.isEmpty ? '-' : d.lastIp),
-              _Meta('最近活跃时间', _formatTime(d.lastActiveAt)),
+              _Meta(tr("操作系统"), d.osVersion.isEmpty ? '-' : d.osVersion),
+              _Meta(tr("最近登录IP"), d.lastIp.isEmpty ? '-' : d.lastIp),
+              _Meta(tr("最近活跃时间"), _formatTime(d.lastActiveAt)),
             ],
           ),
         ),
@@ -533,7 +572,6 @@ class _Meta extends StatelessWidget {
   }
 }
 
-
 class _PeerControlBanner extends StatelessWidget {
   const _PeerControlBanner({required this.title, required this.onDisconnect});
 
@@ -557,7 +595,7 @@ class _PeerControlBanner extends StatelessWidget {
         OsmiumButton(
           secondary: true,
           onPressed: onDisconnect,
-          child: const OsmiumText('断开远控'),
+          child: OsmiumText(tr("断开远控")),
         ),
       ],
     ),

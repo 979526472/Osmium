@@ -7,6 +7,7 @@ import 'package:flutter/material.dart'
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:macos_ui/macos_ui.dart';
 
+import '../../core/strings.dart';
 import '../../core/models/osmium_settings.dart';
 import '../../services/session/remote_session_controller.dart';
 import '../../services/session/standalone_workspace_client.dart';
@@ -177,7 +178,7 @@ class _StandaloneFilePageState extends ConsumerState<StandaloneFilePage> {
     } on FileSystemException catch (error) {
       if (mounted && !_closing) setState(() => _message = error.message);
     } on TimeoutException {
-      if (mounted && !_closing) setState(() => _message = '等待文件操作超时');
+      if (mounted && !_closing) setState(() => _message = tr("等待文件操作超时"));
     } finally {
       if (mounted && !_closing) {
         // A failed or same-directory submission only resets its own field.
@@ -193,7 +194,7 @@ class _StandaloneFilePageState extends ConsumerState<StandaloneFilePage> {
 
   Future<void> _loadLocal(String path) async {
     if (!path.startsWith('/')) {
-      throw const FileSystemException('请输入本机绝对目录路径');
+      throw FileSystemException(tr("请输入本机绝对目录路径"));
     }
     final directory = Directory(await Directory(path).resolveSymbolicLinks());
     final entries = <WorkspaceEntry>[];
@@ -267,7 +268,7 @@ class _StandaloneFilePageState extends ConsumerState<StandaloneFilePage> {
       workspaceChildPath(remote.path, selected.name),
     );
     if (!mounted || !identical(workspace, _workspace)) return;
-    setState(() => _message = '上传完成');
+    setState(() => _message = tr("上传完成"));
     await _loadRemote(remote.path);
   }
 
@@ -287,7 +288,7 @@ class _StandaloneFilePageState extends ConsumerState<StandaloneFilePage> {
     final target = File(workspaceChildPath(local.path, selected.name));
     if (await FileSystemEntity.type(target.path, followLinks: false) !=
         FileSystemEntityType.notFound) {
-      throw const FileSystemException('本机已有同名文件，请先选择其它目录。');
+      throw FileSystemException(tr("本机已有同名文件，请先选择其它目录。"));
     }
     await workspace.download(
       workspaceChildPath(remote.path, selected.name),
@@ -295,7 +296,7 @@ class _StandaloneFilePageState extends ConsumerState<StandaloneFilePage> {
       target,
     );
     if (!mounted || !identical(workspace, _workspace)) return;
-    setState(() => _message = '下载完成');
+    setState(() => _message = tr("下载完成"));
     await _loadLocal(local.path);
   }
 
@@ -309,6 +310,7 @@ class _StandaloneFilePageState extends ConsumerState<StandaloneFilePage> {
 
   @override
   Widget build(BuildContext context) {
+    Localizations.localeOf(context);
     final connected = _workspace != null;
     final available = !_busy && !_closing;
     final canRetry =
@@ -321,119 +323,142 @@ class _StandaloneFilePageState extends ConsumerState<StandaloneFilePage> {
         local != null &&
         local.path != local.parent.path &&
         !_localVolumes.any((volume) => volume.path == local.path);
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        spacing: 12,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            spacing: 12,
-            children: [
-              if (_busy) const ProgressCircle(radius: 8),
-              Expanded(
-                child: Text(_message ?? _connection.statusText, maxLines: 2),
-              ),
-              if (available && !connected && canRetry)
-                OsmiumButton(
-                  onPressed: () => _run(_start),
-                  child: const Text('重试'),
-                ),
-            ],
-          ),
-          Expanded(
-            child: Row(
-              spacing: 12,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: _FilePane(
-                    title: '本机',
-                    path: local?.path,
-                    controller: _localPath,
-                    onEdit: (_) => setState(() {}),
-                    entries: _localEntries,
-                    limited: _localLimited,
-                    volumes: _localVolumes,
-                    selected: _localSelected,
-                    onSelect: available
-                        ? (entry) => setState(() => _localSelected = entry)
-                        : null,
-                    onOpen: available
-                        ? (entry) => _openEntry(entry, remote: false)
-                        : null,
-                    onPath: available
-                        ? (path) => _run(
-                            () => _loadLocal(path),
-                            submittedPath: _localPath,
-                          )
-                        : null,
-                    onUp: available && canGoUpLocally
-                        ? () => _run(() => _loadLocal(local.parent.path))
-                        : null,
-                    transferLabel: '上传',
-                    transfer:
-                        available &&
-                            _pathsConfirmed &&
-                            remote?.canUpload == true &&
-                            _localSelected?.directory == false
-                        ? () => _run(_upload)
-                        : null,
-                  ),
-                ),
-                Expanded(
-                  child: _FilePane(
-                    title: widget.request.targetDeviceName,
-                    path: remote?.path,
-                    controller: _remotePath,
-                    onEdit: (_) => setState(() {}),
-                    entries: remote?.entries ?? const [],
-                    limited: remote?.limited ?? false,
-                    hasMore: remote?.next != null,
-                    onMore: available && connected && remote?.next != null
-                        ? () => _run(
-                            () => _loadRemote(remote!.path, previous: remote),
-                          )
-                        : null,
-                    volumes: _remoteVolumes,
-                    selected: _remoteSelected,
-                    onSelect: available && connected
-                        ? (entry) => setState(() => _remoteSelected = entry)
-                        : null,
-                    onOpen: available && connected
-                        ? (entry) => _openEntry(entry, remote: true)
-                        : null,
-                    onPath: available && connected
-                        ? (path) => _run(
-                            () => _loadRemote(path),
-                            submittedPath: _remotePath,
-                          )
-                        : null,
-                    onUp: available && remote?.parent != null
-                        ? () => _run(() => _loadRemote(remote!.parent!))
-                        : null,
-                    transferLabel: '下载',
-                    transfer:
-                        available &&
-                            _pathsConfirmed &&
-                            remote?.canDownload == true &&
-                            local != null &&
-                            _remoteSelected?.directory == false
-                        ? () => _run(_download)
-                        : null,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
+    return FileTransferLayout(
+      busy: _busy,
+      status: _message ?? _connection.statusText,
+      retry: available && !connected && canRetry ? () => _run(_start) : null,
+      local: FilePane(
+        title: tr("本机"),
+        path: local?.path,
+        controller: _localPath,
+        onEdit: (_) => setState(() {}),
+        entries: _localEntries,
+        limited: _localLimited,
+        volumes: _localVolumes,
+        selected: _localSelected,
+        onSelect: available
+            ? (entry) => setState(() => _localSelected = entry)
+            : null,
+        onOpen: available ? (entry) => _openEntry(entry, remote: false) : null,
+        onPath: available
+            ? (path) => _run(() => _loadLocal(path), submittedPath: _localPath)
+            : null,
+        onUp: available && canGoUpLocally
+            ? () => _run(() => _loadLocal(local.parent.path))
+            : null,
+        transferLabel: tr("上传"),
+        transfer:
+            available &&
+                _pathsConfirmed &&
+                remote?.canUpload == true &&
+                _localSelected?.directory == false
+            ? () => _run(_upload)
+            : null,
+      ),
+      remote: FilePane(
+        title: widget.request.targetDeviceName,
+        path: remote?.path,
+        controller: _remotePath,
+        onEdit: (_) => setState(() {}),
+        entries: remote?.entries ?? const [],
+        limited: remote?.limited ?? false,
+        hasMore: remote?.next != null,
+        onMore: available && connected && remote?.next != null
+            ? () => _run(() => _loadRemote(remote!.path, previous: remote))
+            : null,
+        volumes: _remoteVolumes,
+        selected: _remoteSelected,
+        onSelect: available && connected
+            ? (entry) => setState(() => _remoteSelected = entry)
+            : null,
+        onOpen: available && connected
+            ? (entry) => _openEntry(entry, remote: true)
+            : null,
+        onPath: available && connected
+            ? (path) =>
+                  _run(() => _loadRemote(path), submittedPath: _remotePath)
+            : null,
+        onUp: available && remote?.parent != null
+            ? () => _run(() => _loadRemote(remote!.parent!))
+            : null,
+        transferLabel: tr("下载"),
+        transfer:
+            available &&
+                _pathsConfirmed &&
+                remote?.canDownload == true &&
+                local != null &&
+                _remoteSelected?.directory == false
+            ? () => _run(_download)
+            : null,
       ),
     );
   }
 }
 
-class _FilePane extends StatefulWidget {
-  const _FilePane({
+class FileTransferLayout extends StatelessWidget {
+  const FileTransferLayout({
+    super.key,
+    required this.local,
+    required this.remote,
+    required this.status,
+    this.busy = false,
+    this.retry,
+  });
+  final Widget local, remote;
+  final String status;
+  final bool busy;
+  final VoidCallback? retry;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(16),
+    child: Column(
+      spacing: 12,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          spacing: 12,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    tr("文件传输"),
+                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600),
+                  ),
+                  Text(
+                    status,
+                    maxLines: 2,
+                    style: TextStyle(
+                      color: OsmiumMacTheme.secondaryText(context),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (busy) const ProgressCircle(radius: 8),
+            if (retry != null)
+              OsmiumButton(onPressed: retry, child: Text(tr("重试"))),
+          ],
+        ),
+        Expanded(
+          child: Row(
+            spacing: 12,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: local),
+              Expanded(child: remote),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class FilePane extends StatefulWidget {
+  const FilePane({
+    super.key,
     required this.title,
     required this.path,
     required this.controller,
@@ -470,14 +495,14 @@ class _FilePane extends StatefulWidget {
   final VoidCallback? transfer;
 
   @override
-  State<_FilePane> createState() => _FilePaneState();
+  State<FilePane> createState() => _FilePaneState();
 }
 
-class _FilePaneState extends State<_FilePane> {
+class _FilePaneState extends State<FilePane> {
   final _scroll = ScrollController();
 
   @override
-  void didUpdateWidget(covariant _FilePane oldWidget) {
+  void didUpdateWidget(covariant FilePane oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.path != oldWidget.path && _scroll.hasClients) _scroll.jumpTo(0);
   }
@@ -502,6 +527,10 @@ class _FilePaneState extends State<_FilePane> {
               Expanded(
                 child: Text(
                   widget.title,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -511,7 +540,7 @@ class _FilePaneState extends State<_FilePane> {
                 onPressed: selected?.directory == true && widget.onOpen != null
                     ? () => widget.onOpen!(selected!)
                     : null,
-                child: const Text('进入'),
+                child: Text(tr("进入")),
               ),
               OsmiumButton(
                 onPressed: widget.transfer,
@@ -550,7 +579,7 @@ class _FilePaneState extends State<_FilePane> {
             spacing: 6,
             children: [
               MacosTooltip(
-                message: '上一级目录',
+                message: tr("上一级目录"),
                 child: MacosIconButton(
                   icon: const Icon(CupertinoIcons.arrow_up, size: 16),
                   onPressed: widget.onUp,
@@ -560,13 +589,13 @@ class _FilePaneState extends State<_FilePane> {
                 child: OsmiumField(
                   controller: widget.controller,
                   onChanged: widget.onEdit,
-                  placeholder: '目录路径',
+                  placeholder: tr("目录路径"),
                   enabled: widget.onPath != null,
                   onSubmitted: widget.onPath,
                 ),
               ),
               MacosTooltip(
-                message: '刷新目录',
+                message: tr("刷新目录"),
                 child: MacosIconButton(
                   icon: const Icon(CupertinoIcons.refresh, size: 16),
                   onPressed: widget.path == null || widget.onPath == null
@@ -604,12 +633,13 @@ class _FilePaneState extends State<_FilePane> {
               ),
             ),
           ),
-          if (widget.limited) const Text('目录较大，最多显示 $workspaceEntryLimit 项'),
+          if (widget.limited)
+            Text(tr("目录较大，最多显示 {0} 项", [workspaceEntryLimit])),
           if (widget.hasMore)
             OsmiumButton(
               secondary: true,
               onPressed: widget.onMore,
-              child: Text('加载更多（已显示 ${widget.entries.length} 项）'),
+              child: Text(tr("加载更多（已显示 {0} 项）", [widget.entries.length])),
             ),
         ],
       ),

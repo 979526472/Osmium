@@ -8,6 +8,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import '../../core/strings.dart';
 import '../../core/constants/osmium_constants.dart';
 import '../../core/input/hid_key_map.dart';
 import '../../core/models/account_models.dart';
@@ -147,8 +148,8 @@ typedef ConnectCaptchaSolver = Future<bool> Function(
   AccountChallengeInfo challenge,
 );
 
-const String _accountRequiredText = '仅已登录且状态正常的账户可发起远程控制，被控无需登录';
-const String _captchaRequiredText = '当日远控次数已达安全验证阈值，请先完成人机验证';
+String get _accountRequiredText => tr("仅已登录且状态正常的账户可发起远程控制，被控无需登录");
+String get _captchaRequiredText => tr("当日远控次数已达安全验证阈值，请先完成人机验证");
 
 /// Mirrors Windows `P2PCoordinator.FormatReject` (zh-CN strings).
 String formatConnectReject(
@@ -157,37 +158,37 @@ String formatConnectReject(
   bool fileTransferOnly = false,
 }) {
   final remoteDisabled = fileTransferOnly
-      ? '请在目标设备上开启独立文件传输。若已开启，请确认目标设备和服务器支持在关闭远程控制时传输文件。'
-      : '目标设备已关闭允许远程控制';
+      ? tr("请在目标设备上开启独立文件传输。若已开启，请确认目标设备和服务器支持在关闭远程控制时传输文件。")
+      : tr("目标设备已关闭允许远程控制");
   final code = rej.code.trim().toUpperCase();
   if (int.tryParse(code) == OsmiumErrorCode.versionUnsupported ||
       code == 'VERSION_INCOMPATIBLE' ||
       code == 'VERSION_UNSUPPORTED' ||
       rej.reason.trim().toUpperCase() == 'VERSION_INCOMPATIBLE') {
-    return '两台设备的Osmium版本不兼容，请更新两端的Osmium后重试。';
+    return tr("两台设备的Osmium版本不兼容，请更新两端的Osmium后重试。");
   }
   switch (int.tryParse(code)) {
     case OsmiumErrorCode.accountAuthRequired:
       return _accountRequiredText;
     case OsmiumErrorCode.accountLocked:
-      return '该账户当前处于安全锁定状态，请先解锁';
+      return tr("该账户当前处于安全锁定状态，请先解锁");
     case OsmiumErrorCode.blacklistedByHost:
-      return '被控端账户已将您拉黑，无法发起远程控制';
+      return tr("被控端账户已将您拉黑，无法发起远程控制");
     case OsmiumErrorCode.captchaRequired:
       return _captchaRequiredText;
     case OsmiumErrorCode.connectCooldown:
       final waitSeconds = max(1, (max(1000, rej.cooldownMs) / 1000).ceil());
-      return '操作过于频繁，请等待$waitSeconds秒后再试';
+      return tr("操作过于频繁，请等待{0}秒后再试", [waitSeconds]);
     case OsmiumErrorCode.deviceOffline:
-      return '目标设备当前不在线';
+      return tr("目标设备当前不在线");
     case OsmiumErrorCode.remoteDisabled:
       return remoteDisabled;
     case OsmiumErrorCode.selfConnect:
-      return '不能连接本机自身';
+      return tr("不能连接本机自身");
     case OsmiumErrorCode.reverseSession:
       return reverseSessionMessage;
     case OsmiumErrorCode.rateLimited:
-      return '请求过于频繁，请稍后再试';
+      return tr("请求过于频繁，请稍后再试");
   }
 
   // Host-originated string codes; the host sends English reasons.
@@ -198,40 +199,40 @@ String formatConnectReject(
     case 'FILE_TRANSFER_NOT_ALLOWED':
       final platform = targetOsVersion.trim().toLowerCase();
       if (platform.contains('windows')) {
-        return '目标设备未开启独立文件传输，请在目标 Windows 的「设置 → 独立文件传输」中开启。';
+        return tr("目标设备未开启独立文件传输，请在目标 Windows 的「设置 → 独立文件传输」中开启。");
       }
       if (platform.startsWith('mac') || platform.startsWith('os x')) {
-        return '目标设备未授权独立文件传输，请在目标 Mac 的「采集与安全 → 文件访问」中选择目录，并启用独立文件传输。';
+        return tr("目标设备未授权独立文件传输，请在目标 Mac 的「采集与安全 → 文件访问」中选择目录，并启用独立文件传输。");
       }
-      return '目标设备未开启独立文件传输，请在目标设备的设置中检查授权。';
+      return tr("目标设备未开启独立文件传输，请在目标设备的设置中检查授权。");
     case 'FILE_TRANSFER_P2P_REQUIRED':
       return fileWorkspaceP2pFailure;
     case 'FILE_TRANSFER_UNSUPPORTED':
-      return '目标设备未接受文件通道';
+      return tr("目标设备未接受文件通道");
     case 'ENCRYPTION_MISMATCH':
-      return '加密传输设置不一致，需被控端与主控端同时开启或关闭';
+      return tr("加密传输设置不一致，需被控端与主控端同时开启或关闭");
     case 'INVALID_ACCESS_CODE':
-      return '远控代码不正确，对方拒绝接入';
+      return tr("远控代码不正确，对方拒绝接入");
     case 'HOST_BUSY':
-      return '目标设备正在被其他设备远程控制';
+      return tr("目标设备正在被其他设备远程控制");
     case 'USER_DECLINED':
-      return '对方已拒绝本次连接';
+      return tr("对方已拒绝本次连接");
     case 'APPROVAL_TIMEOUT':
-      return '等待被控端确认超时';
+      return tr("等待被控端确认超时");
     case 'VIRTUAL_DISPLAY_DRIVER_UNAVAILABLE':
-      return '主机端尚未安装虚拟扩展显示器驱动或未授予屏幕录制权限';
+      return tr("主机端尚未安装虚拟扩展显示器驱动或未授予屏幕录制权限");
     case 'VIRTUAL_DISPLAY_PLUG_FAILED':
-      return '主机端创建虚拟扩展显示器失败，请重试';
+      return tr("主机端创建虚拟扩展显示器失败，请重试");
     case 'EXTENDED_DISPLAY_SAME_ACCOUNT_REQUIRED':
-      return '无线扩展显示器仅支持同一账号下的设备使用';
+      return tr("无线扩展显示器仅支持同一账号下的设备使用");
     case 'EXTENDED_DISPLAY_UNSUPPORTED_PLATFORM':
-      return '目标设备不支持无线扩展显示器功能';
+      return tr("目标设备不支持无线扩展显示器功能");
     case 'HOST_START_FAILED':
-      return '主机端启动扩展屏幕串流失败';
+      return tr("主机端启动扩展屏幕串流失败");
   }
 
   if (rej.reason.trim().isNotEmpty) return rej.reason.trim();
-  return rej.code.trim().isEmpty ? '目标主机拒绝连接' : '连接被拒绝 - ${rej.code.trim()}';
+  return rej.code.trim().isEmpty ? tr("目标主机拒绝连接") : tr("连接被拒绝 - {0}", [rej.code.trim()]);
 }
 
 class RemoteSessionController extends ChangeNotifier {
@@ -433,6 +434,11 @@ class RemoteSessionController extends ChangeNotifier {
   Timer? _statsTimer;
   Timer? _firstFrameTimer;
 
+  bool _mappingEncrypted=false;
+  AuxTransferChannel? get mappingChannel =>
+      _mappingEncrypted && _phase==SessionPhase.streaming && _hasReceivedFirstFrame &&
+      !_viewOnly && !_cancelling && !_disposed ? _auxChannel : null;
+  bool get mappingRelay=>_transportHandle!=null && _isVideoOnRelay;
   AuxTransferChannel? _auxChannel;
   StreamSubscription<NativeInputEvent>? _nativeInputSub;
   final _gamepads = <int, NativeGamepadEvent>{};
@@ -535,7 +541,7 @@ class RemoteSessionController extends ChangeNotifier {
     if (limit == _shownWindowsFpsLimit) return;
     _shownWindowsFpsLimit = limit;
     _emitToast(
-      '串流帧率设为${limit.requested}帧/秒，超过被控Windows端的${limit.max}帧/秒上限。',
+      tr("串流帧率设为{0}帧/秒，超过被控Windows端的{1}帧/秒上限。", [limit.requested, limit.max]),
     );
   }
 
@@ -610,11 +616,11 @@ class RemoteSessionController extends ChangeNotifier {
     bool aborted() => _isStale(epoch);
 
     if (!engine.isAvailable) {
-      _fail('原生引擎库加载失败');
+      _fail(tr("原生引擎库加载失败"));
       return;
     }
     if (!req.fileTransferOnly && _settings.codecPref == VideoCodecPref.av1 && !engine.supportsAv1) {
-      _fail('此 Mac 不支持 AV1 硬件解码，请在设置中切换编码格式');
+      _fail(tr("此 Mac 不支持 AV1 硬件解码，请在设置中切换编码格式"));
       return;
     }
 
@@ -623,12 +629,12 @@ class RemoteSessionController extends ChangeNotifier {
     );
     if (aborted()) return;
     if (!ready || signaling.state != SignalingConnectionState.connected) {
-      _fail('信令服务未连接，请检查网络后重试');
+      _fail(tr("信令服务未连接，请检查网络后重试"));
       return;
     }
 
     if (req.fileTransferOnly && (!req.sameAccount || req.extendedDisplay || req.viewOnly)) {
-      _fail('独立文件传输只支持同账号设备');
+      _fail(tr("独立文件传输只支持同账号设备"));
       return;
     }
 
@@ -637,7 +643,7 @@ class RemoteSessionController extends ChangeNotifier {
         await _retryAfterAuthRefresh(req, captchaRetried, epoch);
         return;
       }
-      _fail(req.fileTransferOnly ? '请先登录同一账号，再开启文件传输' : _accountRequiredText);
+      _fail(req.fileTransferOnly ? tr("请先登录同一账号，再开启文件传输") : _accountRequiredText);
       return;
     }
 
@@ -652,12 +658,12 @@ class RemoteSessionController extends ChangeNotifier {
         .toUpperCase();
     _sessionId = sid;
 
-    _setPhase(SessionPhase.requesting, '正在联络目标主机');
+    _setPhase(SessionPhase.requesting, tr("正在联络目标主机"));
 
     // Step 1: Generate ephemeral ECDH P-256 keypair
     _keyPair = engine.generateKeyPair();
     if (_keyPair == null) {
-      _fail('密钥生成失败');
+      _fail(tr("密钥生成失败"));
       return;
     }
 
@@ -724,7 +730,7 @@ class RemoteSessionController extends ChangeNotifier {
       ]);
       if (aborted()) return null;
       if (result is _SignalingLostSentinel) {
-        _fail('信令连接已断开，请重试');
+        _fail(tr("信令连接已断开，请重试"));
         return null;
       }
       if (result is ConnectRejectEvent) {
@@ -754,7 +760,7 @@ class RemoteSessionController extends ChangeNotifier {
         return null;
       }
       if (result is _TimeoutSentinel) {
-        _fail('连接超时，请确认目标设备在线');
+        _fail(tr("连接超时，请确认目标设备在线"));
         return null;
       }
       return result as T;
@@ -836,7 +842,7 @@ class RemoteSessionController extends ChangeNotifier {
       );
       _requestSubmitted = reqSent;
       if (!reqSent) {
-        _fail('信令连接已断开，请重试');
+        _fail(tr("信令连接已断开，请重试"));
         return;
       }
 
@@ -872,7 +878,7 @@ class RemoteSessionController extends ChangeNotifier {
               (challenge.sameAccountAuthSecret?.trim().isNotEmpty != true ||
                   DeviceIdentity.normalizeDeviceId(challenge.hostDeviceId) !=
                       DeviceIdentity.normalizeDeviceId(req.targetDeviceId)))) {
-        _fail('目标设备未接受文件通道');
+        _fail(tr("目标设备未接受文件通道"));
         return;
       }
 
@@ -882,12 +888,12 @@ class RemoteSessionController extends ChangeNotifier {
 
       // Windows rejects any host/controller encryption mismatch before ECDH.
       if (challenge.enableEncryption != encrypted) {
-        _fail('加密设置不一致：主机和控制器必须同时启用或关闭加密传输');
+        _fail(tr("加密设置不一致：主机和控制器必须同时启用或关闭加密传输"));
         return;
       }
 
       // Step 4: Derive ECDH + HKDF-SHA256 AES key & HMAC auth tag
-      _setPhase(SessionPhase.authenticating, '正在验证安全密钥');
+      _setPhase(SessionPhase.authenticating, tr("正在验证安全密钥"));
       relayOnly = relayOnly || challenge.relayOnly;
       final peerPubBytes = base64Decode(challenge.hostPublicKeyBase64);
       final nonceBytes = base64Decode(fileChallenge
@@ -899,7 +905,7 @@ class RemoteSessionController extends ChangeNotifier {
           ? challenge.sameAccountAuthSecret!
           : DeviceIdentity.normalizeAccessCode(req.accessCode);
       if (effectiveCode.trim().isEmpty) {
-        _fail('访问码无效');
+        _fail(tr("访问码无效"));
         return;
       }
 
@@ -914,13 +920,13 @@ class RemoteSessionController extends ChangeNotifier {
       _keyPair = null;
 
       if (material == null) {
-        _fail('密钥协商失败');
+        _fail(tr("密钥协商失败"));
         return;
       }
 
       // Step 5: Claim speculatively pre-gathered UDP transport & STUN candidates, then piggyback
       // directly inside connect_auth for a 2-RTT handshake (zero extra version/bridge RTTs).
-      _setPhase(SessionPhase.negotiatingTransport, '正在探测网络直连');
+      _setPhase(SessionPhase.negotiatingTransport, tr("正在探测网络直连"));
       final stunHost = challenge.stunHost.isNotEmpty
           ? challenge.stunHost
           : signaling.advertisedStunHost;
@@ -974,7 +980,7 @@ class RemoteSessionController extends ChangeNotifier {
       }
 
       if (transportRes == null) {
-        if (!aborted()) _fail('网络传输初始化失败');
+        if (!aborted()) _fail(tr("网络传输初始化失败"));
         return;
       }
       final transportPtr = Pointer<Void>.fromAddress(transportRes.$1);
@@ -996,7 +1002,7 @@ class RemoteSessionController extends ChangeNotifier {
         candidatesJson: relayOnly ? '[]' : localCandidatesJson,
       );
       if (!authSent) {
-        _fail('信令连接已断开，请重试');
+        _fail(tr("信令连接已断开，请重试"));
         return;
       }
 
@@ -1038,8 +1044,8 @@ class RemoteSessionController extends ChangeNotifier {
           _setPhase(
             SessionPhase.negotiatingTransport,
             attempt == 1
-                ? '正在建立网络直连'
-                : '直连通道重试中（第$attempt/$maxDirectAttempts次）...',
+                ? tr("正在建立网络直连")
+                : tr("直连通道重试中（第{0}/{1}次）...", [attempt, maxDirectAttempts]),
           );
           if (attempt > 1) {
             signaling.sendBridgeCandidates(
@@ -1074,7 +1080,7 @@ class RemoteSessionController extends ChangeNotifier {
       if (req.fileTransferOnly) {
         if (!engine.setTransportKey(transportPtr, material.aesKey32) ||
             !engine.setTransportEncryption(transportPtr, true)) {
-          _fail('无法建立加密文件通道');
+          _fail(tr("无法建立加密文件通道"));
           return;
         }
       } else {
@@ -1087,10 +1093,10 @@ class RemoteSessionController extends ChangeNotifier {
 
 
       bool relayTimedOut = false;
-      const directFailure = '直连/P2P 尝试失败';
+      final directFailure = tr("直连/P2P 尝试失败");
       String connectionFailure() {
-        final relayFailure = relayTimedOut ? '云端中继连接超时' : '云端中继连接失败';
-        return skipDirectVideo ? relayFailure : '连接失败（$directFailure，$relayFailure）';
+        final relayFailure = relayTimedOut ? tr("云端中继连接超时") : tr("云端中继连接失败");
+        return skipDirectVideo ? relayFailure : tr("连接失败（{0}，{1}）", [directFailure, relayFailure]);
       }
 
       Future<bool> switchToRelay() async {
@@ -1106,7 +1112,7 @@ class RemoteSessionController extends ChangeNotifier {
           var status = label;
           if (remaining > 0 && now >= (showAfterMs ?? now)) {
             final seconds = (remaining + 999) ~/ 1000;
-            final countdown = '距超时还有 $seconds 秒';
+            final countdown = tr("距超时还有 {0} 秒", [seconds]);
             status = '$label\n$countdown';
           }
           if (_phase != SessionPhase.connectingRelay) {
@@ -1125,10 +1131,10 @@ class RemoteSessionController extends ChangeNotifier {
           }
           final queue = wait.queue;
           label = switch (wait.phase) {
-            RelayWaitPhase.allocating => '正在申请云端中继',
-            RelayWaitPhase.queued => '中继满载，排队第 ${queue!.position} 位，共 ${queue.total} 人',
-            RelayWaitPhase.peer => '正在等待中继对端',
-            _ => '正在连接云端中继',
+            RelayWaitPhase.allocating => tr("正在申请云端中继"),
+            RelayWaitPhase.queued => tr("中继满载，排队第 {0} 位，共 {1} 人", [queue!.position, queue.total]),
+            RelayWaitPhase.peer => tr("正在等待中继对端"),
+            _ => tr("正在连接云端中继"),
           };
           deadlineMs = wait.deadlineMs;
           if (deadlineMs != null) {
@@ -1233,9 +1239,9 @@ class RemoteSessionController extends ChangeNotifier {
       if (aborted()) return;
 
       if (req.fileTransferOnly) {
-        _setPhase(SessionPhase.authenticating, '正在认证文件通道');
+        _setPhase(SessionPhase.authenticating, tr("正在认证文件通道"));
       } else {
-        _setPhase(SessionPhase.startingStream, '正在启动硬件低延迟解码');
+        _setPhase(SessionPhase.startingStream, tr("正在启动硬件低延迟解码"));
         // Prepare the texture in parallel with tunnel authentication.
         preSurfaceFuture = platformBridge.createSurface(
           width: effectiveSettings.desiredWidth,
@@ -1280,7 +1286,7 @@ class RemoteSessionController extends ChangeNotifier {
             enabled: false,
           );
           if (!aborted()) {
-            _setPhase(SessionPhase.authenticating, '正在验证安全密钥');
+            _setPhase(SessionPhase.authenticating, tr("正在验证安全密钥"));
             authOutcome = await authenticate(relay: true);
           }
         } else {
@@ -1292,7 +1298,7 @@ class RemoteSessionController extends ChangeNotifier {
       if (authOutcome.$1 <= 0) {
         _fail(req.fileTransferOnly && authOutcome.$1 == 0
             ? fileWorkspaceP2pFailure
-            : authOutcome.$2.isNotEmpty ? authOutcome.$2 : '流媒体鉴权失败');
+            : authOutcome.$2.isNotEmpty ? authOutcome.$2 : tr("流媒体鉴权失败"));
         return;
       }
 
@@ -1316,10 +1322,10 @@ class RemoteSessionController extends ChangeNotifier {
         if (aborted()) return;
         unawaited(fileChannel.ended.then((_) {
           if (identical(_standaloneFileChannel, fileChannel) && !aborted()) {
-            _handleRemoteEnded('文件传输连接已断开');
+            _handleRemoteEnded(tr("文件传输连接已断开"));
           }
         }));
-        _setPhase(SessionPhase.streaming, '文件通道已连接');
+        _setPhase(SessionPhase.streaming, tr("文件通道已连接"));
         return;
       }
 
@@ -1330,7 +1336,7 @@ class RemoteSessionController extends ChangeNotifier {
         if (surface != null) {
           unawaited(platformBridge.destroySurface());
         }
-        if (!aborted()) _fail('视频渲染画布初始化失败');
+        if (!aborted()) _fail(tr("视频渲染画布初始化失败"));
         return;
       }
 
@@ -1343,7 +1349,7 @@ class RemoteSessionController extends ChangeNotifier {
         settings: effectiveSettings,
       );
       if (_sessionHandle == null) {
-        _fail('解码会话启动失败');
+        _fail(tr("解码会话启动失败"));
         return;
       }
       if (aborted()) return;
@@ -1356,20 +1362,21 @@ class RemoteSessionController extends ChangeNotifier {
       // Step 13: Wire Aux / events / stats / native inputs. `session_confirm`
       // is sent from the first-frame callback (red line: the host must not
       // consider the session agreed before it has pushed real video).
+      _mappingEncrypted = encrypted && !req.extendedDisplay;
       _setupRuntimePipelines();
       _firstFrameTimer = Timer(const Duration(seconds: 15), () {
         if (!aborted() && !_hasReceivedFirstFrame) {
-          _fail('未收到串流画面，请检查网络或切换视频编码后重试');
+          _fail(tr("未收到串流画面，请检查网络或切换视频编码后重试"));
         }
       });
 
       _setPhase(
         SessionPhase.streaming,
-        req.extendedDisplay ? '无线扩展显示器已连接' : '已连接',
+        req.extendedDisplay ? tr("无线扩展显示器已连接") : tr("已连接"),
       );
     } catch (e) {
       if (!aborted()) {
-        _fail('连接异常: $e');
+        _fail(tr("连接异常: {0}", [e]));
       }
     } finally {
       final derived = derivedMaterial;
@@ -1413,7 +1420,7 @@ class RemoteSessionController extends ChangeNotifier {
     bool captchaRetried,
     int epoch,
   ) async {
-    _setPhase(SessionPhase.requesting, '正在刷新登录状态');
+    _setPhase(SessionPhase.requesting, tr("正在刷新登录状态"));
     final freshLtoken = await refreshAuthToken!();
     if (_isStale(epoch)) return;
     if (freshLtoken == null || freshLtoken.trim().isEmpty) {
@@ -1439,7 +1446,7 @@ class RemoteSessionController extends ChangeNotifier {
     final solved = await solveCaptcha!(challenge);
     if (_isStale(epoch)) return;
     if (!solved) {
-      _fail('已取消安全人机验证');
+      _fail(tr("已取消安全人机验证"));
       return;
     }
     await _connect(
@@ -1726,7 +1733,7 @@ class RemoteSessionController extends ChangeNotifier {
         return;
       }
       lastReceivedFile = paths.firstOrNull;
-      _emitToast('已接收${paths.length}个文件');
+      _emitToast(tr("已接收{0}个文件", [paths.length]));
     });
 
     _auxWallpaperSub = _auxChannel!.desktopWallpaperStream.listen((bytes) {
@@ -1806,11 +1813,11 @@ class RemoteSessionController extends ChangeNotifier {
               }
               if (actionChanged) {
                 if (next.lastAction == 'VIRTUAL_SPEAKER_ROUTE_FAILED') {
-                  _emitToast('被控端静音切换失败，请重试');
+                  _emitToast(tr("被控端静音切换失败，请重试"));
                 } else if (next.lastAction == 'VIRTUAL_AUDIO_ATTACH_FAILED') {
-                  _emitToast('被控端虚拟音频设备挂载失败，请重试');
+                  _emitToast(tr("被控端虚拟音频设备挂载失败，请重试"));
                 } else if (next.lastAction == 'AUDIO_DRIVER_UNAVAILABLE') {
-                  _emitToast('被控端虚拟音频驱动未就绪，无法启用');
+                  _emitToast(tr("被控端虚拟音频驱动未就绪，无法启用"));
                 }
               }
               if (next.requiresSecureDesktopInput && _pointerCaptureActive) {
@@ -1879,7 +1886,7 @@ class RemoteSessionController extends ChangeNotifier {
             break;
           case 4: // SessionEnded
             final reason = utf8.decode(ev.payload, allowMalformed: true);
-            _handleRemoteEnded(reason.isNotEmpty ? reason : '连接已断开');
+            _handleRemoteEnded(reason.isNotEmpty ? reason : tr("连接已断开"));
             return;
           case 5: // RelayOutgoingPacket
             final ws = _relayWs;
@@ -2184,13 +2191,13 @@ class RemoteSessionController extends ChangeNotifier {
     if (trimmed.isEmpty ||
         trimmed == 'Host disconnected' ||
         trimmed.toLowerCase().contains('host ended')) {
-      return '被控端已主动断开连接';
+      return tr("被控端已主动断开连接");
     }
     if (trimmed == 'HOST_CAPTURE_INIT_FAILED') {
-      return '被控端屏幕采集初始化失败';
+      return tr("被控端屏幕采集初始化失败");
     }
     if (trimmed == 'HOST_VIDEO_STALLED') {
-      return '被控端视频编码已停止响应，已结束本次连接，请重新连接';
+      return tr("被控端视频编码已停止响应，已结束本次连接，请重新连接");
     }
     String codecArg(String s) {
       final idx = s.indexOf(':');
@@ -2202,20 +2209,20 @@ class RemoteSessionController extends ChangeNotifier {
     if (trimmed.startsWith('HOST_HW_ENCODER_UNAVAILABLE')) {
       final c = codecArg(trimmed);
       return c.isEmpty
-          ? '被控端硬件编码不可用，请改用自动编码或检查显卡驱动'
-          : '被控端不支持或无法启动 $c 硬件编码，请切换编码格式或改用自动编码';
+          ? tr("被控端硬件编码不可用，请改用自动编码或检查显卡驱动")
+          : tr("被控端不支持或无法启动 {0} 硬件编码，请切换编码格式或改用自动编码", [c]);
     }
     if (trimmed.startsWith('HOST_ENCODER_UNSUPPORTED')) {
       final c = codecArg(trimmed);
       return c.isEmpty
-          ? '被控端不支持当前编码配置'
-          : '被控端不支持当前 $c 编码模式';
+          ? tr("被控端不支持当前编码配置")
+          : tr("被控端不支持当前 {0} 编码模式", [c]);
     }
     if (trimmed.startsWith('HOST_ENCODER_INIT_FAILED')) {
       final c = codecArg(trimmed);
       return c.isEmpty
-          ? '被控端视频编码器初始化失败'
-          : '被控端 $c 视频编码器初始化失败';
+          ? tr("被控端视频编码器初始化失败")
+          : tr("被控端 {0} 视频编码器初始化失败", [c]);
     }
     return trimmed;
   }
@@ -2428,7 +2435,7 @@ class RemoteSessionController extends ChangeNotifier {
         .firstOrNull
         ?.displayKey;
     _saveProfile();
-    _emitToast('正在切换显示器${displayIndex + 1}');
+    _emitToast(tr("正在切换显示器{0}", [displayIndex + 1]));
   }
 
   void toggleMute() {
@@ -2470,12 +2477,12 @@ class RemoteSessionController extends ChangeNotifier {
         return;
       }
       if (!granted) {
-        _emitToast('请授予麦克风权限');
+        _emitToast(tr("请授予麦克风权限"));
         return;
       }
     }
     if (!_setMic(enabled)) {
-      _emitToast('无法启动麦克风');
+      _emitToast(tr("无法启动麦克风"));
       return;
     }
     if (_hostStatus.supportsVirtualMic ||
@@ -2634,7 +2641,7 @@ class RemoteSessionController extends ChangeNotifier {
     final clipboard = _clipboard;
     final sent = await clipboard?.push();
     if (identical(_clipboard, clipboard) && !_viewOnly) {
-      _emitToast(sent == true ? '已发送到远端剪贴板' : '未发送到远端剪贴板');
+      _emitToast(sent == true ? tr("已发送到远端剪贴板") : tr("未发送到远端剪贴板"));
     }
   }
 

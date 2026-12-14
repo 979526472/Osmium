@@ -372,8 +372,8 @@ final class OsmiumNativePlugin: NSObject, FlutterPlugin {
         return
       }
       let panel = NSOpenPanel()
-      panel.title = "允许同账号设备访问此目录"
-      panel.prompt = "授权"
+      panel.title = AppDelegate.english ? "Allow devices on this account to access this folder" : "允许同账号设备访问此目录"
+      panel.prompt = AppDelegate.english ? "Allow" : "授权"
       panel.canChooseDirectories = true
       panel.canChooseFiles = false
       panel.allowsMultipleSelection = false
@@ -616,6 +616,9 @@ final class OsmiumNativePlugin: NSObject, FlutterPlugin {
         }
       }
       result(["macs": macs, "broadcasts": broadcasts])
+    case "setEnglish":
+      (NSApp.delegate as? AppDelegate)?.setEnglish(enabled)
+      result(nil)
     case "desktopOptions":
       var options = ["menuBar": (NSApp.delegate as? AppDelegate)?.keepsMenuBarItem == true]
       if #available(macOS 13.0, *) {
@@ -980,8 +983,8 @@ final class OsmiumNativePlugin: NSObject, FlutterPlugin {
       DispatchQueue.main.async {
         guard self?.hostNotification == id else { return }
         let content = UNMutableNotificationContent()
-        content.title = "收到远程控制连接"
-        content.body = "\(peer) 已连接到此 Mac。"
+        content.title = AppDelegate.english ? "Incoming remote connection" : "收到远程控制连接"
+        content.body = AppDelegate.english ? "\(peer) connected to this Mac." : "\(peer) 已连接到此 Mac。"
         center.add(UNNotificationRequest(identifier: id.uuidString, content: content, trigger: nil),
           withCompletionHandler: nil)
       }

@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'dart:math' as math;
 
+import '../strings.dart';
+
 class OsmiumConstants {
   OsmiumConstants._();
 
@@ -142,7 +144,7 @@ class OsmiumErrorCode {
   static const int oauthNotConfigured = 5007;
 }
 
-const String reverseSessionMessage = '无法连接到本机当前的主控设备，请先断开该会话。';
+String get reverseSessionMessage => tr("无法连接到本机当前的主控设备，请先断开该会话。");
 
 class WinKeySpec {
   const WinKeySpec({

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:osmium_message_center/osmium_message_center.dart';
 
+import '../strings.dart';
 import '../constants/osmium_constants.dart';
 
 /// Decodes a server-returned `data:image/(jpeg|png|webp);base64,...` URI into
@@ -899,7 +900,7 @@ class QrPcLoginInfo {
       deviceName: (json['device_name'] ?? 'Osmium PC').toString(),
       osVersion: (json['os_version'] ?? 'Windows').toString(),
       ipMasked: (json['ip_masked'] ?? '').toString(),
-      ipLocation: (json['ip_location'] ?? '未知位置').toString(),
+      ipLocation: (json['ip_location'] ?? tr("未知位置")).toString(),
       loginTimeMs: (json['login_time'] as num?)?.toInt() ?? 0,
       loginTimeIso: (json['login_time_iso'] ?? '').toString(),
     );
@@ -962,7 +963,7 @@ class LoginKeyItemDto {
   factory LoginKeyItemDto.fromJson(Map<String, dynamic> json) {
     return LoginKeyItemDto(
       id: (json['id'] ?? '').toString(),
-      name: (json['name'] ?? '登录密钥').toString(),
+      name: (json['name'] ?? tr("登录密钥")).toString(),
       keyPrefix: (json['key_prefix'] ?? '').toString(),
       createdAt: (json['created_at'] as num?)?.toInt() ?? 0,
       lastUsedAt: (json['last_used_at'] as num?)?.toInt() ?? 0,
@@ -1009,7 +1010,7 @@ class LoginKeyCreateData {
   factory LoginKeyCreateData.fromJson(Map<String, dynamic> json) {
     return LoginKeyCreateData(
       id: (json['id'] ?? '').toString(),
-      name: (json['name'] ?? '登录密钥').toString(),
+      name: (json['name'] ?? tr("登录密钥")).toString(),
       keyPrefix: (json['key_prefix'] ?? '').toString(),
       loginKey: (json['login_key'] ?? '').toString(),
       createdAt: (json['created_at'] as num?)?.toInt() ?? 0,

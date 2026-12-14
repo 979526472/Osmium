@@ -3,12 +3,13 @@ import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart' as material;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:macos_glass/macos_glass.dart'
-    show GlassMenuItem, GlassTheme, GlassThemeData, showGlassMenu;
+import 'package:macos_glass/macos_glass.dart' show GlassTheme, GlassThemeData;
 import 'package:macos_ui/macos_ui.dart';
 
+import '../../core/strings.dart';
 import '../../core/models/account_models.dart';
 import '../../core/models/host_status.dart';
 import '../../core/constants/osmium_constants.dart';
@@ -58,7 +59,8 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   final _focus = FocusNode();
   late final AppLifecycleListener _lifecycle;
   StreamSubscription<void>? _closeRequest;
-  AppController? get _app => widget.window == null ? ref.read(appControllerProvider) : null;
+  AppController? get _app =>
+      widget.window == null ? ref.read(appControllerProvider) : null;
   bool _windowActive = false;
   bool _hostLocked = false;
   bool get _windowAllowsControl => widget.window?.hostLocked != true;
@@ -162,7 +164,9 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       onResume: () => _session.setWindowFocused(window?.focused ?? true),
     );
     if (window != null) {
-      _closeRequest = window.closeRequests.stream.listen((_) => unawaited(_requestWindowClose()));
+      _closeRequest = window.closeRequests.stream.listen(
+        (_) => unawaited(_requestWindowClose()),
+      );
       window.addListener(_windowChanged);
     }
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -182,6 +186,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   }
 
   void _onSessionChanged() {
+    widget.window?.syncMappings(_closing ? null : _session);
     widget.window?.setClipboardWatch(_session.watchesLocalClipboard);
     _hasStreamed |= _session.hasReceivedFirstFrame;
     if (_session.phase == SessionPhase.ended &&
@@ -212,7 +217,8 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     try {
       final token = window != null
           ? await window.call<String>('token') ?? ''
-          : await app!.refreshLtokenForRemoteConnect() ?? app.accountService.currentLtoken;
+          : await app!.refreshLtokenForRemoteConnect() ??
+                app.accountService.currentLtoken;
       if (!mounted || _closing) return;
       await _session.connect(request, ltoken: token);
       if (mounted && !_closing && _session.phase == SessionPhase.streaming) {
@@ -232,9 +238,14 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   }
 
   void _windowChanged() {
+    widget.window?.syncMappings(_closing ? null : _session);
     final window = widget.window!;
     if (_session.settings.clipboardInlineLimitMiB != window.clipboardLimitMiB) {
-      _session.applySettings(_session.settings.copyWith(clipboardInlineLimitMiB: window.clipboardLimitMiB));
+      _session.applySettings(
+        _session.settings.copyWith(
+          clipboardInlineLimitMiB: window.clipboardLimitMiB,
+        ),
+      );
     }
     final active = _windowAcceptsInput;
     if (active != _windowActive) {
@@ -248,7 +259,11 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
         unawaited(_session.togglePointerCapture());
       }
       if (_session.settings.captureSystemKeys) {
-        unawaited(_session.platformBridge.setSystemKeyCapture(!_hostLocked && !_session.viewOnly));
+        unawaited(
+          _session.platformBridge.setSystemKeyCapture(
+            !_hostLocked && !_session.viewOnly,
+          ),
+        );
       }
       if (mounted) setState(() {});
     }
@@ -286,10 +301,10 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     try {
       final approved = await showOsmiumConfirm(
         context,
-        title: '关闭远控窗口？',
-        message: '关闭窗口会断开这条远程连接。',
-        confirmLabel: '关闭并断开',
-        cancelLabel: '取消',
+        title: tr("关闭远控窗口？"),
+        message: tr("关闭窗口会断开这条远程连接。"),
+        confirmLabel: tr("关闭并断开"),
+        cancelLabel: tr("取消"),
         destructive: true,
       );
       if (approved && mounted) await _close();
@@ -302,6 +317,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   Future<void> _close() async {
     if (_closing) return;
     _closing = true;
+    widget.window?.syncMappings(null);
     try {
       _releaseInput();
       await _session.disconnect();
@@ -330,6 +346,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   void dispose() {
     _geometryRetry?.cancel();
     unawaited(_closeRequest?.cancel());
+    widget.window?.syncMappings(null);
     widget.window?.removeListener(_windowChanged);
     widget.window?.setClipboardWatch(false);
     if (_host?.shouldWatchClipboard == _hostClipboardWatch) {
@@ -344,7 +361,8 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   }
 
   KeyEventResult _key(FocusNode node, KeyEvent event) {
-    if (!_windowAcceptsInput || !_session.hasReceivedFirstFrame ||
+    if (!_windowAcceptsInput ||
+        !_session.hasReceivedFirstFrame ||
         _session.phase != SessionPhase.streaming ||
         _session.viewOnly) {
       return KeyEventResult.ignored;
@@ -356,7 +374,11 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   }
 
   void _move(PointerEvent event, Size video) {
-    if (!_windowAcceptsInput || _session.pointerCaptureActive || video.isEmpty) return;
+    if (!_windowAcceptsInput ||
+        _session.pointerCaptureActive ||
+        video.isEmpty) {
+      return;
+    }
     if (!_session.settings.absoluteMouse) {
       _session.sendRelativeMouse(event.delta.dx, event.delta.dy);
       return;
@@ -392,7 +414,8 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   }
 
   void _scroll(Offset delta) {
-    if (!_windowAcceptsInput || _closing ||
+    if (!_windowAcceptsInput ||
+        _closing ||
         _session.phase != SessionPhase.streaming ||
         _session.viewOnly) {
       _scrollRemainder = Offset.zero;
@@ -445,20 +468,23 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     _geometryRetry?.cancel();
     _pendingGeometry = geometry;
 
-    bool current() => mounted && !_closing &&
+    bool current() =>
+        mounted &&
+        !_closing &&
         _session.textureId == geometry.textureId &&
         identical(_session.videoGeometry, geometry);
 
     Future<void> present(int attempt) async {
       if (!current()) return;
-      final shouldFit = _fittedTexture != geometry.textureId &&
+      final shouldFit =
+          _fittedTexture != geometry.textureId &&
           !_fullScreen &&
           !_session.isExtendedDisplay &&
           _session.settings.sessionWindowMode != SessionWindowMode.fullScreen;
       final bridge = _session.platformBridge;
       final textureId = await bridge.presentVideoGeometry(
         geometry,
-        fitToolbarHeight: shouldFit ? 52 : null,
+        fitToolbarHeight: shouldFit ? 46 : null,
       );
       if (!current()) return;
       if (textureId == null) {
@@ -506,9 +532,11 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     final geometry = visible?.geometry;
     final status = _session.hostStatus;
     final stats = _session.stats;
-    final width = geometry?.width ??
+    final width =
+        geometry?.width ??
         (stats.videoWidth > 0 ? stats.videoWidth : status.streamWidth);
-    final height = geometry?.height ??
+    final height =
+        geometry?.height ??
         (stats.videoHeight > 0 ? stats.videoHeight : status.streamHeight);
     return Center(
       child: AspectRatio(
@@ -522,7 +550,9 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
               onKeyEvent: _key,
               onFocusChange: (focused) {
                 if (!focused) _releaseInput();
-                widget.window?.setClipboardWatch(_session.watchesLocalClipboard);
+                widget.window?.setClipboardWatch(
+                  _session.watchesLocalClipboard,
+                );
               },
               child: MouseRegion(
                 cursor: _remoteMouseCursor(),
@@ -561,8 +591,90 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     );
   }
 
-  GlassMenuItem<VoidCallback?> _item(String title, VoidCallback? action) =>
-      GlassMenuItem(value: action, label: title, enabled: action != null);
+  Widget _item(
+    String title,
+    VoidCallback? action, {
+    bool selected = false,
+    IconData? icon,
+  }) => material.MenuItemButton(
+    onPressed: action,
+    leadingIcon: selected
+        ? Icon(
+            CupertinoIcons.check_mark,
+            size: 16,
+            color: OsmiumMacTheme.brand(context),
+          )
+        : icon == null
+        ? null
+        : Icon(icon, size: 16),
+    child: Text(title),
+  );
+
+  Widget _submenu(String label, IconData icon, List<Widget> children) =>
+      material.SubmenuButton(
+        leadingIcon: Icon(icon, size: 16),
+        menuChildren: children,
+        child: Text(label),
+      );
+
+  Widget _controlCenter(List<Widget> menu) {
+    final dark = OsmiumMacTheme.isDark(context);
+    final brand = OsmiumMacTheme.brand(context);
+    final theme = material.ThemeData(
+      visualDensity: material.VisualDensity.compact,
+      materialTapTargetSize: material.MaterialTapTargetSize.shrinkWrap,
+      colorScheme: material.ColorScheme.fromSeed(
+        seedColor: brand,
+        brightness: dark ? Brightness.dark : Brightness.light,
+      ),
+      menuTheme: material.MenuThemeData(
+        style: material.MenuStyle(
+          minimumSize: const WidgetStatePropertyAll(Size(222, 0)),
+          backgroundColor: WidgetStatePropertyAll(
+            dark ? const Color(0xff2c2c2c) : const Color(0xfffafafa),
+          ),
+          padding: const WidgetStatePropertyAll(EdgeInsets.all(4)),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(
+              side: BorderSide(color: OsmiumMacTheme.cardStroke(context)),
+              borderRadius: BorderRadius.circular(8),
+            ),
+          ),
+        ),
+      ),
+      menuButtonTheme: material.MenuButtonThemeData(
+        style: material.ButtonStyle(
+          minimumSize: const WidgetStatePropertyAll(Size(0, 34)),
+          padding: const WidgetStatePropertyAll(
+            EdgeInsets.symmetric(horizontal: 12),
+          ),
+          textStyle: WidgetStatePropertyAll(
+            MacosTheme.of(context).typography.body,
+          ),
+        ),
+      ),
+    );
+    return material.Theme(
+      data: theme,
+      child: material.MenuAnchor(
+        alignmentOffset: const Offset(0, 4),
+        menuChildren: menu,
+        builder: (context, controller, _) => OsmiumButton(
+          secondary: true,
+          onPressed: () =>
+              controller.isOpen ? controller.close() : controller.open(),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 6,
+            children: [
+              const Icon(CupertinoIcons.slider_horizontal_3, size: 14),
+              Text(tr("控制中心")),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   void _settings(OsmiumSettings settings) {
     final changed = RemoteSessionProfile.diff(_session.settings, settings);
@@ -574,19 +686,24 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       unawaited(window.call<void>('settings', changed));
     } else {
       final app = _app!;
-      unawaited(app.saveSessionProfile(widget.request.targetDeviceId, _session.profile));
+      unawaited(
+        app.saveSessionProfile(widget.request.targetDeviceId, _session.profile),
+      );
       unawaited(app.updateSettingsFromSession(changed));
     }
   }
 
   Widget _toolbar() {
+    Localizations.localeOf(context);
     final streaming =
         _session.phase == SessionPhase.streaming &&
         _session.hasReceivedFirstFrame;
     final s = _session.settings;
     final window = widget.window;
     final app = window == null ? ref.watch(appControllerProvider) : null;
-    final peer = window != null ? widget.windowPeer : app!.findAccountDevice(widget.request.targetDeviceId);
+    final peer = window != null
+        ? widget.windowPeer
+        : app!.findAccountDevice(widget.request.targetDeviceId);
     final status = _session.hostStatus;
     final macHost =
         status.platform == 'macos' ||
@@ -624,7 +741,10 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       final (bool, String) result;
       if (window != null) {
         final data = await window.call<Map>('power', command);
-        result = (data?['ok'] == true, data?['message'] as String? ?? '设备当前不可用');
+        result = (
+          data?['ok'] == true,
+          data?['message'] as String? ?? tr("设备当前不可用"),
+        );
       } else {
         final response = await app!.executeRemotePowerAction(peer, command);
         result = (response.ok, response.message);
@@ -632,156 +752,183 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       if (mounted && !_closing) {
         OsmiumToast.show(
           context,
-          result.$1 ? '已发送$label指令' : result.$2,
+          result.$1 ? tr("已发送{0}指令", [label]) : result.$2,
         );
       }
     }
 
-    final menu = <GlassMenuItem<VoidCallback?>>[
+    final menu = <Widget>[
       if (streaming) ...[
-        if (!isExtended) ...[
-          _item('显示器', null),
-          for (final d in displays)
+        if (!isExtended && displays.isNotEmpty)
+          _submenu(tr("显示器"), CupertinoIcons.desktopcomputer, [
+            for (final d in displays)
+              _item(
+                '${displayName(d)}${d.isPrimary ? tr(" (主)") : ''}',
+                () => _session.switchDisplay(d.index),
+                selected: status.activeDisplayIndex == d.index,
+              ),
+          ]),
+        _submenu(tr("画质"), CupertinoIcons.slider_horizontal_3, [
+          _submenu(tr("分辨率"), CupertinoIcons.rectangle_expand_vertical, [
+            for (final (w, h) in OsmiumConstants.resolutionPresets)
+              _item(
+                '$w×$h',
+                () => _settings(s.copyWith(desiredWidth: w, desiredHeight: h)),
+                selected: s.desiredHeight == h && s.desiredWidth == w,
+              ),
+          ]),
+          _submenu(tr("帧率上限"), CupertinoIcons.speedometer, [
+            for (final fps in OsmiumConstants.fpsPresets)
+              _item(
+                '$fps FPS',
+                () => _settings(s.copyWith(desiredFps: fps)),
+                selected: s.desiredFps == fps,
+              ),
+          ]),
+          if (!Platform.isLinux)
             _item(
-              '${status.activeDisplayIndex == d.index ? '✓ ' : ''}'
-              '${displayName(d)}${d.isPrimary ? ' (主)' : ''}',
-              () => _session.switchDisplay(d.index),
+              'HDR${status.hdr ? tr(" (生效中)") : ''}',
+              () => _settings(s.copyWith(enableHdr: !s.enableHdr)),
+              selected: s.enableHdr,
             ),
-        ],
-        _item('画质', null),
-        for (final (w, h) in OsmiumConstants.resolutionPresets)
+        ]),
+        _submenu(tr("鼠标与操控"), material.Icons.mouse_outlined, [
           _item(
-            '${s.desiredHeight == h ? '✓ ' : ''}$w×$h',
-            () => _settings(s.copyWith(desiredWidth: w, desiredHeight: h)),
+            _session.viewOnlyLocked
+                ? tr("仅观看（请求输入需重连）")
+                : (_session.viewOnly ? tr("启用输入") : tr("仅查看")),
+            _session.viewOnlyLocked
+                ? null
+                : () {
+                    _releaseInput();
+                    if (_session.pointerCaptureActive) {
+                      unawaited(_session.togglePointerCapture());
+                    }
+                    _session.toggleViewOnly();
+                  },
           ),
-        for (final fps in OsmiumConstants.fpsPresets)
           _item(
-            '${s.desiredFps == fps ? '✓ ' : ''}$fps FPS',
-            () => _settings(s.copyWith(desiredFps: fps)),
-          ),
-        if (!Platform.isLinux)
-          _item(
-            '${s.enableHdr ? '✓ ' : ''}HDR${status.hdr ? ' (生效中)' : ''}',
-            () => _settings(s.copyWith(enableHdr: !s.enableHdr)),
-          ),
-        _item('鼠标与操控', null),
-        _item(
-          _session.viewOnlyLocked
-              ? '仅观看（请求输入需重连）'
-              : (_session.viewOnly ? '启用输入' : '仅查看'),
-          _session.viewOnlyLocked
-              ? null
-              : () {
-                  _releaseInput();
-                  if (_session.pointerCaptureActive) {
+            _session.pointerCaptureActive ? tr("释放鼠标") : tr("锁定鼠标"),
+            _session.viewOnly
+                ? null
+                : () {
+                    _focus.requestFocus();
                     unawaited(_session.togglePointerCapture());
-                  }
-                  _session.toggleViewOnly();
-                },
-        ),
-        _item(
-          _session.pointerCaptureActive ? '释放鼠标' : '锁定鼠标',
-          _session.viewOnly
-              ? null
-              : () {
-                  _focus.requestFocus();
-                  unawaited(_session.togglePointerCapture());
-                },
-        ),
-        _item(
-          '输入文本…',
-          _session.viewOnly
-              ? null
-              : () async {
-                  final text = await showOsmiumTextInput(
-                    context,
-                    title: '输入文本',
-                  );
-                  if (text != null && mounted && !_closing) {
-                    _session.sendUnicodeText(text);
-                  }
-                },
-        ),
-        if (!isExtended) ...[
-          _item('声音', null),
-          _item(_session.audioMuted ? '取消静音' : '静音', _session.toggleMute),
-          if (status.supportsSpeakerToggle)
-            _item(
-              _session.virtualSpeaker ? '恢复被控端扬声器' : '静音被控端扬声器',
-              _session.canToggleVirtualSpeaker
-                  ? _session.toggleVirtualSpeaker
-                  : null,
-            ),
-          if (status.supportsMic)
-            _item(
-              _session.micEnabled
-                  ? '关闭麦克风'
-                  : status.supportsVirtualMic
-                  ? '麦克风直通'
-                  : status.micMode == HostMicMode.playback
-                  ? '在被控端播放麦克风'
-                  : '开启麦克风（可能在被控端播放）',
-              _session.canUseMic ? _session.toggleMicPassthrough : null,
-            ),
-        ],
-        _item('剪贴板', null),
-        _item(
-          '${_showClipboardStatus ? '✓ ' : ''}显示剪贴板同步状态',
-          () => setState(() => _showClipboardStatus = !_showClipboardStatus),
-        ),
-        _item(
-          '发送剪贴板',
-          s.sharedClipboardEnabled && !_session.viewOnly
-              ? _session.pushLocalClipboard
-              : null,
-        ),
-        if (!isExtended) ...[
-          _item('工具', null),
-          if (status.allowPrivacyScreen)
-            _item(
-              status.privacyScreenActive ? '关闭隐私屏' : '开启隐私屏',
-              _session.canTogglePrivacyScreen
-                  ? _session.togglePrivacyScreen
-                  : null,
-            ),
-          if (!macHost)
-            _item(
-              'Ctrl+Alt+Del',
-              _session.viewOnly ? null : () => _session.sendSystemAction(1),
-            ),
+                  },
+          ),
           _item(
-            macHost ? '活动监视器' : '任务管理器',
-            _session.viewOnly ? null : () => _session.sendSystemAction(2),
+            tr("输入文本…"),
+            _session.viewOnly
+                ? null
+                : () async {
+                    final text = await showOsmiumTextInput(
+                      context,
+                      title: tr("输入文本"),
+                    );
+                    if (text != null && mounted && !_closing) {
+                      _session.sendUnicodeText(text);
+                    }
+                  },
           ),
-          if (macHost)
+        ]),
+        if (!isExtended) ...[
+          _submenu(tr("声音"), CupertinoIcons.speaker_2, [
             _item(
-              '锁屏',
-              _session.viewOnly ? null : () => _session.sendSystemAction(3),
+              _session.audioMuted ? tr("取消静音") : tr("静音"),
+              _session.toggleMute,
             ),
-          _item('远程重启', canPower ? () => power('restart', '重启') : null),
-          _item('远程关机', canPower ? () => power('shutdown', '关机') : null),
+            if (status.supportsSpeakerToggle)
+              _item(
+                _session.virtualSpeaker ? tr("恢复被控端扬声器") : tr("静音被控端扬声器"),
+                _session.canToggleVirtualSpeaker
+                    ? _session.toggleVirtualSpeaker
+                    : null,
+              ),
+            if (status.supportsMic)
+              _item(
+                _session.micEnabled
+                    ? tr("关闭麦克风")
+                    : status.supportsVirtualMic
+                    ? tr("麦克风直通")
+                    : status.micMode == HostMicMode.playback
+                    ? tr("在被控端播放麦克风")
+                    : tr("开启麦克风（可能在被控端播放）"),
+                _session.canUseMic ? _session.toggleMicPassthrough : null,
+              ),
+          ]),
         ],
-        _item('更多', null),
-        _item(
-          s.osdLevel == OsdLevel.off ? '显示性能统计' : '隐藏性能统计',
-          () => _settings(
-            s.copyWith(
-              osdLevel: s.osdLevel == OsdLevel.off
-                  ? OsdLevel.compact
-                  : OsdLevel.off,
+        _submenu(tr("剪贴板"), CupertinoIcons.doc_on_clipboard, [
+          _item(
+            tr("{0}显示剪贴板同步状态", ['']),
+            () => setState(() => _showClipboardStatus = !_showClipboardStatus),
+            selected: _showClipboardStatus,
+          ),
+          _item(
+            tr("发送剪贴板"),
+            s.sharedClipboardEnabled && !_session.viewOnly
+                ? _session.pushLocalClipboard
+                : null,
+          ),
+        ]),
+        if (!isExtended) ...[
+          _submenu(tr("工具"), CupertinoIcons.hammer, [
+            if (status.allowPrivacyScreen)
+              _item(
+                status.privacyScreenActive ? tr("关闭隐私屏") : tr("开启隐私屏"),
+                _session.canTogglePrivacyScreen
+                    ? _session.togglePrivacyScreen
+                    : null,
+              ),
+            if (!macHost)
+              _item(
+                'Ctrl+Alt+Del',
+                _session.viewOnly ? null : () => _session.sendSystemAction(1),
+              ),
+            _item(
+              macHost ? tr("活动监视器") : tr("任务管理器"),
+              _session.viewOnly ? null : () => _session.sendSystemAction(2),
+            ),
+            if (macHost)
+              _item(
+                tr("锁屏"),
+                _session.viewOnly ? null : () => _session.sendSystemAction(3),
+              ),
+            _item(
+              tr("远程重启"),
+              canPower ? () => power('restart', tr("重启")) : null,
+            ),
+            _item(
+              tr("远程关机"),
+              canPower ? () => power('shutdown', tr("关机")) : null,
+            ),
+          ]),
+        ],
+        _submenu(tr("更多"), CupertinoIcons.ellipsis_circle, [
+          _item(
+            s.osdLevel == OsdLevel.off ? tr("显示性能统计") : tr("隐藏性能统计"),
+            () => _settings(
+              s.copyWith(
+                osdLevel: s.osdLevel == OsdLevel.off
+                    ? OsdLevel.compact
+                    : OsdLevel.off,
+              ),
             ),
           ),
-        ),
+        ]),
+        const material.Divider(height: 9),
       ],
-      _item(_fullScreen ? '退出全屏' : '全屏视图', () => _setFullScreen(!_fullScreen)),
-      _item('断开远程连接', _close),
+      _item(
+        _fullScreen ? tr("退出全屏") : tr("全屏视图"),
+        () => _setFullScreen(!_fullScreen),
+        icon: CupertinoIcons.fullscreen,
+      ),
+      _item(tr("断开远程连接"), _close, icon: CupertinoIcons.power),
     ];
 
     final divider = OsmiumMacTheme.divider(context);
     return Container(
-      // Windowed: unified-toolbar height with room for the traffic lights.
-      height: _fullScreen ? 46 : 52,
-      padding: EdgeInsets.only(left: _fullScreen ? 12 : 84, right: 12),
+      height: 46,
+      padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
         color: MacosTheme.of(context).canvasColor,
         border: Border(bottom: BorderSide(color: divider)),
@@ -800,10 +947,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
               widget.request.targetDeviceName,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-              ),
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
             ),
           ),
           if (isExtended) ...[
@@ -811,13 +955,12 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               decoration: BoxDecoration(
-                color: MacosTheme.of(context).primaryColor.withValues(
-                  alpha: 0.14,
-                ),
+                color: MacosTheme.of(context).primaryColor
+                    .withValues(alpha: 0.14),
                 borderRadius: BorderRadius.circular(6),
               ),
               child: OsmiumText(
-                '扩展显示器',
+                tr("扩展显示器"),
                 style: TextStyle(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w600,
@@ -836,7 +979,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                     _DisplayTab(
                       label: displayName(d),
                       tooltip:
-                          '${displayName(d)}${d.isPrimary ? ' (主)' : ''} - '
+                          '${displayName(d)}${d.isPrimary ? tr(" (主)") : ''} - '
                           '${d.width}×${d.height} @ ${d.refreshRate}Hz',
                       selected: status.activeDisplayIndex == d.index,
                       onTap: () => _session.switchDisplay(d.index),
@@ -848,9 +991,9 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
             ),
           ),
           if (streaming && !isExtended && status.privacyScreenActive)
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(right: 8),
-              child: OsmiumText('隐私屏'),
+              child: OsmiumText(tr("隐私屏")),
             ),
           if (streaming && status.screenLocked) ...[
             Container(
@@ -859,8 +1002,8 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                 color: OsmiumMacTheme.danger.withValues(alpha: 0.14),
                 borderRadius: BorderRadius.circular(6),
               ),
-              child: const OsmiumText(
-                '当前已锁屏',
+              child: OsmiumText(
+                tr("当前已锁屏"),
                 style: TextStyle(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w600,
@@ -870,38 +1013,18 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
             ),
             const SizedBox(width: 8),
           ],
-          if ((_showClipboardStatus ? _session.clipboard : null) case final clipboard?) ...[
+          if ((_showClipboardStatus ? _session.clipboard : null)
+              case final clipboard?) ...[
             ClipboardSessionStatus(
               key: ObjectKey(clipboard),
               clipboard: clipboard,
               paused: _session.clipboardSharingPaused,
-              chooseFileDestination: _session.platformBridge.chooseClipboardFileDestination,
+              chooseFileDestination:
+                  _session.platformBridge.chooseClipboardFileDestination,
             ),
             const SizedBox(width: 6),
           ],
-          Builder(
-            builder: (buttonContext) => OsmiumButton(
-              secondary: true,
-              onPressed: () async {
-                final box = buttonContext.findRenderObject()! as RenderBox;
-                final picked = await showGlassMenu(
-                  buttonContext,
-                  anchor: box.localToGlobal(Offset.zero) & box.size,
-                  items: menu,
-                  minWidth: 232,
-                );
-                if (mounted && !_closing) picked?.value?.call();
-              },
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 6,
-                children: [
-                  Icon(CupertinoIcons.slider_horizontal_3, size: 14),
-                  Text('控制中心'),
-                ],
-              ),
-            ),
-          ),
+          _controlCenter(menu),
         ],
       ),
     );
@@ -929,7 +1052,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                   liveRegion: true,
                   child: OsmiumText(
                     isChinese
-                        ? '网络不稳定，画面和操作可能延迟'
+                        ? tr("网络不稳定，画面和操作可能延迟")
                         : 'Unstable network. Video and input may be delayed.',
                     textAlign: TextAlign.center,
                     style: const TextStyle(
@@ -945,10 +1068,18 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
           Positioned(
             right: 3,
             child: MacosIconButton(
-              semanticLabel: CupertinoLocalizations.of(context).modalBarrierDismissLabel,
+              semanticLabel: CupertinoLocalizations.of(context)
+                  .modalBarrierDismissLabel,
               mouseCursor: SystemMouseCursors.click,
-              boxConstraints: const BoxConstraints.tightFor(width: 28, height: 28),
-              icon: const MacosIcon(CupertinoIcons.xmark, color: foreground, size: 13),
+              boxConstraints: const BoxConstraints.tightFor(
+                width: 28,
+                height: 28,
+              ),
+              icon: const MacosIcon(
+                CupertinoIcons.xmark,
+                color: foreground,
+                size: 13,
+              ),
               onPressed: () => setState(() => _weakNetworkDismissed = true),
             ),
           ),
@@ -965,7 +1096,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       return const SizedBox.shrink();
     }
     return SessionConnectionPanel(
-      message: _session.statusText.isEmpty ? '正在连接…' : _session.statusText,
+      message: _session.statusText.isEmpty ? tr("正在连接…") : _session.statusText,
       failed: failed,
       onRetry: _connect,
       onClose: _close,
@@ -981,7 +1112,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (_session.pointerCaptureActive) const OsmiumText('Esc 释放鼠标'),
+        if (_session.pointerCaptureActive) OsmiumText(tr("Esc 释放鼠标")),
         if (showStats)
           OsmiumText(
             [
@@ -989,7 +1120,10 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
               if (level.index >= OsdLevel.standard.index)
                 '${stats.codecLabel}${stats.isHdr ? ' HDR' : ''}  ·  ${(stats.bitrateKbps / 1000).toStringAsFixed(1)} Mbps  ·  ${stats.routeLabel}',
               if (level == OsdLevel.detailed)
-                '丢包 ${stats.packetLossPercent.toStringAsFixed(1)}%  ·  解码 ${stats.decodeTimeMs.toStringAsFixed(1)} ms',
+                tr("丢包 {0}%  ·  解码 {1} ms", [
+                  stats.packetLossPercent.toStringAsFixed(1),
+                  stats.decodeTimeMs.toStringAsFixed(1),
+                ]),
             ].join('  ·  '),
           ),
         if (transfer != null && !transfer.completed && !transfer.failed)
@@ -1009,95 +1143,96 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       if (!didPop) unawaited(_close());
     },
     child: !_windowAllowsControl
-        ? const ColoredBox(
+        ? ColoredBox(
             color: Color(0xFF000000),
-            child: Center(child: Text('本机正在受控，远程操作已暂停')),
+            child: Center(child: Text(tr("本机正在受控，远程操作已暂停"))),
           )
         : ColoredBox(
-      color: const Color(0xFF000000),
-      child: Column(
-        children: [
-          if (!_fullScreen)
-            ListenableBuilder(
-              listenable: _session,
-              builder: (_, _) => _toolbar(),
-            ),
-          Expanded(
-            child: Stack(
-              fit: StackFit.expand,
+            color: const Color(0xFF000000),
+            child: Column(
               children: [
-                ListenableBuilder(
-                  listenable: _session,
-                  builder: (context, _) => _video(context),
-                ),
-                ListenableBuilder(
-                  listenable: _session,
-                  builder: (_, _) => _status(),
-                ),
-                Positioned(
-                  top: _fullScreen ? 52 : 12,
-                  left: 12,
-                  right: 12,
-                  child: ListenableBuilder(
+                if (!_fullScreen)
+                  ListenableBuilder(
                     listenable: _session,
-                    builder: (context, _) => _networkWarning(context),
+                    builder: (_, _) => _toolbar(),
                   ),
-                ),
-                Positioned(
-                  bottom: 12,
-                  left: 12,
-                  right: 12,
-                  child: IgnorePointer(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: const Color(0xA0000000),
-                          borderRadius: BorderRadius.circular(7),
+                Expanded(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      ListenableBuilder(
+                        listenable: _session,
+                        builder: (context, _) => _video(context),
+                      ),
+                      ListenableBuilder(
+                        listenable: _session,
+                        builder: (_, _) => _status(),
+                      ),
+                      Positioned(
+                        top: _fullScreen ? 52 : 12,
+                        left: 12,
+                        right: 12,
+                        child: ListenableBuilder(
+                          listenable: _session,
+                          builder: (context, _) => _networkWarning(context),
                         ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 9,
-                            vertical: 4,
-                          ),
-                          child: DefaultTextStyle(
-                            style: const TextStyle(
-                              color: Color(0xFFFFFFFF),
-                              fontSize: 12,
-                              fontFeatures: OsmiumMacTheme.tabular,
-                            ),
-                            child: ListenableBuilder(
-                              listenable: _session,
-                              builder: (_, _) => _hud(),
+                      ),
+                      Positioned(
+                        bottom: 12,
+                        left: 12,
+                        right: 12,
+                        child: IgnorePointer(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: const Color(0xA0000000),
+                                borderRadius: BorderRadius.circular(7),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 9,
+                                  vertical: 4,
+                                ),
+                                child: DefaultTextStyle(
+                                  style: const TextStyle(
+                                    color: Color(0xFFFFFFFF),
+                                    fontSize: 12,
+                                    fontFamily: '.AppleSystemUIFont',
+                                    fontFeatures: OsmiumMacTheme.tabular,
+                                  ),
+                                  child: ListenableBuilder(
+                                    listenable: _session,
+                                    builder: (_, _) => _hud(),
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
+                      if (_fullScreen)
+                        Positioned(
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          child: MouseRegion(
+                            onEnter: (_) => setState(() => _showToolbar = true),
+                            onExit: (_) => setState(() => _showToolbar = false),
+                            child: _showToolbar
+                                ? ListenableBuilder(
+                                    listenable: _session,
+                                    builder: (_, _) => _toolbar(),
+                                  )
+                                : const SizedBox(height: 10),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-                if (_fullScreen)
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    child: MouseRegion(
-                      onEnter: (_) => setState(() => _showToolbar = true),
-                      onExit: (_) => setState(() => _showToolbar = false),
-                      child: _showToolbar
-                          ? ListenableBuilder(
-                              listenable: _session,
-                              builder: (_, _) => _toolbar(),
-                            )
-                          : const SizedBox(height: 10),
-                    ),
-                  ),
               ],
             ),
           ),
-        ],
-      ),
-    ),
   );
 }
 
@@ -1208,8 +1343,8 @@ class SessionConnectionPanel extends StatelessWidget {
             else
               const ProgressCircle(),
             if (failed)
-              const Text(
-                '连接失败',
+              Text(
+                tr("连接失败"),
                 style: TextStyle(
                   color: Color(0xFFFFFFFF),
                   fontSize: 18,
@@ -1229,11 +1364,11 @@ class SessionConnectionPanel extends StatelessWidget {
                 spacing: 8,
                 children: [
                   if (failed && onRetry != null)
-                    OsmiumButton(onPressed: onRetry, child: const Text('重试')),
+                    OsmiumButton(onPressed: onRetry, child: Text(tr("重试"))),
                   OsmiumButton(
                     secondary: true,
                     onPressed: onClose,
-                    child: Text(failed ? '关闭' : '取消'),
+                    child: Text(failed ? tr("关闭") : tr("取消")),
                   ),
                 ],
               ),

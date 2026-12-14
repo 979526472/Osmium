@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
+import '../../core/strings.dart';
 import 'aux_channel.dart';
 import 'received_file_folders.dart';
 
@@ -66,17 +67,17 @@ class WorkspaceFileSink implements AuxWorkspaceFile {
 
   @override
   Future<void> write(Uint8List bytes) {
-    if (!allowed) throw const FileSystemException('文件传输授权已撤销');
+    if (!allowed) throw FileSystemException(tr("文件传输授权已撤销"));
     return _writing = _file.writeFrom(bytes).then<void>((_) {});
   }
 
   @override
   Future<void> commit() async {
-    if (!allowed) throw const FileSystemException('文件传输授权已撤销');
+    if (!allowed) throw FileSystemException(tr("文件传输授权已撤销"));
     _committing = true;
     try {
       await _file.close();
-      if (!allowed) throw const FileSystemException('文件传输授权已撤销');
+      if (!allowed) throw FileSystemException(tr("文件传输授权已撤销"));
       verify();
       _moved = _publish(temporary.path, target);
       _committed = true;
@@ -141,7 +142,7 @@ class WorkspaceFileSink implements AuxWorkspaceFile {
       final exclusive = Platform.isMacOS ? 4 : 1; // RENAME_EXCL / RENAME_NOREPLACE
       if (_rename?.call(cwd, from, cwd, to, exclusive) == 0) return true;
       if (_link(from, to) == 0) return false;
-      throw const FileSystemException('无法保存文件，目标已存在或磁盘不可用');
+      throw FileSystemException(tr("无法保存文件，目标已存在或磁盘不可用"));
     } finally {
       calloc.free(from);
       calloc.free(to);

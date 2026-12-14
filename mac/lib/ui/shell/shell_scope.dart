@@ -8,12 +8,14 @@ enum ShellSection {
   connect,
   quickLaunch,
   gamepad,
+  portMapping,
+  lan,
   messages,
   account,
   settings,
 }
 
-/// A sidebar destination. [deviceId] is set only for [ShellSection.peerDevice],
+/// A sidebar destination. [deviceId] identifies an account peer or LAN fingerprint,
 /// [tab] only for [ShellSection.settings].
 @immutable
 class ShellDestination {
@@ -23,10 +25,15 @@ class ShellDestination {
   static const connect = ShellDestination(ShellSection.connect);
   static const quickLaunch = ShellDestination(ShellSection.quickLaunch);
   static const gamepad = ShellDestination(ShellSection.gamepad);
+  static const portMapping = ShellDestination(ShellSection.portMapping);
+  static const lan = ShellDestination(ShellSection.lan);
   static const messages = ShellDestination(ShellSection.messages);
   static const account = ShellDestination(ShellSection.account);
   static const settings = ShellDestination(ShellSection.settings);
   static const hostSettings = ShellDestination(ShellSection.settings, tab: 1);
+
+  const ShellDestination.lanPeer(String fingerprint)
+    : this(ShellSection.lan, deviceId: fingerprint);
 
   const ShellDestination.peer(String id)
     : this(ShellSection.peerDevice, deviceId: id);

@@ -6,6 +6,7 @@ import 'package:osmium_message_center/osmium_message_center.dart';
 import '../theme/osmium_mac_theme.dart';
 import '../theme/osmium_typography.dart';
 import '../widgets/osmium_card.dart';
+import '../widgets/osmium_page.dart';
 import '../widgets/osmium_dialogs.dart';
 
 String messageCenterLabel(BuildContext context) =>
@@ -178,30 +179,22 @@ class MacMessageCenterPage extends StatelessWidget {
     builder: (context, _) {
       final messages = center.messages;
       final secondary = OsmiumMacTheme.secondaryText(context);
-      return ListView(
-        padding: const EdgeInsets.fromLTRB(26, 20, 26, 30),
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: OsmiumText(
-                  messageCenterLabel(context),
-                  style: MacosTheme.of(context).typography.largeTitle,
-                ),
-              ),
-              CupertinoButton(
-                onPressed: center.canMarkAllRead ? center.markAllRead : null,
-                child: OsmiumText(
-                  _localized(context, '一键已读', 'Mark all as read'),
-                ),
-              ),
-              MacosIconButton(
-                icon: const MacosIcon(CupertinoIcons.refresh),
-                onPressed: center.refresh,
-              ),
-            ],
+      return OsmiumPage(
+        title: messageCenterLabel(context),
+        actions: [
+          OsmiumButton(
+            secondary: true,
+            onPressed: center.canMarkAllRead ? center.markAllRead : null,
+            child: OsmiumText(_localized(context, '一键已读', 'Mark all as read')),
           ),
-          const SizedBox(height: 20),
+          OsmiumButton(
+            secondary: true,
+            onPressed: center.loading ? null : center.refresh,
+            child: OsmiumText(_localized(context, '刷新', 'Refresh')),
+          ),
+        ],
+        spacing: 4,
+        children: [
           if (center.loading) const CupertinoActivityIndicator(),
           if (!center.loading && messages.isEmpty)
             OsmiumText(

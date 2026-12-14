@@ -1,0 +1,4 @@
+"NSMicrophoneUsageDescription" = "Send microphone audio to the device you are controlling.";
+"NSScreenCaptureUsageDescription" = "Share this Mac’s screen with the connected device when you allow remote assistance.";
+"NSLocalNetworkUsageDescription" = "Find Osmium devices on your local network and connect directly to devices you choose.";
+"NSAppleEventsUsageDescription" = "Allow devices on your account to request a shutdown or restart of this Mac.";
