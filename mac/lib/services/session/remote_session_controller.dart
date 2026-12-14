@@ -1195,6 +1195,10 @@ class RemoteSessionController extends ChangeNotifier {
             },
           );
           relayOk = await connection.start(route, progress: reportWait);
+          if (!relayOk && identical(_videoCommunityRelay, connection)) {
+            _videoCommunityRelay = null;
+            connection.close();
+          }
         } else {
           relayOk = await _connectCloudRelay(
             sessionId: sid,
@@ -1500,7 +1504,10 @@ class RemoteSessionController extends ChangeNotifier {
       final transportAddr = transport.address;
       if (commit == null) _relayWs = ws;
 
+      var socketBound = false;
       bool bindNative() {
+        if (socketBound) return true;
+        if (aborted()) return false;
         if (!_relayBound.contains(transportAddr) &&
             !engine.enableRelay(
               transport: transport,
@@ -1511,6 +1518,7 @@ class RemoteSessionController extends ChangeNotifier {
         }
 
         _relayBound.add(transportAddr);
+        socketBound = true;
         return true;
       }
 
@@ -1530,10 +1538,13 @@ class RemoteSessionController extends ChangeNotifier {
       final peerReady = Completer<bool>();
       if (commit != null) peerReady.complete(true);
       var mediaAllowed = allocation == null || commit != null;
+      var closed = false;
       void ended(String reason) {
+        if (closed) return;
+        closed = true;
         if (!peerReady.isCompleted) {
           peerReady.complete(false);
-        } else {
+        } else if (socketBound && !aborted() && identical(_relayWs, ws)) {
           connectionLost?.call(reason);
         }
       }
@@ -1544,6 +1555,8 @@ class RemoteSessionController extends ChangeNotifier {
       var lastAckMs = 0;
       final ackClock = Stopwatch()..start();
       var lastRxMs = ackClock.elapsedMilliseconds;
+      // Media may arrive before `relay_peer_ready` (or on a route that omits it).
+      var mediaStarted = false;
       inbound.stream.listen(
         (dynamic data) {
           if (aborted() || !identical(_relayWs, ws)) return;
@@ -1558,11 +1571,14 @@ class RemoteSessionController extends ChangeNotifier {
                 if (!peerReady.isCompleted) peerReady.complete(bindNative());
               }
             } catch (_) {}
-          } else if (mediaAllowed && data is List<int>) {
+          } else if (data is List<int>) {
             if (!peerReady.isCompleted && data.length >= 10) {
+              mediaAllowed = true;
               peerReady.complete(bindNative());
             }
-            if (_relayBound.contains(transportAddr) &&
+            if (!mediaAllowed) return;
+            mediaStarted = true;
+            if (socketBound &&
                 !aborted() && _transportHandle?.address == transportAddr) {
               final bytes = data is Uint8List ? data : Uint8List.fromList(data);
               engine.pushRelayBatch(transport, bytes);
@@ -1600,8 +1616,17 @@ class RemoteSessionController extends ChangeNotifier {
             deadlineMs: relayNowMs + peerTimeout.inMilliseconds);
       }
       final ready = await peerReady.future.timeout(peerTimeout, onTimeout: () {
-        reportRelayWait(progress, RelayWaitPhase.timedOut);
-        return false;
+        if (aborted() || !identical(_relayWs, ws)) {
+          peerReady.complete(false);
+          return false;
+        }
+        // Keep the socket open when the peer is still finishing direct
+        // attempts or high-RTT signaling instead of dropping the route at 12s.
+        debugPrint('[OsmiumRelay] peer not ready after 12s; keeping route open');
+        mediaAllowed = true;
+        final bound = bindNative();
+        peerReady.complete(bound);
+        return bound;
       });
       if (!ready || aborted() || !identical(_relayWs, ws)) {
         if (!ready && !aborted()) {
@@ -1618,6 +1643,9 @@ class RemoteSessionController extends ChangeNotifier {
         return false;
       }
       _videoRelayLocation = allocation?.node?.location ?? '';
+      if (commit == null && _isVideoOnRelay) {
+        _sendVideoParams(onRelay: true, keepSizeAndFps: true);
+      }
       if (allocation != null) {
         _relaySilenceTimer?.cancel();
         _relaySilenceTimer = Timer.periodic(
@@ -1627,11 +1655,12 @@ class RemoteSessionController extends ChangeNotifier {
               timer.cancel();
               return;
             }
+            final idleLimitMs = mediaStarted ? 4000 : 15000;
             if (mediaAllowed &&
-                ackClock.elapsedMilliseconds - lastRxMs >= 4000) {
+                ackClock.elapsedMilliseconds - lastRxMs >= idleLimitMs) {
               timer.cancel();
               debugPrint(
-                '[OsmiumRelay] silent for >= 4s; requesting replacement route',
+                '[OsmiumRelay] silent for >= ${idleLimitMs}ms; requesting replacement route',
               );
               unawaited(ws.close());
               ended('media_timeout');

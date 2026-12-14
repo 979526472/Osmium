@@ -2550,12 +2550,16 @@ class _HostRelay {
       }
       opened = ws;
       if (commit == null) _ws = ws;
+      var socketBound = false;
       bool bindNative() {
+        if (socketBound) return true;
+        if (closed()) return false;
         if (!_bound &&
             !engine.enableRelay(transport: transport, sessionToken16: token)) {
           return false;
         }
         _bound = true;
+        socketBound = true;
         return true;
       }
 
@@ -2577,12 +2581,16 @@ class _HostRelay {
       var mediaAllowed = allocation == null || commit != null;
       var flow = inbound.flowControl ?? false;
       var sent = 0, acked = 0, received = 0;
+      var mediaStarted = false;
+      var hasEnded = false;
       final rxClock = Stopwatch()..start();
       var lastRxMs = rxClock.elapsedMilliseconds;
       void ended(String reason) {
+        if (hasEnded) return;
+        hasEnded = true;
         if (!ready.isCompleted) {
           ready.complete(false);
-        } else {
+        } else if (socketBound && !closed() && identical(_ws, ws)) {
           connectionLost?.call(reason);
         }
       }
@@ -2607,10 +2615,14 @@ class _HostRelay {
                 }
               }
             } catch (_) {}
-          } else if (mediaAllowed && raw is List<int>) {
-            if (!ready.isCompleted && raw.length >= 10)
+          } else if (raw is List<int>) {
+            if (!ready.isCompleted && raw.length >= 10) {
+              mediaAllowed = true;
               ready.complete(bindNative());
-            if (!_bound) return;
+            }
+            if (!mediaAllowed) return;
+            mediaStarted = true;
+            if (!socketBound) return;
             engine.pushRelayBatch(
               transport,
               raw is Uint8List ? raw : Uint8List.fromList(raw),
@@ -2643,10 +2655,15 @@ class _HostRelay {
           sent += batch.length;
         } catch (_) {}
       });
-      final paired =
-          await attempt.race(ready.future, const Duration(seconds: 12)) ??
-          false;
-      if (!paired) {
+      var paired = await attempt.race(ready.future, const Duration(seconds: 12));
+      if (paired == null && attempt.active && !closed() && identical(_ws, ws)) {
+        debugPrint('[OsmiumRelay] host peer not ready after 12s; keeping route open');
+        mediaAllowed = true;
+        paired = bindNative();
+        if (!ready.isCompleted) ready.complete(paired);
+      }
+      final routeReady = paired == true;
+      if (!routeReady) {
         if (attempt.active && !closed()) {
           debugPrint(
             '[OsmiumRelay] host peer_ready_timeout (node=${uri.scheme}://${uri.authority}${uri.path}, session=${uri.queryParameters['sessionId'] ?? ''})',
@@ -2662,17 +2679,18 @@ class _HostRelay {
             timer.cancel();
             return;
           }
-          if (mediaAllowed && rxClock.elapsedMilliseconds - lastRxMs >= 4000) {
+          final idleLimitMs = mediaStarted ? 4000 : 15000;
+          if (mediaAllowed && rxClock.elapsedMilliseconds - lastRxMs >= idleLimitMs) {
             timer.cancel();
             debugPrint(
-              '[OsmiumRelay] host silent for >= 4s; requesting replacement route',
+              '[OsmiumRelay] host silent for >= ${idleLimitMs}ms; requesting replacement route',
             );
             unawaited(ws.close());
             ended('media_timeout');
           }
         });
       }
-      return paired && !closed();
+      return routeReady && !closed();
     } catch (e) {
       if (opened != null && identical(_ws, opened)) _closeSocket();
       final sanitized = e.toString().replaceAll(

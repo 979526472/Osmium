@@ -28,6 +28,27 @@ import 'captcha_webview_page.dart';
 import 'session_windows.dart';
 import 'clipboard_session_status.dart';
 
+/// Compensate for the local four-point Dock guard only where the picture
+/// reaches the bottom of the Mac display. Preserve 1:1 mouse motion elsewhere.
+double remotePointerY(
+  double localY,
+  double videoHeight,
+  double? fullscreenHeight,
+) {
+  const inset = 4.0; // Matches setFullscreenEdgeGuard in OsmiumNativePlugin.
+  const band = 32.0;
+  final start = videoHeight - band;
+  if (fullscreenHeight == null || start <= 0 || localY <= start) {
+    return localY / videoHeight;
+  }
+  // The video is centered. A letterbox may already keep it above the guard.
+  final bottomGap = (fullscreenHeight - videoHeight) / 2;
+  if (bottomGap >= inset) return localY / videoHeight;
+  final usable = band - inset + bottomGap.clamp(0.0, inset);
+  final progress = ((localY - start) / usable).clamp(0.0, 1.0);
+  return (start + band * progress) / videoHeight;
+}
+
 class RemoteSessionPage extends ConsumerStatefulWidget {
   const RemoteSessionPage({
     super.key,
@@ -59,6 +80,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   final _focus = FocusNode();
   late final AppLifecycleListener _lifecycle;
   StreamSubscription<void>? _closeRequest;
+  StreamSubscription<bool>? _fullscreenEvents;
   AppController? get _app =>
       widget.window == null ? ref.read(appControllerProvider) : null;
   bool _windowActive = false;
@@ -71,7 +93,8 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   late final bool Function() _hostClipboardWatch;
   bool _fullScreen = false;
   bool _wasFullScreen = false;
-  bool _showToolbar = false;
+  // Retain the user's position across mouse capture and fullscreen changes.
+  final _controlPosition = ValueNotifier(const Alignment(1, -0.55));
   bool _closing = false;
   bool _confirmingWindowClose = false;
   bool _showClipboardStatus = true;
@@ -166,6 +189,9 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     if (window != null) {
       _closeRequest = window.closeRequests.stream.listen(
         (_) => unawaited(_requestWindowClose()),
+      );
+      _fullscreenEvents = window.fullScreenChanges.stream.listen(
+        _updateFullScreen,
       );
       window.addListener(_windowChanged);
     }
@@ -283,7 +309,13 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
 
   Future<void> _setFullScreen(bool enabled) async {
     await _session.platformBridge.setFullScreen(enabled);
-    if (mounted && !_closing) setState(() => _fullScreen = enabled);
+    _updateFullScreen(enabled);
+  }
+
+  void _updateFullScreen(bool enabled) {
+    if (mounted && !_closing && enabled != _fullScreen) {
+      setState(() => _fullScreen = enabled);
+    }
   }
 
   Future<void> _requestWindowClose() async {
@@ -346,6 +378,8 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   void dispose() {
     _geometryRetry?.cancel();
     unawaited(_closeRequest?.cancel());
+    unawaited(_fullscreenEvents?.cancel());
+    _controlPosition.dispose();
     widget.window?.syncMappings(null);
     widget.window?.removeListener(_windowChanged);
     widget.window?.setClipboardWatch(false);
@@ -373,7 +407,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     return KeyEventResult.handled;
   }
 
-  void _move(PointerEvent event, Size video) {
+  void _move(PointerEvent event, Size video, double? fullscreenHeight) {
     if (!_windowAcceptsInput ||
         _session.pointerCaptureActive ||
         video.isEmpty) {
@@ -385,7 +419,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     }
     _session.sendAbsoluteMouse(
       event.localPosition.dx / video.width,
-      event.localPosition.dy / video.height,
+      remotePointerY(event.localPosition.dy, video.height, fullscreenHeight),
     );
   }
 
@@ -542,8 +576,11 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       child: AspectRatio(
         aspectRatio: width > 0 && height > 0 ? width / height : 16 / 9,
         child: LayoutBuilder(
-          builder: (_, constraints) {
+          builder: (context, constraints) {
             final size = constraints.biggest;
+            final fullscreenHeight = Platform.isMacOS && _fullScreen
+                ? MediaQuery.sizeOf(context).height
+                : null;
             return Focus(
               focusNode: _focus,
               autofocus: true,
@@ -560,14 +597,14 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                   ignoring: switching,
                   child: Listener(
                     behavior: HitTestBehavior.opaque,
-                    onPointerHover: (e) => _move(e, size),
+                    onPointerHover: (e) => _move(e, size, fullscreenHeight),
                     onPointerMove: (e) {
-                      _move(e, size);
+                      _move(e, size, fullscreenHeight);
                       _updateButtons(e.buttons);
                     },
                     onPointerDown: (e) {
                       _focus.requestFocus();
-                      _move(e, size);
+                      _move(e, size, fullscreenHeight);
                       _updateButtons(e.buttons);
                     },
                     onPointerUp: (e) => _updateButtons(e.buttons),
@@ -596,13 +633,22 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     VoidCallback? action, {
     bool selected = false,
     IconData? icon,
+    bool destructive = false,
   }) => material.MenuItemButton(
     onPressed: action,
+    style: destructive && _fullScreen
+        ? const material.ButtonStyle(
+            foregroundColor: WidgetStatePropertyAll(Color(0xffb42333)),
+            iconColor: WidgetStatePropertyAll(Color(0xffb42333)),
+          )
+        : null,
     leadingIcon: selected
         ? Icon(
             CupertinoIcons.check_mark,
             size: 16,
-            color: OsmiumMacTheme.brand(context),
+            color: _fullScreen
+                ? OsmiumMacTheme.brandLight
+                : OsmiumMacTheme.brand(context),
           )
         : icon == null
         ? null
@@ -612,14 +658,23 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
 
   Widget _submenu(String label, IconData icon, List<Widget> children) =>
       material.SubmenuButton(
-        leadingIcon: Icon(icon, size: 16),
+        leadingIcon: Icon(
+          icon,
+          size: 16,
+          color: _fullScreen ? const Color(0xff256099) : null,
+        ),
         menuChildren: children,
         child: Text(label),
       );
 
+  static const _panelWidth = 202.0;
+  static const _panelPadding = 6.0;
+
   Widget _controlCenter(List<Widget> menu) {
-    final dark = OsmiumMacTheme.isDark(context);
-    final brand = OsmiumMacTheme.brand(context);
+    final dark = !_fullScreen && OsmiumMacTheme.isDark(context);
+    final brand = _fullScreen
+        ? const Color(0xff0067c0)
+        : OsmiumMacTheme.brand(context);
     final theme = material.ThemeData(
       visualDensity: material.VisualDensity.compact,
       materialTapTargetSize: material.MaterialTapTargetSize.shrinkWrap,
@@ -629,40 +684,96 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       ),
       menuTheme: material.MenuThemeData(
         style: material.MenuStyle(
-          minimumSize: const WidgetStatePropertyAll(Size(222, 0)),
-          backgroundColor: WidgetStatePropertyAll(
-            dark ? const Color(0xff2c2c2c) : const Color(0xfffafafa),
+          minimumSize: WidgetStatePropertyAll(
+            Size(_fullScreen ? _panelWidth : 222, 0),
           ),
-          padding: const WidgetStatePropertyAll(EdgeInsets.all(4)),
+          elevation: _fullScreen ? const WidgetStatePropertyAll(12) : null,
+          surfaceTintColor: const WidgetStatePropertyAll(Color(0x00000000)),
+          backgroundColor: WidgetStatePropertyAll(
+            _fullScreen
+                ? const Color(0xffffffff)
+                : dark
+                ? const Color(0xff2c2c2c)
+                : const Color(0xfffafafa),
+          ),
+          padding: WidgetStatePropertyAll(
+            EdgeInsets.all(_fullScreen ? _panelPadding : 4),
+          ),
           shape: WidgetStatePropertyAll(
             RoundedRectangleBorder(
-              side: BorderSide(color: OsmiumMacTheme.cardStroke(context)),
-              borderRadius: BorderRadius.circular(8),
+              side: BorderSide(
+                color: _fullScreen
+                    ? const Color(0x24193450)
+                    : OsmiumMacTheme.cardStroke(context),
+              ),
+              borderRadius: BorderRadius.circular(_fullScreen ? 16 : 8),
             ),
           ),
         ),
       ),
       menuButtonTheme: material.MenuButtonThemeData(
         style: material.ButtonStyle(
-          minimumSize: const WidgetStatePropertyAll(Size(0, 34)),
+          minimumSize: WidgetStatePropertyAll(Size(0, _fullScreen ? 42 : 34)),
+          shape: _fullScreen
+              ? WidgetStatePropertyAll(
+                  RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                )
+              : null,
+          overlayColor: _fullScreen
+              ? WidgetStateProperty.resolveWith(
+                  (states) =>
+                      states.contains(WidgetState.hovered) ||
+                          states.contains(WidgetState.focused)
+                      ? const Color(0x160067c0)
+                      : null,
+                )
+              : null,
           padding: const WidgetStatePropertyAll(
             EdgeInsets.symmetric(horizontal: 12),
           ),
           textStyle: WidgetStatePropertyAll(
-            MacosTheme.of(context).typography.body,
+            MacosTheme.of(context).typography.body.copyWith(fontSize: 14),
           ),
         ),
       ),
     );
-    return material.Theme(
-      data: theme,
-      child: material.MenuAnchor(
-        alignmentOffset: const Offset(0, 4),
-        menuChildren: menu,
-        builder: (context, controller, _) => OsmiumButton(
+    final anchor = material.MenuAnchor(
+      consumeOutsideTap: _fullScreen,
+      alignmentOffset: const Offset(0, 4),
+      style: _fullScreen
+          ? const material.MenuStyle(
+              fixedSize: WidgetStatePropertyAll(
+                Size(_panelWidth, double.infinity),
+              ),
+            )
+          : null,
+      menuChildren: menu,
+      builder: (context, controller, _) {
+        void toggle() {
+          if (controller.isOpen) {
+            controller.close();
+          } else if (_fullScreen) {
+            // Open toward the center so the panel never covers the gear.
+            final dx = _controlPosition.value.x > 0
+                ? -_panelWidth - 10
+                : FloatingSessionControl._size + 10;
+            controller.open(position: Offset(dx, 0));
+          } else {
+            controller.open();
+          }
+        }
+
+        if (_fullScreen) {
+          return _FloatingControlButton(
+            open: controller.isOpen,
+            onPressed: toggle,
+          );
+        }
+        return OsmiumButton(
           secondary: true,
-          onPressed: () =>
-              controller.isOpen ? controller.close() : controller.open(),
+          onPressed: toggle,
           child: Row(
             mainAxisSize: MainAxisSize.min,
             spacing: 6,
@@ -671,8 +782,14 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
               Text(tr("控制中心")),
             ],
           ),
-        ),
-      ),
+        );
+      },
+    );
+    return material.Theme(
+      data: theme,
+      child: _fullScreen
+          ? FloatingSessionControl(position: _controlPosition, child: anchor)
+          : anchor,
     );
   }
 
@@ -694,6 +811,9 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   }
 
   Widget _toolbar() {
+    if (_fullScreen && _session.pointerCaptureActive) {
+      return const SizedBox.shrink();
+    }
     Localizations.localeOf(context);
     final streaming =
         _session.phase == SessionPhase.streaming &&
@@ -757,6 +877,16 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       }
     }
 
+    final clipboard = _showClipboardStatus ? _session.clipboard : null;
+    final clipboardStatus = clipboard == null
+        ? null
+        : ClipboardSessionStatus(
+            key: ObjectKey(clipboard),
+            clipboard: clipboard,
+            paused: _session.clipboardSharingPaused,
+            chooseFileDestination:
+                _session.platformBridge.chooseClipboardFileDestination,
+          );
     final menu = <Widget>[
       if (streaming) ...[
         if (!isExtended && displays.isNotEmpty)
@@ -858,6 +988,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
           ]),
         ],
         _submenu(tr("剪贴板"), CupertinoIcons.doc_on_clipboard, [
+          if (_fullScreen && clipboardStatus != null) clipboardStatus,
           _item(
             tr("{0}显示剪贴板同步状态", ['']),
             () => setState(() => _showClipboardStatus = !_showClipboardStatus),
@@ -915,16 +1046,29 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
             ),
           ),
         ]),
-        const material.Divider(height: 9),
+        if (!_fullScreen) const material.Divider(height: 9),
       ],
+      if (_fullScreen)
+        SizedBox(
+          width: _panelWidth - 2 * _panelPadding,
+          child: streaming
+              ? const material.Divider(height: 9, color: Color(0x18193450))
+              : null,
+        ),
       _item(
         _fullScreen ? tr("退出全屏") : tr("全屏视图"),
         () => _setFullScreen(!_fullScreen),
         icon: CupertinoIcons.fullscreen,
       ),
-      _item(tr("断开远程连接"), _close, icon: CupertinoIcons.power),
+      _item(
+        tr("断开远程连接"),
+        _close,
+        icon: CupertinoIcons.power,
+        destructive: true,
+      ),
     ];
 
+    if (_fullScreen) return _controlCenter(menu);
     final divider = OsmiumMacTheme.divider(context);
     return Container(
       height: 46,
@@ -1013,15 +1157,8 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
             ),
             const SizedBox(width: 8),
           ],
-          if ((_showClipboardStatus ? _session.clipboard : null)
-              case final clipboard?) ...[
-            ClipboardSessionStatus(
-              key: ObjectKey(clipboard),
-              clipboard: clipboard,
-              paused: _session.clipboardSharingPaused,
-              chooseFileDestination:
-                  _session.platformBridge.chooseClipboardFileDestination,
-            ),
+          if (clipboardStatus != null) ...[
+            clipboardStatus,
             const SizedBox(width: 6),
           ],
           _controlCenter(menu),
@@ -1169,7 +1306,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                         builder: (_, _) => _status(),
                       ),
                       Positioned(
-                        top: _fullScreen ? 52 : 12,
+                        top: 12,
                         left: 12,
                         right: 12,
                         child: ListenableBuilder(
@@ -1212,20 +1349,9 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                         ),
                       ),
                       if (_fullScreen)
-                        Positioned(
-                          top: 0,
-                          left: 0,
-                          right: 0,
-                          child: MouseRegion(
-                            onEnter: (_) => setState(() => _showToolbar = true),
-                            onExit: (_) => setState(() => _showToolbar = false),
-                            child: _showToolbar
-                                ? ListenableBuilder(
-                                    listenable: _session,
-                                    builder: (_, _) => _toolbar(),
-                                  )
-                                : const SizedBox(height: 10),
-                          ),
+                        ListenableBuilder(
+                          listenable: _session,
+                          builder: (_, _) => _toolbar(),
                         ),
                     ],
                   ),
@@ -1233,6 +1359,120 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
               ],
             ),
           ),
+  );
+}
+
+class _FloatingControlButton extends StatefulWidget {
+  const _FloatingControlButton({required this.open, required this.onPressed});
+  final bool open;
+  final VoidCallback onPressed;
+
+  @override
+  State<_FloatingControlButton> createState() => _FloatingControlButtonState();
+}
+
+class _FloatingControlButtonState extends State<_FloatingControlButton> {
+  bool _hovered = false;
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = widget.open || _hovered || _pressed;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Listener(
+        onPointerDown: (_) => setState(() => _pressed = true),
+        onPointerUp: (_) => setState(() => _pressed = false),
+        onPointerCancel: (_) => setState(() => _pressed = false),
+        child: AnimatedOpacity(
+          key: const ValueKey('control-opacity'),
+          opacity: active ? 1 : 0.4,
+          duration: const Duration(milliseconds: 160),
+          curve: Curves.easeOut,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              color: const Color(0xffffffff),
+              border: Border.all(
+                color: active
+                    ? const Color(0xff72b5f3)
+                    : const Color(0xffc8d4df),
+              ),
+              boxShadow: [
+                const BoxShadow(
+                  color: Color(0x40142334),
+                  blurRadius: 7,
+                  offset: Offset(0, 2),
+                ),
+                if (active)
+                  const BoxShadow(color: Color(0x405dbfff), blurRadius: 10),
+              ],
+            ),
+            child: material.IconButton(
+              key: const ValueKey('floating-control-center'),
+              onPressed: widget.onPressed,
+              style: material.IconButton.styleFrom(
+                foregroundColor: const Color(0xff20354c),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                padding: EdgeInsets.zero,
+              ),
+              icon: Icon(
+                CupertinoIcons.gear_alt,
+                size: 22,
+                semanticLabel: tr("控制中心"),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Only the button participates in hit testing. Even when docked against a
+/// side, it leaves the edge free for games that pan the camera there.
+class FloatingSessionControl extends StatelessWidget {
+  const FloatingSessionControl({
+    super.key,
+    required this.position,
+    required this.child,
+  });
+
+  final ValueNotifier<Alignment> position;
+  final Widget child;
+  static const _size = 38.0;
+
+  @override
+  Widget build(BuildContext context) => SafeArea(
+    minimum: const EdgeInsets.all(16),
+    child: LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth - _size;
+        final height = constraints.maxHeight - _size;
+        return ValueListenableBuilder(
+          valueListenable: position,
+          builder: (_, alignment, button) =>
+              Align(alignment: alignment, child: button),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            dragStartBehavior: DragStartBehavior.down,
+            onPanUpdate: (event) {
+              if (width <= 0 || height <= 0) return;
+              final current = position.value;
+              position.value = Alignment(
+                (current.x + 2 * event.delta.dx / width).clamp(-1.0, 1.0),
+                (current.y + 2 * event.delta.dy / height).clamp(-1.0, 1.0),
+              );
+            },
+            child: SizedBox.square(dimension: _size, child: child),
+          ),
+        );
+      },
+    ),
   );
 }
 

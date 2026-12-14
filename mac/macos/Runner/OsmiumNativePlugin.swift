@@ -265,6 +265,7 @@ final class OsmiumNativePlugin: NSObject, FlutterPlugin {
   private let clipboardFiles = FinderClipboardFiles()
   private var video: VideoTexture?
   private var mouseMonitor: Any?
+  private var bottomEdgeMonitor: Any?
   private var systemKeyTap: CFMachPort?
   private var systemKeySource: CFRunLoopSource?
   private var interceptedKeys: [Int64: Int] = [:]
@@ -869,6 +870,34 @@ final class OsmiumNativePlugin: NSObject, FlutterPlugin {
     return "data:image/jpeg;base64," + out.base64EncodedString()
   }
 
+  // Some macOS versions still reveal the Dock under sustained edge pressure
+  // with .hideDock. Keep only the local cursor off that edge. Flutter receives
+  // the original event, including button state and relative motion.
+  func setFullscreenEdgeGuard(_ enabled: Bool) {
+    if let monitor = bottomEdgeMonitor {
+      NSEvent.removeMonitor(monitor)
+      bottomEdgeMonitor = nil
+    }
+    guard enabled else { return }
+    bottomEdgeMonitor = NSEvent.addLocalMonitorForEvents(matching: [
+      .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged
+    ]) { [weak self] event in
+      guard let self, self.mouseMonitor == nil, NSApp.isActive,
+            let window = self.window, window.isKeyWindow, event.window === window,
+            window.styleMask.contains(.fullScreen), let screen = window.screen else { return event }
+      let frame = screen.frame
+      // Use the live location so queued motion cannot pull the cursor back
+      // after it has moved away or crossed to another display.
+      let point = NSEvent.mouseLocation
+      let limit = frame.minY + 4  // logical points, see remotePointerY in Dart
+      guard point.y < limit, frame.contains(point),
+            let primary = NSScreen.screens.first else { return event }
+      // AppKit uses a bottom-left origin; Quartz uses the primary display's top left.
+      CGWarpMouseCursorPosition(CGPoint(x: point.x, y: primary.frame.maxY - limit))
+      return event
+    }
+  }
+
   private func setPointerCapture(_ enabled: Bool) -> Bool {
     if !enabled {
       guard let monitor = mouseMonitor else { return false }
@@ -1012,6 +1041,7 @@ final class OsmiumNativePlugin: NSObject, FlutterPlugin {
   }
 
   func closeSessionResources() {
+    setFullscreenEdgeGuard(false)
     lostFocus()
     _ = setSystemKeyCapture(false)
     setPreventSleep(false)
@@ -1106,6 +1136,7 @@ final class OsmiumNativePlugin: NSObject, FlutterPlugin {
 
   deinit {
     NotificationCenter.default.removeObserver(self)
+    setFullscreenEdgeGuard(false)
     gamepadTimer?.invalidate()
     _ = setSystemKeyCapture(false)
     video?.close()
