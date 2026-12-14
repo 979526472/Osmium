@@ -107,7 +107,7 @@ namespace osmium
 
         int ReceiveEncrypted(
             std::vector<uint8_t>& outPlaintext,
-            int timeoutMs);
+            int timeoutMs, OsmiumTransport* handoff = nullptr);
 
         void Close();
 

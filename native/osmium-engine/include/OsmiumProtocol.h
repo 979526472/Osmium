@@ -145,7 +145,8 @@ namespace osmium::proto
         Decline = 3,
         RelayKeepalive = 4,
         ReturnToRelay = 5,
-        ProbeReady = 6
+        ProbeReady = 6,
+        DirectCommitted = 7
     };
 
     constexpr uint8_t kAudioFlagStreamStart = 0x01;

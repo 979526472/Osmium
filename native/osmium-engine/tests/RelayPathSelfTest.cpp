@@ -34,10 +34,89 @@ namespace
         if (paced && verified) assert(now >= 3000);
         return verified;
     }
+
+    enum class Reply { Echo, Stale, Lost, Commit, WrongToken, Legacy, Relay };
+
+    bool RunStandby(Reply reply, uint64_t& now)
+    {
+        using namespace osmium;
+        const uint8_t token[16]{1};
+        proto::P2pStandbyPayload peer{};
+        bool sent = false;
+        uint8_t serial = 0;
+        return relaypath::HoldDirectStandby(
+            [&] { return now; },
+            [&](const proto::P2pStandbyPayload& outgoing)
+            {
+                if (reply == Reply::Legacy) assert(!outgoing.ready);
+                peer = outgoing;
+                peer.hdr.type = static_cast<uint8_t>(proto::AppPacketType::P2pPathProbe);
+                if (reply == Reply::Legacy) peer.hdr.flags = 0;
+                const auto ack = static_cast<uint8_t>(outgoing.hdr.reserved);
+                const auto echo = reply == Reply::Stale && ack > 1 ? 1 : ack;
+                peer.hdr.reserved = static_cast<uint16_t>((echo << 8) | ++serial);
+                sent = true;
+            },
+            [&](std::vector<uint8_t>& bytes, bool switching)
+            {
+                now += 40;
+                if (switching && (reply == Reply::Commit || reply == Reply::WrongToken))
+                {
+                    if (now < 1600) return 0;
+                    proto::P2pUpgradeHeader msg{};
+                    msg.hdr.type = static_cast<uint8_t>(proto::AppPacketType::P2pUpgradeControl);
+                    msg.op = static_cast<uint8_t>(proto::P2pUpgradeOp::DirectCommitted);
+                    msg.roundId = 1;
+                    msg.probeToken[0] = reply == Reply::Commit ? 1 : 2;
+                    bytes.resize(sizeof(msg));
+                    std::memcpy(bytes.data(), &msg, sizeof(msg));
+                }
+                else
+                {
+                    if (!sent || (reply == Reply::Lost && now >= 80 && now < 320)) return 0;
+                    sent = false;
+                    bytes.resize(sizeof(peer));
+                    std::memcpy(bytes.data(), &peer, sizeof(peer));
+                }
+                return static_cast<int>(bytes.size());
+            },
+            [] { return true; }, [&] { return now < 4500; }, [](uint64_t) {},
+            reply == Reply::Relay ? nullptr : token);
+    }
+
+    void CheckHandoff()
+    {
+        using namespace osmium;
+        for (auto reply : {Reply::Echo, Reply::Lost, Reply::Commit, Reply::Relay})
+        {
+            uint64_t now = 0;
+            assert(RunStandby(reply, now));
+            if (reply == Reply::Lost) assert(now >= 620);
+            if (reply == Reply::Commit) assert(now == 1600);
+        }
+        for (auto reply : {Reply::Legacy, Reply::Stale, Reply::WrongToken})
+        {
+            uint64_t now = 0;
+            assert(!RunStandby(reply, now));
+            assert(now < 4500);
+        }
+
+        uint8_t token[16]{1};
+        unsigned elapsed = 0, lastSent = 0;
+        relaypath::AnnounceDirectCommit(1, token,
+            [&](const proto::P2pUpgradeHeader& msg)
+            {
+                assert(msg.probeToken[0] == 1 && msg.roundId == 1);
+                lastSent = elapsed;
+            },
+            [&](unsigned ms) { elapsed += ms; return elapsed >= 1600; });
+        assert(lastSent >= 1500 && elapsed == 1600);
+    }
 }
 
 int main()
 {
+    CheckHandoff();
     assert(RunProbe(0, true));
     assert(RunProbe(5, true));
     assert(!RunProbe(6, true));

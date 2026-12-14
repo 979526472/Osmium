@@ -3734,6 +3734,7 @@ namespace osmium
         {
             std::lock_guard<std::mutex> pl(m_PeerAddrMutex);
             if (from.ss_family != m_PeerDirectAddr.ss_family) return;
+            if (m_QualityProbe && IsSameAddr(from, m_PeerDirectAddr)) return;
             oldEp = SockAddrToString(m_PeerDirectAddr);
             newEp = SockAddrToString(from);
             changed = (oldEp != newEp);
@@ -3758,6 +3759,9 @@ namespace osmium
                 }
             }
         }
+        // Keep probes unconnected until the first session packet. Disconnecting
+        // a UDP socket during handoff can release its verified ephemeral port.
+        if (m_QualityProbe) return;
         if (connect(sock, reinterpret_cast<const sockaddr*>(&from), fromLen) == 0)
         {
             m_UdpConnected.store(true, std::memory_order_release);
@@ -3773,7 +3777,7 @@ namespace osmium
         }
     }
 
-    int OsmiumTransport::ReceiveEncrypted(std::vector<uint8_t>& outPlaintext, int timeoutMs)
+    int OsmiumTransport::ReceiveEncrypted(std::vector<uint8_t>& outPlaintext, int timeoutMs, OsmiumTransport* handoff)
     {
         if (m_Closed.load()) return -1;
         if (m_RelayRebinding.load(std::memory_order_acquire)) return 0;
@@ -4000,6 +4004,21 @@ namespace osmium
 
             if (m_RelayMode.load(std::memory_order_acquire) ||
                 m_ActiveSock.load(std::memory_order_acquire) != activeSock) return 0;
+            // The peer may already be using the session key on this socket.
+            // Ignore its media without feeding it to the probe decoder or starving the standby timer.
+            if (handoff && static_cast<size_t>(n) != sizeof(proto::EncryptedFrameHeader) + sizeof(proto::P2pStandbyPayload))
+            {
+                if (static_cast<size_t>(n) == sizeof(proto::EncryptedFrameHeader) + sizeof(proto::P2pUpgradeHeader) &&
+                    (udpConn || from.ss_family == m_PeerDirectAddr.ss_family) &&
+                    handoff->DecryptFrame(buf, static_cast<size_t>(n), outPlaintext, false) &&
+                    relaypath::IsDirectCommit(outPlaintext, m_SessionToken))
+                {
+                    // Roaming may change the source port between the last echo and the commit.
+                    if (!udpConn) AdoptPeerAddress(activeSock, from, fromLen, true);
+                    return static_cast<int>(outPlaintext.size());
+                }
+                return 0;
+            }
             bool decoded = false;
             if (m_EncryptionEnabled.load(std::memory_order_acquire))
             {
@@ -4313,13 +4332,14 @@ namespace osmium
             const bool readyToLeaveRelay = fromRoute == static_cast<int32_t>(TransportRoute::CloudRelay);
             const bool shouldPromote = relaypath::HoldDirectStandby(
                 [] { return NowMillis(); },
-                [&](bool ready)
+                [&](const proto::P2pStandbyPayload& packet)
                 {
-                    proto::P2pStandbyPayload packet{};
-                    packet.ready = ready;
                     probe.SendRawEncrypted(proto::AppPacketType::P2pPathProbe, &packet, sizeof(packet));
                 },
-                [&](std::vector<uint8_t>& received) { return probe.ReceiveEncrypted(received, 40); },
+                [&](std::vector<uint8_t>& received, bool switching)
+                {
+                    return probe.ReceiveEncrypted(received, 40, switching ? this : nullptr);
+                },
                 [&]
                 {
                     if (fromRoute == static_cast<int32_t>(TransportRoute::PublicIPv6) &&
@@ -4329,7 +4349,8 @@ namespace osmium
                 },
                 [&] { return !m_Closed.load(std::memory_order_acquire) &&
                              !probe.m_ProbeCancelled.load() && GetTransportRoute() == fromRoute; },
-                [&](uint64_t seen) { m_DirectStandbyRxMs.store(seen, std::memory_order_relaxed); });
+                [&](uint64_t seen) { m_DirectStandbyRxMs.store(seen, std::memory_order_relaxed); },
+                readyToLeaveRelay ? nullptr : probe.m_SessionToken);
             m_DirectStandbyRxMs.store(0, std::memory_order_relaxed);
             return shouldPromote;
         }
@@ -4611,7 +4632,7 @@ namespace osmium
 
     bool OsmiumTransport::PromoteFromProbeTransport(OsmiumTransport& probe, int32_t fromRoute, uint16_t round)
     {
-        std::lock_guard<std::mutex> lock(m_UpgradeMutex);
+        std::unique_lock<std::mutex> lock(m_UpgradeMutex);
         if (m_UpgradeDeclined || m_UpgradeStop || m_Closed.load(std::memory_order_acquire) || IsLanPath() ||
             probe.m_ProbeCancelled.load(std::memory_order_acquire) ||
             (m_RelayPreferred && fromRoute == static_cast<int32_t>(TransportRoute::CloudRelay)) ||
@@ -4627,13 +4648,6 @@ namespace osmium
         portmap::PortMapResult wonPortMap;
         SOCKET wonSock = probe.DetachWinningDirectSocket(peerAddr, peerLen, wonRoute, wonLocalPort, wonPortMap);
         if (wonSock == INVALID_SOCKET) return false;
-
-
-        {
-            sockaddr_storage none{};
-            none.ss_family = peerAddr.ss_family;
-            connect(wonSock, reinterpret_cast<const sockaddr*>(&none), peerLen);
-        }
 
         {
             std::lock_guard<std::mutex> pl(m_PeerAddrMutex);
@@ -4655,7 +4669,7 @@ namespace osmium
         if (m_PortMap.mapped) portmap::UnmapUdp(m_PortMap);
         m_PortMap = wonPortMap;
         m_ActiveLocalPort.store(wonLocalPort, std::memory_order_release);
-        m_UdpConnected.store(false, std::memory_order_release);
+        m_UdpConnected.store(probe.m_UdpConnected.load(), std::memory_order_release);
         m_LastAuthRxMs.store(NowMillis(), std::memory_order_relaxed);
         m_ActiveSock.store(wonSock, std::memory_order_release);
         const auto now = NowMillis();
@@ -4675,12 +4689,27 @@ namespace osmium
             StartKcp();
         }
 
-
         proto::PingPongPayload ping{};
         ping.hdr.type = static_cast<uint8_t>(proto::AppPacketType::Ping);
         ping.timestampUs = NowMicros();
         SendRawEncrypted(proto::AppPacketType::Ping, &ping, sizeof(ping));
         SendRawEncrypted(proto::AppPacketType::Ping, &ping, sizeof(ping));
+
+        if (UsesPersistentRoutes() && fromRoute != static_cast<int32_t>(TransportRoute::CloudRelay))
+        {
+            relaypath::AnnounceDirectCommit(round, probe.m_SessionToken,
+                [&](const proto::P2pUpgradeHeader& commit)
+                {
+                    SendRawEncrypted(proto::AppPacketType::P2pUpgradeControl, &commit, sizeof(commit));
+                },
+                [&](unsigned ms)
+                {
+                    return m_UpgradeCv.wait_for(lock, std::chrono::milliseconds(ms), [&] {
+                        return m_UpgradeStop || m_Closed.load() || m_RelayMode.load() ||
+                            m_ActiveSock.load() != wonSock || m_LastAuthRxMs.load() > now;
+                    });
+                });
+        }
 
         const char* routeLabel = wonRoute == 1
                                      ? "LAN-IPv4 Direct"
