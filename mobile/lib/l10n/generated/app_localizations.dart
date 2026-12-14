@@ -1619,6 +1619,8 @@ abstract class AppLocalizations {
   /// **'Reconnect'**
   String get reconnect;
 
+  String get resumeInterruptedSession;
+
   String get reconnectingNetwork;
 
   String get waitForPairedLan;

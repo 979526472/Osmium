@@ -75,6 +75,11 @@ class PortMappingClient {
     _packets ??= channel.portPacketStream.listen(_onPacket);
   }
 
+  List<PortMappingRule> get activeRules => [
+    for (final mapping in _mappings.values)
+      if (mapping.listening && !mapping.stopped) mapping.rule,
+  ];
+
   bool isEnabled(String ruleId) {
     final mapping = _mappings[ruleId];
     return mapping != null && mapping.listening;

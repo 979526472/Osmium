@@ -68,15 +68,36 @@ internal sealed class LanChannel : IDisposable
         string? expectedFingerprint, CancellationToken cancellation)
     {
         var networks = LanNetwork.GetInterfaces();
-        var network = networks.Where(item => item.Reaches(target.Address)).OrderByDescending(item => item.Mask).FirstOrDefault();
-        if (network.Address is null || networks.Any(item => item.Address.Equals(target.Address)))
+        var candidates = networks.Where(item => item.Reaches(target.Address))
+            .OrderByDescending(item => item.Mask).DistinctBy(item => (item.Index, item.Address)).ToArray();
+        if (candidates.Length == 0 || networks.Any(item => item.Address.Equals(target.Address)))
             throw new LanRemoteException("Lan_ErrorAddress");
 
+        for (int i = 0; i < candidates.Length - 1; i++)
+        {
+            using var probe = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            probe.CancelAfter(Math.Min(1200, 3400 / candidates.Length));
+            try
+            {
+                return await ConnectOnAsync(candidates[i], target, identity, expectedFingerprint, probe.Token)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (!cancellation.IsCancellationRequested &&
+                ex is not LanRemoteException && ex is SocketException or IOException or OperationCanceledException) { }
+        }
+        return await ConnectOnAsync(candidates[^1], target, identity, expectedFingerprint, cancellation)
+            .ConfigureAwait(false);
+    }
+
+    private static async Task<LanChannel> ConnectOnAsync(LanNetwork.Interface network, IPEndPoint target,
+        X509Certificate2 identity, string? expectedFingerprint, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
         var client = new TcpClient(AddressFamily.InterNetwork) { NoDelay = true };
         SslStream? stream = null;
         try
         {
-            client.Client.Bind(new IPEndPoint(network.Address, 0));
+            network.Bind(client.Client);
             await client.ConnectAsync(target, cancellation).ConfigureAwait(false);
             stream = new SslStream(client.GetStream());
             bool pinMismatch = false;

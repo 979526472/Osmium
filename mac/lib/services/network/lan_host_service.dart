@@ -167,10 +167,10 @@ class LanHostService extends ChangeNotifier {
     try {
       final ip = socket.remoteAddress.address;
       if (!_accepting || _clients.length >= 6 || !_connections.allow(ip)) return;
-      final (network, _) = LanNetwork.endpoint(ip, socket.remotePort);
-      if (socket.address.address != '0.0.0.0' && socket.address.address != network.localAddress.address) {
-        return;
-      }
+      final (candidates, _) = LanNetwork.candidates(ip, socket.remotePort);
+      final network = socket.address.address == '0.0.0.0'
+          ? candidates.first
+          : candidates.firstWhere((n) => socket.address.address == n.localAddress.address);
       socket.setOption(SocketOption.tcpNoDelay, true);
       tls = LanTls(socket);
       _clients.add(tls);

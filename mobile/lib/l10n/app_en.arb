@@ -312,6 +312,7 @@
   "waitingForTheFirstFrame": "Waiting for the first frame",
   "connectionLost": "Connection lost",
   "reconnect": "Reconnect",
+  "resumeInterruptedSession": "Resume interrupted connection",
   "reconnectingNetwork": "Connection lost. Reconnecting…",
   "waitForPairedLan": "Waiting for the paired device to return to the local network…",
   "weakNetworkNotice": "Unstable network. Video and input may be delayed.",

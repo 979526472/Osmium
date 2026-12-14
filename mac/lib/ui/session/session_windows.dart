@@ -4,6 +4,7 @@ import 'dart:isolate';
 import 'dart:ui' show IsolateNameServer;
 
 import 'package:flutter/services.dart';
+import 'package:osmium_network/session_hint.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../core/models/account_models.dart';
@@ -202,6 +203,14 @@ class SessionWindows {
       case 'token':
         return await _app.refreshLtokenForRemoteConnect() ??
             _app.accountService.currentLtoken;
+      case 'markActive':
+        window.hint ??= SessionHint(window.target, SessionHint.scope(window.owner.$1, window.owner.$2),
+            value != false || window.request.viewOnly, null)..begin();
+        return null;
+      case 'clearActive':
+        window.hint?.finish();
+        window.hint = null;
+        return null;
       case 'history':
         final req = window.request;
         await _app.recordConnectionHistory(
@@ -235,6 +244,7 @@ class SessionWindows {
 
   void _detach(_Window window) {
     if (!_current(window)) return;
+    window.hint?.finish();
     _windows.remove(window.target);
     IsolateNameServer.removePortNameMapping(window.portName);
     window.port.close();
@@ -265,6 +275,7 @@ class SessionWindows {
 class _Window {
   _Window(this.target, this.request, this.portName, this.port, this.owner);
   final (String?, String) owner;
+  SessionHint? hint;
   final String target;
   final SessionConnectRequest request;
   final String portName;

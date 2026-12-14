@@ -477,7 +477,7 @@ public sealed partial class RemoteSessionWindow : Window
             _linkInterruptedSince = now - silentMs;
             _linkInterrupted = true;
             _smartMouseStatus = null;
-            if (_smartMousePointerCaptured) ReleaseHeldRemoteInput(includeKeys: true);
+            ReleaseHeldRemoteInput(includeKeys: true);
             SyncKeyboardHookAndCursorCapture();
         }
 
@@ -489,7 +489,15 @@ public sealed partial class RemoteSessionWindow : Window
             return;
         }
 
-        if (route == 1 && silentMs >= 5000 && RecoverInterruptedLan()) return;
+        int recoveryLimit = route switch
+        {
+            1 => 5000,
+            4 => CloudRelayTransport.RecoveryTimeoutSeconds * 1000,
+            _ when _relaySwitchPending => 30000,
+            _ when Continuation?.Recovery.RecentlyChanged == true => 8000,
+            _ => 18000
+        };
+        if (silentMs >= recoveryLimit && RecoverInterruptedStream()) return;
         long elapsedSeconds = (now - _linkInterruptedSince) / 1000;
         int limitSeconds = route == 4 ? CloudRelayTransport.RecoveryTimeoutSeconds :
             _launchArgs.AutomaticVideoRecovery && App.Engine.SettingsService.Settings.AutomaticRelayFallback ? 35 : 20;
@@ -702,7 +710,7 @@ public sealed partial class RemoteSessionWindow : Window
 
     private void UiTimer_Tick(DispatcherQueueTimer sender, object args)
     {
-        if (_isClosed) return;
+        if (_isClosed || _remoteSessionEnded || CheckStreamHealth()) return;
         UpdateDesktopPair();
         CheckSessionVirtualDisplayRequestTimeout();
         if (WaitingForDisplaySwitch && Environment.TickCount64 >= _displaySwitchDeadline && !_desktopPairRequested)

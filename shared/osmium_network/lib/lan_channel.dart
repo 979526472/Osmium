@@ -144,8 +144,25 @@ class LanChannel {
   ]);
 
   static Future<LanChannel> open(LanIdentity identity, String address, int port, {String? pin}) async {
-    final (network, host) = LanNetwork.endpoint(address, port);
-    const timeout = Duration(seconds: 4);
+    final (networks, host) = LanNetwork.candidates(address, port);
+    for (final network in networks) {
+      final last = identical(network, networks.last);
+      final timeout = last
+          ? const Duration(seconds: 4)
+          : Duration(milliseconds: (3400 ~/ networks.length).clamp(200, 1200));
+      try {
+        return await _openOn(identity, network, host, port, pin, timeout);
+      } on SocketException {
+        if (last) rethrow;
+      } on TimeoutException {
+        if (last) rethrow;
+      }
+    }
+    throw LanError.unavailable;
+  }
+
+  static Future<LanChannel> _openOn(LanIdentity identity, LanNetwork network,
+      InternetAddress host, int port, String? pin, Duration timeout) async {
     const protocol = 'osmium-lan/1';
     final socket = await RawSocket.connect(
       host,

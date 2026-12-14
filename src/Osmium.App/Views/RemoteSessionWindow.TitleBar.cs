@@ -988,6 +988,7 @@ public sealed partial class RemoteSessionWindow : Window
         if (_launchArgs.IsLan && !IsViewOnly) StartAuxTransferAfterSessionReady();
         if (!_sessionClock.IsRunning) _sessionClock.Restart();
         UpdateOsdDisplay();
+        RestoreContinuation();
     }
 
     private void NotifyClientReadyForMutualConfirm()
@@ -1011,19 +1012,36 @@ public sealed partial class RemoteSessionWindow : Window
         if (!string.Equals(sessionId, _launchArgs.SessionId, StringComparison.Ordinal)) return;
         DispatcherQueue.TryEnqueue(() =>
         {
-            if (_launchArgs.IsLan && reason == P2PCoordinator.LanPathLost && RecoverInterruptedLan()) return;
+            if ((reason is P2PCoordinator.LanPathLost or SignalingClient.PeerOfflineReason or
+                    "Client connection timed out" or "HOST_VIDEO_STALLED" or "NETWORK_PATH_LOST") &&
+                RecoverInterruptedStream()) return;
             HandleRemoteSessionEnded(reason);
         });
     }
 
     internal bool ReconnectAfterNetworkLoss { get; private set; }
 
-    private bool RecoverInterruptedLan()
+    private bool RecoverInterruptedStream()
     {
-        if (_isClosed || _remoteSessionEnded || !_firstVideoFrameSeen ||
-            !_sessionMutuallyEstablished || CurrentVideoRoute != 1) return false;
+        if (_isClosed || _remoteSessionEnded || Continuation is not { } state ||
+            (!_launchArgs.IsLan && state.Recovery.Expired) || (!_firstVideoFrameSeen && ++state.StartFailures > 3)) return false;
+        state.Recovery.Begin();
+        state.Recovery.RelayPinned |= CurrentVideoRoute == 4;
+        if (_firstVideoFrameSeen)
+        {
+            state.Fullscreen = _isFullscreen;
+            state.Immersive = _isImmersiveFullscreen;
+            state.Mappings = PortMapping?.ActiveRules() ?? [];
+            SaveSessionProfile();
+        }
+        ReleaseHeldRemoteInput(includeKeys: true);
+        if (_clientHandle != IntPtr.Zero)
+        {
+            try { NativeMethods.Osmium_ClientMarkInterrupted(_clientHandle); }
+            catch (EntryPointNotFoundException) { }
+        }
         ReconnectAfterNetworkLoss = true;
-        HandleRemoteSessionEnded(P2PCoordinator.LanPathLost);
+        HandleRemoteSessionEnded("NETWORK_PATH_LOST");
         return true;
     }
 

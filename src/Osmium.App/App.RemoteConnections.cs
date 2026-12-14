@@ -17,13 +17,15 @@ public partial class App
         bool SameOwner() => pairedLan || owner == (Engine.AccountService.IsLoggedIn,
             Engine.AccountService.CurrentUserId, Engine.SettingsService.Settings.SignalingServerUrl);
         bool recovering = false;
+        using var recovery = new SessionRecovery();
+        using var continuity = new RemoteSessionWindow.Continuity(recovery);
         while (!cancellation.IsCancellationRequested && SameOwner())
         {
             var stage = recovering
                 ? LocalizationService.GetString(pairedLan ? "Conn_WaitForPairedLan" : "Conn_ReconnectingNetwork")
                 : initialStage;
             if (!await RunConnectionWindowAsync(targetName, connect, heading, stage, cancellation,
-                    recovering, SameOwner)) return;
+                    recovering, pairedLan, SameOwner, continuity)) return;
             recovering = true;
         }
     }
@@ -31,13 +33,14 @@ public partial class App
     private async Task<bool> RunConnectionWindowAsync(string targetName,
         Func<ClientConnectUiSink, CancellationToken, Task<(bool Success, string Message)>> connect,
         string? heading, string? initialStage, CancellationToken cancellation, bool recovering,
-        Func<bool> sameOwner)
+        bool pairedLan, Func<bool> sameOwner, RemoteSessionWindow.Continuity continuity)
     {
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         var token = lifetime.Token;
         if (token.IsCancellationRequested) return false;
 
-        var window = new RemoteSessionWindow(targetName, heading, initialStage);
+        var recovery = continuity.Recovery;
+        var window = new RemoteSessionWindow(targetName, heading, initialStage) { Continuation = continuity };
         lock (_remoteWindowsLock) _connectionWindows.Add(window);
 
         void CancelPendingConnection(object sender, WindowEventArgs args)
@@ -66,16 +69,20 @@ public partial class App
         {
             window.Activate();
             shown = true;
-            var started = Environment.TickCount64;
             int attempt = 0;
             int cooldownMs = 0;
             while (true)
             {
                 if (recovering)
                 {
-                    window.ReportConnectionStage(initialStage!, null);
-                    int delay = (attempt++) switch { 0 => 500, 1 => 1200, 2 => 2500, _ => 5000 };
-                    await Task.Delay(Math.Max(delay, cooldownMs), token);
+                    recovery.Begin();
+                    window.ReportConnectionStage(LocalizationService.GetString(
+                        pairedLan ? "Conn_WaitForPairedLan" : "Conn_ReconnectingNetwork"), null);
+                    if (!await recovery.WaitAsync(attempt++, cooldownMs, pairedLan, token))
+                    {
+                        window.ShowConnectionFailure(LocalizationService.GetString("Conn_Timeout"));
+                        return false;
+                    }
                     if (!sameOwner() || token.IsCancellationRequested || window.IsClosed)
                     {
                         if (!window.IsClosed) TryCloseRemoteWindow(window);
@@ -86,15 +93,18 @@ public partial class App
                 var sink = new ClientConnectUiSink
                 {
                     Recovering = recovering,
+                    Recovery = recovery,
+                    NetworkRevision = recovery.Revision,
                     Stage = window.ReportConnectionStage,
                     LaunchSessionAsync = args => LaunchRemoteSessionWindowAsync(args, window, token)
                 };
                 var (success, message) = await connect(sink, token);
                 if (token.IsCancellationRequested) return false;
                 if (window.IsClosed) return window.ReconnectAfterNetworkLoss;
-                if (recovering && !success && !window.HasAttachedSession && sink.RetryDelayMs is int delayMs &&
-                    Environment.TickCount64 - started + delayMs < 75_000)
+                if (!success && !window.HasAttachedSession && sink.RetryDelayMs is int delayMs &&
+                    (pairedLan || !recovery.Expired) && delayMs < 180000)
                 {
+                    recovering = true;
                     cooldownMs = delayMs;
                     continue;
                 }

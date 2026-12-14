@@ -7,6 +7,7 @@ import 'package:ffi/ffi.dart';
 
 import 'aux_channel.dart';
 import 'received_file_folders.dart';
+import 'workspace_partial.dart';
 
 final _random = Random.secure();
 
@@ -16,9 +17,16 @@ String workspaceFileSuffix() => List.generate(
 ).join();
 
 class WorkspaceFileSink implements AuxWorkspaceFile {
-  WorkspaceFileSink(this.target, this.verify, this.permission, this.finished)
-    : temporary = _temporary(target) {
-    temporary.createSync(exclusive: true);
+  WorkspaceFileSink(this.target, this.verify, this.permission, this.finished,
+      {this.ticket, this.size = 0, int start = 0}) {
+    final saved = WorkspacePartial.take(ticket, target, size, start);
+    if (saved != null) {
+      temporary = saved.temporary;
+      _file = saved.handle;
+      _finishReceipt = ReceivedFileFolders.begin(target);
+      return;
+    }
+    temporary = _temporary(target)..createSync(exclusive: true);
     try {
       _file = temporary.openSync(mode: FileMode.writeOnly);
       _finishReceipt = ReceivedFileFolders.begin(target);
@@ -32,7 +40,9 @@ class WorkspaceFileSink implements AuxWorkspaceFile {
   final void Function() verify;
   final bool Function() permission;
   final void Function(bool committed) finished;
-  final File temporary;
+  late final File temporary;
+  final String? ticket;
+  final int size;
   late final RandomAccessFile _file;
   late final void Function(bool) _finishReceipt;
   Future<void>? _writing;
@@ -94,6 +104,14 @@ class WorkspaceFileSink implements AuxWorkspaceFile {
     if (_committing) return; // commit will observe cancellation and clean up
     try {
       await _writing;
+      if (ticket != null) {
+        final partial = WorkspacePartial(target, temporary, _file, size, await _file.position());
+        if (partial.park(ticket)) {
+          _finishReceipt(false);
+          finished(false);
+          return;
+        }
+      }
     } on Exception {
       // A failed write still needs its temporary file removed.
     }

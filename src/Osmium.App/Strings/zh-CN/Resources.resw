@@ -369,6 +369,8 @@
   <data name="Conn_VersionTimeout" xml:space="preserve"><value>版本兼容性校验超时</value></data>
   <data name="Conn_BridgeTimeout" xml:space="preserve"><value>建立连接搭桥超时</value></data>
   <data name="Conn_Punching" xml:space="preserve"><value>正在建立直连通道...</value></data>
+  <data name="Conn_RecoveryElapsed" xml:space="preserve"><value>正在恢复连接，已等待{0}秒</value></data>
+  <data name="Conn_ResumeInterrupted" xml:space="preserve"><value>恢复上次中断的连接 - {0}</value></data>
   <data name="Conn_ReconnectingNetwork" xml:space="preserve"><value>网络已中断，正在重新连接…</value></data>
   <data name="Conn_WaitForPairedLan" xml:space="preserve"><value>正在等待已配对设备回到局域网…</value></data>
   <data name="Conn_PunchFailed" xml:space="preserve"><value>连接通道建立失败（直连与云端中继均不可达）</value></data>

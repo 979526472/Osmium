@@ -369,6 +369,8 @@
   <data name="Conn_VersionTimeout" xml:space="preserve"><value>Version compatibility check timed out</value></data>
   <data name="Conn_BridgeTimeout" xml:space="preserve"><value>Timed out establishing connection bridge</value></data>
   <data name="Conn_Punching" xml:space="preserve"><value>Establishing direct channel...</value></data>
+  <data name="Conn_RecoveryElapsed" xml:space="preserve"><value>Reconnecting, {0}s elapsed</value></data>
+  <data name="Conn_ResumeInterrupted" xml:space="preserve"><value>Resume interrupted connection - {0}</value></data>
   <data name="Conn_ReconnectingNetwork" xml:space="preserve"><value>Connection lost. Reconnecting…</value></data>
   <data name="Conn_WaitForPairedLan" xml:space="preserve"><value>Waiting for the paired device to return to the local network…</value></data>
   <data name="Conn_PunchFailed" xml:space="preserve"><value>Failed to establish connection (direct and cloud relay unavailable)</value></data>

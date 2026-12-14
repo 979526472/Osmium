@@ -330,9 +330,18 @@ public sealed partial class FileTransferPage : Page
         RefreshControls();
         try
         {
-            var result = await App.Engine.Coordinator.ConnectToRemoteAsync(_deviceId, string.Empty,
-                cancellation, sameAccountConnect: true, uiSink: new ClientConnectUiSink
+            using var recovery = new SessionRecovery();
+            var account = App.Engine.AccountService;
+            var owner = (account.CurrentUserId, App.Engine.SettingsService.Settings.SignalingServerUrl);
+            int attempt = 0;
+            while (!cancellation.IsCancellationRequested && account.IsLoggedIn &&
+                   owner == (account.CurrentUserId, App.Engine.SettingsService.Settings.SignalingServerUrl))
+            {
+                var sink = new ClientConnectUiSink
                 {
+                    Recovery = recovery,
+                    Recovering = recovery.Active,
+                    NetworkRevision = recovery.Revision,
                     Stage = (stage, _) => DispatcherQueue.TryEnqueue(() =>
                     {
                         if (!cancellation.IsCancellationRequested) { _connectionStatus = stage; RefreshControls(); }
@@ -343,13 +352,31 @@ public sealed partial class FileTransferPage : Page
                         return DispatcherQueue.TryEnqueue(() => attached.SetResult(RunWorkspaceAsync(workspace, disconnected)))
                             ? attached.Task.Unwrap() : Task.CompletedTask;
                     },
-                });
-            if (!cancellation.IsCancellationRequested)
-                _connectionStatus = result.message;
+                };
+                var result = await App.Engine.Coordinator.ConnectToRemoteAsync(_deviceId, string.Empty,
+                    cancellation, sameAccountConnect: true, uiSink: sink);
+                if (cancellation.IsCancellationRequested) break;
+                if (sink.RetryDelayMs is not int cooldown || cooldown >= 180000)
+                {
+                    _connectionStatus = result.message;
+                    break;
+                }
+                if (!recovery.Active) attempt = 0;
+                recovery.Begin();
+                _connectionStatus = LocalizationService.GetString("Conn_ReconnectingNetwork");
+                RefreshControls();
+                if (!await recovery.WaitAsync(attempt++, cooldown, false, cancellation))
+                {
+                    _connectionStatus = LocalizationService.GetString("Conn_Timeout");
+                    break;
+                }
+            }
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         finally
         {
+            if (_queue is { } queue) await queue.DisposeAsync();
+            _queue = null;
             _remote = null;
             _offset = 0;
             _connecting = false;
@@ -367,9 +394,13 @@ public sealed partial class FileTransferPage : Page
         if (_pageLifetime == null || disconnected.IsCancellationRequested) return;
         _disconnected = disconnected;
         _workspace = workspace;
-        _queue = new FileWorkspaceQueue(workspace, App.Engine.SettingsService.Settings.ParallelFileTransfers);
-        _jobRows.Clear();
-        _rows.Clear();
+        if (_queue == null)
+        {
+            _queue = new FileWorkspaceQueue(workspace, App.Engine.SettingsService.Settings.ParallelFileTransfers);
+            _jobRows.Clear();
+            _rows.Clear();
+        }
+        else _queue.Resume(workspace);
         _refreshLocalPending = _refreshRemotePending = false;
         _attemptedInitial = false;
         try
@@ -384,8 +415,7 @@ public sealed partial class FileTransferPage : Page
             // The coordinator owns the workspace and transport until this callback returns.
             var queue = _queue;
             _workspace = null;
-            _queue = null;
-            await Task.WhenAll(Task.WhenAll(_requests), queue.DisposeAsync().AsTask());
+            await Task.WhenAll(Task.WhenAll(_requests), queue.PauseAsync());
         }
     }
 

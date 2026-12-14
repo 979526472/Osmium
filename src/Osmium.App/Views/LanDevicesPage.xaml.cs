@@ -253,15 +253,20 @@ public sealed partial class LanDevicesPage : Page
                 }
                 catch (LanRemoteException ex)
                 {
-                    if (ui.Recovering && ex.ResourceKey == "Lan_ErrorBusy") ui.RetryDelayMs = 0;
+                    if ((ui.Recovering && ex.ResourceKey == "Lan_ErrorBusy") ||
+                        ex.ResourceKey == "Lan_ErrorAddress" ||
+                        (ex.ResourceKey == "Lan_ErrorMedia" && ui.Recovery?.RetryLanMedia() == true))
+                        ui.RetryDelayMs = 0;
                     return (false, LocalizationService.GetString(ex.ResourceKey));
                 }
                 catch (OperationCanceledException) when (!token.IsCancellationRequested)
                 {
+                    ui.RetryDelayMs = 0;
                     return (false, LocalizationService.GetString("Lan_ErrorTimeout"));
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
+                    if (ex is System.Net.Sockets.SocketException or IOException) ui.RetryDelayMs = 0;
                     App.Engine.Logging.Warn($"LAN connection failed ({ex.GetType().Name})");
                     return (false, LocalizationService.GetString("Lan_ErrorUnavailable"));
                 }

@@ -9,8 +9,16 @@ internal static class LanNetwork
 {
     private const int MaxAddresses = 16;
 
-    internal readonly record struct Interface(IPAddress Address, IPAddress Broadcast, uint Network, uint Mask)
+    internal readonly record struct Interface(IPAddress Address, IPAddress Broadcast, uint Network, uint Mask, int Index)
     {
+        public void Bind(Socket socket)
+        {
+            const SocketOptionName unicastInterface = (SocketOptionName)31;
+            if (Index > 0 && OperatingSystem.IsWindows())
+                socket.SetSocketOption(SocketOptionLevel.IP, unicastInterface, IPAddress.HostToNetworkOrder(Index));
+            socket.Bind(new IPEndPoint(Address, 0));
+        }
+
         public bool Reaches(IPAddress peer)
         {
             if (!IsPrivate(peer) || peer.Equals(Address) || peer.Equals(Broadcast)) return false;
@@ -47,7 +55,13 @@ internal static class LanNetwork
                 continue;
 
             UnicastIPAddressInformationCollection unicast;
-            try { unicast = adapter.GetIPProperties().UnicastAddresses; }
+            int index;
+            try
+            {
+                var properties = adapter.GetIPProperties();
+                unicast = properties.UnicastAddresses;
+                index = adapter.Supports(NetworkInterfaceComponent.IPv4) ? properties.GetIPv4Properties()?.Index ?? 0 : 0;
+            }
             catch (NetworkInformationException) { continue; }
 
             foreach (var entry in unicast)
@@ -56,7 +70,7 @@ internal static class LanNetwork
                 uint mask = uint.MaxValue << (32 - entry.PrefixLength);
                 uint network = ToNumber(entry.Address) & mask;
                 var broadcast = entry.PrefixLength == 31 ? IPAddress.None : FromNumber(network | ~mask);
-                addresses.Add(new Interface(entry.Address, broadcast, network, mask));
+                addresses.Add(new Interface(entry.Address, broadcast, network, mask, index));
                 if (addresses.Count == MaxAddresses) return addresses.ToArray();
             }
         }

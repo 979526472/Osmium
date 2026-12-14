@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
+import 'package:osmium_network/session_hint.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:macos_ui/macos_ui.dart';
 
@@ -28,12 +29,43 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
   final _id = TextEditingController();
   final _code = TextEditingController();
   String? _error;
+  String? _resumeViewOnly;
 
   @override
   void dispose() {
     _id.dispose();
     _code.dispose();
     super.dispose();
+  }
+
+  String? _scope;
+  Future<SessionHint?>? _interrupted;
+
+  void _restore(SessionHint hint) {
+    final app = ref.read(appControllerProvider);
+    final account = app.accountService;
+    final peer = hint.peer;
+    if (peer == null && hint.owner != SessionHint.scope(account.session?.userId, account.apiBaseUrl)) {
+      return;
+    }
+    setState(() => _interrupted = null);
+    final device = peer == null ? app.findAccountDevice(hint.target) : null;
+    if (peer == null && device == null) {
+      _id.text = DeviceIdentity.formatDeviceId(hint.target);
+      _code.clear();
+      setState(() {
+        _resumeViewOnly = hint.viewOnly ? hint.target : null;
+        _error = '请重新输入远控代码';
+      });
+      return;
+    }
+    ShellScope.of(context).openSession(SessionConnectRequest(
+      targetDeviceId: hint.target,
+      targetDeviceName: peer?.name ?? device!.displayName,
+      sameAccount: device != null,
+      viewOnly: hint.viewOnly || device?.requiresViewOnly == true,
+      lanPeer: peer,
+    ));
   }
 
   void _connect() {
@@ -62,7 +94,7 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
             peer?.displayName ?? DeviceIdentity.formatDeviceId(id),
         accessCode: code,
         sameAccount: peer != null && code.isEmpty,
-        viewOnly: peer?.requiresViewOnly ?? false,
+        viewOnly: _resumeViewOnly == id || peer?.requiresViewOnly == true,
       ),
     );
   }
@@ -70,6 +102,12 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
   @override
   Widget build(BuildContext context) {
     final app = ref.watch(appControllerProvider);
+    final account = app.accountService;
+    final scope = SessionHint.scope(account.session?.userId, account.apiBaseUrl);
+    if (scope != _scope) {
+      _scope = scope;
+      _interrupted = SessionHint.previous(scope);
+    }
     final label = TextStyle(
       fontSize: 12,
       color: OsmiumMacTheme.secondaryText(context),
@@ -199,6 +237,17 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
                     ),
                 ],
               ),
+              if (_interrupted != null)
+                  FutureBuilder<SessionHint?>(
+                    future: _interrupted,
+                    builder: (context, snapshot) {
+                      final hint = snapshot.data;
+                      if (hint == null) return const SizedBox.shrink();
+                      final target = hint.peer?.name ?? DeviceIdentity.formatDeviceId(hint.target);
+                      return _Link('恢复上次中断的连接 - $target', () => _restore(hint),
+                          icon: CupertinoIcons.arrow_clockwise);
+                    },
+                  ),
               if (app.history.isEmpty)
                 OsmiumText('暂无历史连接记录', style: label)
               else

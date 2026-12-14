@@ -3720,7 +3720,7 @@ namespace osmium
 
     void OsmiumTransport::AdoptPeerAddress(SOCKET sock, const sockaddr_storage& from, int fromLen, bool allowChange)
     {
-        if (fromLen <= 0) return;
+        if (m_LanOnly || fromLen <= 0) return;
         std::string oldEp;
         std::string newEp;
         bool changed = false;
@@ -3736,6 +3736,19 @@ namespace osmium
             {
                 m_PeerDirectAddr = from;
                 m_PeerDirectAddrLen = fromLen;
+                if (from.ss_family == AF_INET)
+                {
+                    const auto ip = ntohl(reinterpret_cast<const sockaddr_in*>(&from)->sin_addr.s_addr);
+                    const auto scope = natpunch::ClassifyIPv4(ip);
+                    auto expected = static_cast<int32_t>(TransportRoute::LanIPv4);
+                    if (scope == natpunch::IPv4Class::Public)
+                        m_Route.compare_exchange_strong(expected, static_cast<int32_t>(TransportRoute::P2pIPv4));
+                    else if (scope == natpunch::IPv4Class::Lan)
+                    {
+                        expected = static_cast<int32_t>(TransportRoute::P2pIPv4);
+                        m_Route.compare_exchange_strong(expected, static_cast<int32_t>(TransportRoute::LanIPv4));
+                    }
+                }
             }
         }
         if (connect(sock, reinterpret_cast<const sockaddr*>(&from), fromLen) == 0)

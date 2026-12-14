@@ -959,6 +959,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get reconnect => '重连';
 
   @override
+  String get resumeInterruptedSession => '恢复上次中断的连接';
+
+  @override
   String get reconnectingNetwork => '网络已中断，正在重新连接…';
 
   @override

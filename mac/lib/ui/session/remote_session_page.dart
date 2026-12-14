@@ -1,4 +1,6 @@
 import 'dart:async';
+
+import 'package:osmium_network/session_hint.dart';
 import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
@@ -77,6 +79,8 @@ class RemoteSessionPage extends ConsumerStatefulWidget {
 
 class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   late final RemoteSessionController _session;
+  SessionHint? _hint;
+  late final String _hintScope;
   final _focus = FocusNode();
   late final AppLifecycleListener _lifecycle;
   StreamSubscription<void>? _closeRequest;
@@ -118,6 +122,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     final profile = widget.windowProfile ?? app!.sessionProfileFor(deviceId);
     final account = widget.windowAccount ?? app!.accountService;
     final owner = (account.session?.userId, account.apiBaseUrl);
+    _hintScope = SessionHint.scope(owner.$1, owner.$2);
     _session =
         (widget.controller ??
               RemoteSessionController(
@@ -189,8 +194,14 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     }
     _lifecycle = AppLifecycleListener(
       onInactive: _loseFocus,
-      onHide: _loseFocus,
-      onResume: () => _session.setWindowFocused(window?.focused ?? true),
+      onHide: () {
+        _loseFocus();
+        _session.setSessionVisible(false);
+      },
+      onResume: () {
+        _session.setWindowFocused(window?.focused ?? true);
+        _session.setSessionVisible(true);
+      },
     );
     if (window != null) {
       _closeRequest = window.closeRequests.stream.listen((_) => unawaited(_requestWindowClose()));
@@ -217,7 +228,19 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
 
   void _onSessionChanged() {
     widget.window?.setClipboardWatch(_session.watchesLocalClipboard);
+    if (!_hasStreamed && _session.hasReceivedFirstFrame && !_closing && !widget.request.extendedDisplay) {
+      final window = widget.window;
+      if (window == null) {
+        _hint = SessionHint(widget.request.targetDeviceId, _hintScope, _session.viewOnly, widget.request.lanPeer)..begin();
+      } else {
+        unawaited(window.call<void>('markActive', _session.viewOnly));
+      }
+    }
     _hasStreamed |= _session.hasReceivedFirstFrame;
+    if (_session.phase == SessionPhase.ended || _session.phase == SessionPhase.failed) {
+      _hint?.finish();
+      if (_hasStreamed) unawaited(widget.window?.call<void>('clearActive'));
+    }
     if (_session.phase == SessionPhase.ended &&
         !_closing &&
         (widget.window == null || _hasStreamed)) {
@@ -381,6 +404,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     _focus.dispose();
     _session.removeListener(_onSessionChanged);
     if (!_closing) unawaited(_session.platformBridge.setPreventSleep(false));
+    _hint?.finish();
     _session.dispose();
     super.dispose();
   }

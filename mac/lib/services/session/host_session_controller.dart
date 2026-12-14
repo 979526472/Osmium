@@ -138,6 +138,8 @@ class HostSessionController extends ChangeNotifier {
           _isDirectRoute(attempt.transport)) {
         return;
       }
+      attempt.interrupted = event.$2 == 'NETWORK_PATH_LOST' || event.$2 == 'LAN_PATH_LOST' ||
+          event.$2 == SignalingClient.peerOfflineReason;
       _cancelAttempt(attempt, notifyPeer: false);
     });
   }
@@ -776,7 +778,38 @@ class HostSessionController extends ChangeNotifier {
     };
   }
 
+  Timer? _lockGrace;
+  (String, String?)? _recoveringPeer;
+
+  (String, String?) _owner(_HostAttempt attempt) => (
+    attempt.lan?.fingerprint ?? attempt.request.clientId,
+    attempt.request.controllerUserId,
+  );
+
+  void _finishLockGrace({bool restored = false}) {
+    if (_lockGrace == null) return;
+    _lockGrace!.cancel();
+    _lockGrace = null;
+    _recoveringPeer = null;
+    if (!restored && !_engine.requestScreenLock()) {
+      _error = '自动锁屏失败，请检查辅助功能权限。';
+      if (!_disposed) _changed();
+    }
+  }
+
+  void _lockAfterSession(_HostAttempt attempt) {
+    if (!Platform.isMacOS || !_settings().hostLockScreenAfterSession) return;
+    if (attempt.interrupted && _enabled && !_disposed) {
+      _finishLockGrace();
+      _recoveringPeer = _owner(attempt);
+      _lockGrace = Timer(const Duration(seconds: 15), () => _finishLockGrace());
+    } else if (!_engine.requestScreenLock()) {
+      _error = '自动锁屏失败，请检查辅助功能权限。';
+    }
+  }
+
   void _end() {
+    _finishLockGrace();
     if (_replacement case final pending?) _cancelAttempt(pending);
     if (_attempt case final owner?) _cancelAttempt(owner);
   }
@@ -1094,6 +1127,7 @@ class HostSessionController extends ChangeNotifier {
         if (!_enabled || isControllingDevice(request.clientId)) {
           return _reject(request, 'HOST_BUSY', 'Mac host is busy');
         }
+        previous.interrupted = _owner(previous) == _owner(attempt);
         _cancelAttempt(previous);
         final released = await attempt.race(
           previous.released.future,
@@ -1388,6 +1422,7 @@ class HostSessionController extends ChangeNotifier {
         tunnelReady = true;
         workspace.start();
         await workspace.ended;
+        if (workspace.interrupted) endReason = 'NETWORK_PATH_LOST';
         return;
       }
       final tag = material.authTag32;
@@ -1465,6 +1500,10 @@ class HostSessionController extends ChangeNotifier {
       while (attempt.active) {
         final status = _engine.hostStatus(host);
         if (status < 0) {
+          if (status == -3) {
+            attempt.interrupted = true;
+            endReason = 'NETWORK_PATH_LOST';
+          }
           if (status == -2) {
             if (_usesSystemSettings) await refreshAuthorization();
             if (Platform.isMacOS) endReason = 'HOST_CAPTURE_INIT_FAILED';
@@ -1530,9 +1569,7 @@ class HostSessionController extends ChangeNotifier {
       if (attempt.streaming) {
         await _platform.hostSessionEnded();
         attempt.lockWindow = false;
-        if (lockScreen && !_engine.requestScreenLock()) {
-          _error = '未能自动锁屏，请检查 Osmium 的辅助功能权限。';
-        }
+        if (lockScreen) _lockAfterSession(attempt);
         _changed();
       }
       await audioSetup;
@@ -1631,11 +1668,15 @@ class HostSessionController extends ChangeNotifier {
       await link.send(LanMessage.established);
       unawaited(link.waitForClose().then<void>(
         (_) => _cancelAttempt(attempt),
-        onError: (Object _) => _cancelAttempt(attempt),
+        onError: (Object error) {
+          if (attempt.active && error is SocketException) attempt.interrupted = true;
+          _cancelAttempt(attempt);
+        },
       ));
       while (active() && _engine.hostStatus(handle) >= 0) {
         await Future<void>.delayed(const Duration(milliseconds: 200));
       }
+      if (active() && _engine.hostStatus(handle) == -3) attempt.interrupted = true;
     } finally {
       setup.cancel();
       if (attempt.active) attempt.cancelled.complete();
@@ -1648,9 +1689,7 @@ class HostSessionController extends ChangeNotifier {
         if (attempt.aux != null) await _platform.setHostGamepadReports(const []);
         if (attempt.streaming) {
           await _platform.hostSessionEnded();
-          if (Platform.isMacOS && _settings().hostLockScreenAfterSession && !_engine.requestScreenLock()) {
-            _error = '自动锁屏失败，请检查辅助功能权限。';
-          }
+          _lockAfterSession(attempt);
         }
       } finally {
         _engine.destroyTransport(attempt.transport);
@@ -1742,6 +1781,7 @@ class HostSessionController extends ChangeNotifier {
   }
 
   void _markStreaming(_HostAttempt attempt) {
+    _finishLockGrace(restored: _recoveringPeer == _owner(attempt));
     final request = attempt.request;
     attempt.streaming = true;
     attempt.streamingSince = DateTime.now();
@@ -2486,6 +2526,7 @@ class _HostAttempt implements _ActiveSignal {
   @override
   bool get active => !cancelled.isCompleted;
   bool streaming = false;
+  bool interrupted = false;
   bool lockWindow = false;
   DateTime? streamingSince;
   Pointer<Void>? transport;

@@ -1094,11 +1094,12 @@ public sealed partial class P2PCoordinator : IDisposable
                         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
                         () => true, Allowed, Allowed);
                     bridgeReadyReached = false;
-                    try { await PumpFileWorkspaceAsync(transport, files, Allowed, lifetime); }
+                    bool interrupted = false;
+                    try { interrupted = await PumpFileWorkspaceAsync(transport, files, Allowed, lifetime); }
                     finally
                     {
                         await _signaling.SendSessionEndAsync(args.SessionId, args.ClientDeviceId,
-                            "File transfer closed", role: "host");
+                            interrupted ? "NETWORK_PATH_LOST" : "File transfer closed", role: "host");
                     }
                     return;
                 }
@@ -1246,6 +1247,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     return;
                 }
                 Volatile.Write(ref _hostAuxChannel, auxChannel);
+                PrepareHostEnvironment(peerId, args.ControllerUserId);
                 var displayBehavior = s.HostDisplayBehavior;
                 if (displayBehavior is HostDisplayBehavior.Extend or HostDisplayBehavior.Primary or HostDisplayBehavior.Only)
                 {
@@ -1257,7 +1259,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     }
 
                     lifetime.ThrowIfCancellationRequested();
-                    if (!TryBeginHostDisplayBehavior(displayBehavior, negotiatedProfile, out var display))
+                    if (!TryBeginHostDisplayBehavior(peerId, displayBehavior, negotiatedProfile, out var display))
                     {
                         await _signaling.SendConnectRejectAsync(args.SessionId, args.ClientDeviceId,
                             "VIRTUAL_DISPLAY_PLUG_FAILED", "Could not apply the host display behavior");
@@ -1630,8 +1632,10 @@ public sealed partial class P2PCoordinator : IDisposable
                 HostSessionStartedAtUtc = DateTimeOffset.UtcNow;
                 ActiveHostSessionInfo = confirmedHostInfo;
                 if (!_hostViewOnlySession) auxCh = Volatile.Read(ref _hostAuxChannel);
+                var retainedPower = ResumeHostEnvironment(confirmedHostInfo);
                 if (_settings.Settings.HostDisableEnergySaverDuringSession)
-                    _hostEnergySaverSession = WindowsEnergySaverSession.TryStart(_settings.DataDirectory, _log);
+                    _hostEnergySaverSession = retainedPower ?? WindowsEnergySaverSession.TryStart(_settings.DataDirectory, _log);
+                else retainedPower?.Dispose();
             }
         }
 
@@ -1774,6 +1778,8 @@ public sealed partial class P2PCoordinator : IDisposable
             if (matchesClient && !endedClientState!.PeerEnded)
             {
                 endedClientState.PeerEnded = true;
+                endedClientState.PeerInterrupted = NetworkInterruption(reason) ||
+                    reason == "HOST_VIDEO_STALLED";
             }
             else
             {
@@ -1803,6 +1809,7 @@ public sealed partial class P2PCoordinator : IDisposable
 
     public void EnforceHostPermissions()
     {
+        if (!EffectiveAllowRemoteControl || !EffectiveAllowInputControl) EndHostGrace();
         if (EffectiveAllowInputControl) return;
 
         // A native host can be receiving input before its confirmation arrives.
@@ -1926,12 +1933,15 @@ public sealed partial class P2PCoordinator : IDisposable
     }
 
     private bool TryBeginHostDisplayBehavior(
-        HostDisplayBehavior behavior, OsmiumClientConfig profile, out OsmiumVirtualDisplayInfo display)
+        string peer, HostDisplayBehavior behavior, OsmiumClientConfig profile, out OsmiumVirtualDisplayInfo display)
     {
+        if (ReuseHostDisplay(peer, behavior, profile, out display)) return true;
         try
         {
-            return NativeMethods.Osmium_BeginHostDisplayBehavior(
-                (int)behavior, profile.TargetWidth, profile.TargetHeight, profile.Fps, out display) != 0;
+            if (NativeMethods.Osmium_BeginHostDisplayBehavior(
+                (int)behavior, profile.TargetWidth, profile.TargetHeight, profile.Fps, out display) == 0) return false;
+            _displayLease = new DisplayLease(behavior, profile.TargetWidth, profile.TargetHeight, profile.Fps, display);
+            return true;
         }
         catch (EntryPointNotFoundException)
         {
@@ -1994,6 +2004,7 @@ public sealed partial class P2PCoordinator : IDisposable
         bool hadSession;
         bool wasEstablished;
         bool lockScreen;
+        if (expectedSessionId == null) EndHostGrace();
         lock (_hostLock)
         {
             if (expectedSessionId != null &&
@@ -2022,6 +2033,16 @@ public sealed partial class P2PCoordinator : IDisposable
                          _activeHostDisplaySlot.HasValue;
             if (hadSession) _stoppingHost = true;
             displaySlot = _activeHostDisplaySlot;
+            if (wasEstablished && !abandonNative && hostWebRtc == null && peerId != null &&
+                NetworkInterruption(notifyEndedReason) && EffectiveAllowRemoteControl &&
+                (displaySlot == null || _displayLease?.Info.SlotId == displaySlot))
+            {
+                HoldHostEnvironment(peerId, ActiveHostSessionInfo?.ControllerUserId, displaySlot, energySaverSession, lockScreen);
+                displaySlot = null;
+                energySaverSession = null;
+                lockScreen = false;
+            }
+            _displayLease = null;
             _activeHostDisplaySlot = null;
             _activeHostHandle = IntPtr.Zero;
             _sessionVirtualDisplayAccountId = null;

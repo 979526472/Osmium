@@ -15,7 +15,19 @@ class LanNative {
     );
   }
 
-  static final lanSilenceMs = library.providesSymbol('OsmiumMobile_GetLanSilenceMs')
+  static final markInterrupted = library.providesSymbol('OsmiumMobile_MarkInterrupted')
+      ? library.lookupFunction<Void Function(Pointer<Void>), void Function(Pointer<Void>)>(
+          'OsmiumMobile_MarkInterrupted',
+        )
+      : null;
+
+  static final pollRecovery = library.providesSymbol('OsmiumMobile_PollRecovery')
+      ? library.lookupFunction<Int32 Function(Pointer<Void>, Int32), int Function(Pointer<Void>, int)>(
+          'OsmiumMobile_PollRecovery',
+        )
+      : null;
+
+  static final silenceMs = library.providesSymbol('OsmiumMobile_GetLanSilenceMs')
       ? library.lookupFunction<Int32 Function(Pointer<Void>), int Function(Pointer<Void>)>(
           'OsmiumMobile_GetLanSilenceMs',
         )

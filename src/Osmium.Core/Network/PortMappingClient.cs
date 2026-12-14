@@ -62,6 +62,9 @@ public sealed partial class PortMappingClient : IDisposable
         channel.PortPacketReceived = ReceiveAsync;
     }
 
+    public PortMappingRule[] ActiveRules() =>
+        _mappings.Values.Where(m => m.Listening && !m.Shell).Select(m => m.Rule).ToArray();
+
     public bool IsEnabled(Guid rule) =>
         _mappings.TryGetValue(rule, out var mapping) && mapping.Listening;
 

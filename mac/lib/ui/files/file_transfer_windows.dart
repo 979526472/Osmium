@@ -35,7 +35,7 @@ class FileTransferWindows {
       port.close();
       return false;
     }
-    final window = _FileWindow(target, name, port, user);
+    final window = _FileWindow(target, name, port, user, _app.accountService.apiBaseUrl);
     _windows[target] = window;
     final signaling = _app.signaling;
     if (_windows.length == 1) {
@@ -70,7 +70,8 @@ class FileTransferWindows {
   };
 
   bool _owns(_FileWindow window) =>
-      !window.revoked && _app.accountService.session?.userId == window.user;
+      !window.revoked && _app.accountService.session?.userId == window.user &&
+      _app.accountService.apiBaseUrl == window.server;
 
   void _publish(_FileWindow window) {
     if (_owns(window)) window.client?.send(['state', jsonEncode(_state())]);
@@ -217,7 +218,8 @@ class FileTransferWindows {
 }
 
 class _FileWindow {
-  _FileWindow(this.target, this.name, this.port, this.user);
+  _FileWindow(this.target, this.name, this.port, this.user, this.server);
+  final String server;
   final String target;
   final String user;
   final String name;

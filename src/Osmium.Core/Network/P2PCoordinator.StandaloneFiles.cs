@@ -56,18 +56,19 @@ public sealed partial class P2PCoordinator
             ValidateIncomingTransfer = (_, _) => AuxTransferRejectReason.Disabled,
         };
 
-    private static Task PumpFileWorkspaceAsync(IntPtr transport, AuxTransferChannel channel,
+    private static Task<bool> PumpFileWorkspaceAsync(IntPtr transport, AuxTransferChannel channel,
         Func<bool> authorized, CancellationToken cancellation) => Task.Run(() =>
     {
         var buffer = new byte[FileWorkspacePacketCapacity];
         long lastReceived = Environment.TickCount64;
         long heartbeat = lastReceived;
+        bool lost = false;
         try
         {
             while (!cancellation.IsCancellationRequested && authorized() && IsFileWorkspaceP2p(transport))
             {
                 long now = Environment.TickCount64;
-                if (now - lastReceived >= 20_000) return;
+                if (now - lastReceived >= 10000) return lost = true;
                 if (now >= heartbeat)
                 {
                     NativeMethods.Osmium_TransportSendPacket(transport, FileWorkspacePacket, null, 0);
@@ -75,16 +76,19 @@ public sealed partial class P2PCoordinator
                 }
                 int result = NativeMethods.Osmium_TransportReceivePacket(transport, out byte packetType,
                     buffer, buffer.Length, 150, out int length);
-                if (result < 0 && result != -2) return;
+                if (result < 0 && result != -2) return lost = true;
                 if (result != 1 || packetType != FileWorkspacePacket) continue;
-                if (length == 1 && buffer[0] == FileWorkspaceClose[0]) return;
+                if (length == 1) return lost = buffer[0] == 1;
                 lastReceived = Environment.TickCount64;
                 if (length > 0) channel.HandleIncomingPacket(buffer.AsSpan(0, length));
             }
+            return lost = !cancellation.IsCancellationRequested && authorized();
         }
         finally
         {
-            if (IsFileWorkspaceP2p(transport))
+            if (lost && IsFileWorkspaceP2p(transport))
+                NativeMethods.Osmium_TransportSendPacket(transport, FileWorkspacePacket, [1], 1);
+            else if (IsFileWorkspaceP2p(transport))
                 NativeMethods.Osmium_TransportSendPacket(transport, FileWorkspacePacket, FileWorkspaceClose, FileWorkspaceClose.Length);
         }
     });

@@ -11,7 +11,7 @@ internal sealed record FileJobSnapshot(long Id, long Batch, string Name, bool Up
     public bool Active => State is FileJobState.Transferring or FileJobState.Queued;
 }
 
-internal sealed class FileWorkspaceQueue(FileWorkspace workspace, int initialParallelism) : IAsyncDisposable
+internal sealed class FileWorkspaceQueue(FileWorkspace initialWorkspace, int initialParallelism) : IAsyncDisposable
 {
     private sealed class Job(long id, long batch, bool upload, string name, string source, string target, string displayTarget,
         long size)
@@ -24,6 +24,8 @@ internal sealed class FileWorkspaceQueue(FileWorkspace workspace, int initialPar
         public readonly string Target = target;
         public readonly long Size = size;
         public readonly TransferRate Rate = new();
+        public readonly string Ticket = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+        public bool Cancelled;
         public IDisposable? DownloadFolder;
         public string Destination = displayTarget;
         public long Bytes;
@@ -40,6 +42,31 @@ internal sealed class FileWorkspaceQueue(FileWorkspace workspace, int initialPar
     private long _batch;
     private int _running;
     private bool _closed;
+    private FileWorkspace? _workspace = initialWorkspace;
+    private TaskCompletionSource? _paused;
+
+    public Task PauseAsync()
+    {
+        lock (_sync)
+        {
+            _workspace = null;
+            if (_running == 0) return Task.CompletedTask;
+            _paused = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            foreach (var job in _jobs) job.Stop?.Cancel();
+            return _paused.Task;
+        }
+    }
+
+    public void Resume(FileWorkspace workspace)
+    {
+        lock (_sync)
+        {
+            if (_closed) return;
+            _workspace = workspace;
+            _paused = null;
+            StartAvailableLocked();
+        }
+    }
     private readonly TaskCompletionSource _drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public void SetParallelism(int value)
@@ -101,6 +128,7 @@ internal sealed class FileWorkspaceQueue(FileWorkspace workspace, int initialPar
                     job.State = FileJobState.Cancelled;
                     job.DownloadFolder?.Dispose();
                 }
+                job.Cancelled = true;
                 if (job.State == FileJobState.Transferring) job.Stop?.Cancel();
             }
         }
@@ -114,18 +142,18 @@ internal sealed class FileWorkspaceQueue(FileWorkspace workspace, int initialPar
 
     private void StartAvailableLocked()
     {
-        if (_closed) return;
+        if (_closed || _workspace is not { } workspace) return;
         while (_running < _parallelism && _pending.TryDequeue(out var job))
         {
             if (job.State != FileJobState.Queued) continue;
             job.State = FileJobState.Transferring;
             job.Stop = new CancellationTokenSource();
             _running++;
-            _ = Task.Run(() => TransferAsync(job, job.Stop));
+            _ = Task.Run(() => TransferAsync(workspace, job, job.Stop));
         }
     }
 
-    private async Task TransferAsync(Job job, CancellationTokenSource stop)
+    private async Task TransferAsync(FileWorkspace workspace, Job job, CancellationTokenSource stop)
     {
         var state = FileJobState.Completed;
         string? error = null;
@@ -134,8 +162,8 @@ internal sealed class FileWorkspaceQueue(FileWorkspace workspace, int initialPar
             void Progress(long received) => Interlocked.Exchange(ref job.Bytes, received);
             void Destination(string path) => Volatile.Write(ref job.Destination, path);
             string result = job.Upload
-                ? await workspace.UploadAsync(job.Source, job.Target, job.Size, Progress, Destination, stop.Token)
-                : await workspace.DownloadAsync(job.Source, job.Target, job.Size, Progress, Destination, stop.Token);
+                ? await workspace.UploadAsync(job.Source, job.Target, job.Size, Progress, Destination, stop.Token, job.Ticket)
+                : await workspace.DownloadAsync(job.Source, job.Target, job.Size, Progress, Destination, stop.Token, job.Ticket);
             Destination(result);
             Progress(job.Size);
         }
@@ -149,12 +177,22 @@ internal sealed class FileWorkspaceQueue(FileWorkspace workspace, int initialPar
         {
             lock (_sync)
             {
-                job.State = state;
-                job.Error = error;
+                if (_workspace == null && !_closed && !job.Cancelled && state != FileJobState.Completed &&
+                    error is null or "transfer" or "timeout" or "unsupported")
+                {
+                    job.State = FileJobState.Queued;
+                    _pending.Enqueue(job);
+                }
+                else
+                {
+                    job.State = state;
+                    job.Error = error;
+                    job.DownloadFolder?.Dispose();
+                }
                 job.Stop = null;
-                job.DownloadFolder?.Dispose();
                 stop.Dispose();
                 _running--;
+                if (_running == 0) _paused?.TrySetResult();
                 if (_closed && _running == 0) _drained.TrySetResult();
                 StartAvailableLocked();
             }

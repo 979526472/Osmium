@@ -1,4 +1,6 @@
 import 'dart:async';
+
+import 'package:osmium_network/session_hint.dart';
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
@@ -36,7 +38,10 @@ class RemoteSessionPage extends ConsumerStatefulWidget {
 
 class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   late final RemoteSessionController _session;
+  SessionHint? _hint;
+  late final String _hintScope;
   late final SessionSignals _signals;
+  late final AppLifecycleListener _sessionLifecycle;
   late final AppController _appController;
   late SessionConnectRequest _connectRequest = widget.request;
   bool _panelOpen = false;
@@ -77,6 +82,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     super.initState();
     final app = _appController = ref.read(appControllerProvider);
     _touchAccountService = app.accountService;
+    _hintScope = SessionHint.scope(app.accountService.session?.userId, app.accountService.apiBaseUrl);
     _touchAccountScope = widget.request.lanPeer == null ? _touchAccountService.requestScope : null;
     final deviceId = widget.request.targetDeviceId;
     final profile = app.sessionProfileFor(deviceId);
@@ -110,6 +116,11 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       },
     );
     _signals = SessionSignals(_session);
+    _sessionLifecycle = AppLifecycleListener(
+      onInactive: () => _session.setSessionVisible(false),
+      onHide: () => _session.setSessionVisible(false),
+      onResume: () => _session.setSessionVisible(true),
+    );
     _session.addListener(_onSessionEnded);
 
     unawaited(_loadTouchLayouts());
@@ -221,13 +232,20 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   void dispose() {
     _session.removeListener(_onSessionEnded);
     _appController.setRemoteSessionActive(false);
+    _sessionLifecycle.dispose();
     _signals.dispose();
+    _hint?.finish();
     _session.dispose();
     super.dispose();
   }
 
   void _onSessionEnded() {
+    final req = widget.request;
+    if (_hint == null && _session.hasReceivedFirstFrame && !req.extendedDisplay && !_closing) {
+      _hint = SessionHint(req.targetDeviceId, _hintScope, _session.viewOnly, req.lanPeer)..begin();
+    }
     if (_session.phase == SessionPhase.ended || _session.phase == SessionPhase.failed) {
+      _hint?.finish();
       _appController.setRemoteSessionActive(false);
     }
     if (_session.phase == SessionPhase.ended &&

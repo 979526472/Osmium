@@ -710,6 +710,7 @@ public sealed partial class RemoteSessionWindow : Window
     {
         if (_isClosed || _remoteSessionEnded || _sessionUiStarted) return;
         _sessionUiStarted = true;
+        _mediaStartedAt = Environment.TickCount64;
         _isWindowFocused = IsSessionWindowForeground(out _);
         AttachInputWndProc();
         UpdateCachedVideoSurfaceBounds();
@@ -742,6 +743,7 @@ public sealed partial class RemoteSessionWindow : Window
     {
         if (_isClosed || _remoteSessionEnded || _firstVideoFrameSeen) return;
         _firstVideoFrameSeen = true;
+        if (Continuation is { } continuation) continuation.StartFailures = 0;
         NotifyClientReadyForMutualConfirm();
 
         if (width > 0 && height > 0)
@@ -754,6 +756,7 @@ public sealed partial class RemoteSessionWindow : Window
         else if (width > 0 && height > 0)
             TryAdaptWindowSizeToHostAspect(width, height, recenter: !_hasAdaptedToStreamAspect, markAdapted: true);
 
+        RestoreContinuation();
         WaitingProgressRing.IsActive = false;
         WaitingProgressRing.Visibility = Visibility.Collapsed;
         WaitingVideoOverlay.Visibility = Visibility.Collapsed;
@@ -842,7 +845,7 @@ public sealed partial class RemoteSessionWindow : Window
             App.Engine.Logging.Info($"Embedded stream ended ({code}): {msg}");
             DispatcherQueue.TryEnqueue(() =>
             {
-                if (code < 0 && (msg is "Transport closed" or "Connection timed out") && RecoverInterruptedLan()) return;
+                if (code < 0 && (msg is "Transport closed" or "Connection timed out") && RecoverInterruptedStream()) return;
                 HandleRemoteSessionEnded(msg);
             });
         };

@@ -2945,6 +2945,19 @@ namespace osmium::mobile
             {
                 m_PeerAddr = from;
                 m_PeerAddrLen = fromLen;
+                if (from.ss_family == AF_INET)
+                {
+                    const auto ip = ntohl(reinterpret_cast<const sockaddr_in*>(&from)->sin_addr.s_addr);
+                    const auto scope = natpunch::ClassifyIPv4(ip);
+                    auto expected = static_cast<int32_t>(TransportRoute::LanIPv4);
+                    if (scope == natpunch::IPv4Class::Public)
+                        m_Route.compare_exchange_strong(expected, static_cast<int32_t>(TransportRoute::P2pIPv4));
+                    else if (scope == natpunch::IPv4Class::Lan)
+                    {
+                        expected = static_cast<int32_t>(TransportRoute::P2pIPv4);
+                        m_Route.compare_exchange_strong(expected, static_cast<int32_t>(TransportRoute::LanIPv4));
+                    }
+                }
             }
         }
         if (::connect(sock, reinterpret_cast<const sockaddr*>(&from), fromLen) == 0)

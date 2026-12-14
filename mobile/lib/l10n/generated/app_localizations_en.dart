@@ -976,6 +976,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get reconnect => 'Reconnect';
 
   @override
+  String get resumeInterruptedSession => 'Resume interrupted connection';
+
+  @override
   String get reconnectingNetwork => 'Connection lost. Reconnecting…';
 
   @override

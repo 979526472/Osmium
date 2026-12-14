@@ -312,6 +312,7 @@
   "waitingForTheFirstFrame": "等待首帧画面",
   "connectionLost": "连接已断开",
   "reconnect": "重连",
+  "resumeInterruptedSession": "恢复上次中断的连接",
   "reconnectingNetwork": "网络已中断，正在重新连接…",
   "waitForPairedLan": "正在等待已配对设备回到局域网…",
   "weakNetworkNotice": "网络不稳定，画面和操作可能延迟",

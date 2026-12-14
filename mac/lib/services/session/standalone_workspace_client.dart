@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'aux_channel.dart';
 import 'workspace_file_sink.dart';
+import 'workspace_partial.dart';
 import 'workspace_mounts.dart';
 
 export 'workspace_mounts.dart' show WorkspaceVolume, workspaceEntryLimit;
@@ -182,7 +183,7 @@ class StandaloneWorkspaceClient {
     return result;
   }
 
-  Future<void> upload(File source, String path) async {
+  Future<void> upload(File source, String path, {String? ticket, int? expectedSize}) async {
     if (await FileSystemEntity.type(source.path, followLinks: false) !=
         FileSystemEntityType.file) {
       throw const FileSystemException('只能上传普通文件');
@@ -191,11 +192,15 @@ class StandaloneWorkspaceClient {
     try {
       final size = await file.length();
       final id = _next();
-      await _request(id, 'upload', {'path': path, 'size': size});
+      if (expectedSize != null && size != expectedSize) throw const FileSystemException('源文件已改变');
+      final reply = await _request(id, 'upload', {
+        'path': path, 'size': size, 'ticket': ?ticket,
+      });
+      final start = await WorkspacePartial.verify(file, size, reply['start'], reply['prefix'], () => !_closed);
       final selected = file;
       // AUX owns the descriptor after this call.
       file = null;
-      if (!await _aux.sendWorkspaceFile(selected, size, id, () => !_closed)) {
+      if (!await _aux.sendWorkspaceFile(selected, size - start, id, () => !_closed)) {
         throw const FileSystemException('上传未完成');
       }
     } finally {
@@ -203,16 +208,20 @@ class StandaloneWorkspaceClient {
     }
   }
 
-  Future<void> download(String path, int size, File target) async {
+  Future<void> download(String path, int size, File target, {String? ticket}) async {
     final root = await target.parent.resolveSymbolicLinks();
     if (_closed) throw const FileSystemException('文件通道已断开');
     if (!WorkspaceFileSink.canPublish(target.path)) {
       throw const FileSystemException('本机磁盘不支持安全保存文件，请选择其它磁盘');
     }
     final id = _next();
-    final job = _downloads[id] = _Download(size, target, root);
+    final resume = await WorkspacePartial.inspect(ticket, target.path, size);
+    if (_closed) throw const FileSystemException('文件通道已断开');
+    final job = _downloads[id] = _Download(size, target, root, ticket, resume.start);
     try {
-      await _request(id, 'download', {'path': path, 'size': size});
+      await _request(id, 'download', {
+        'path': path, 'size': size, 'start': resume.start, 'prefix': resume.prefix,
+      });
       // The AUX transfer has its own receive timeout after the remote grants it.
       // A grant that never opens is removed after the handshake deadline.
       if (!await job.opened.future.timeout(
@@ -230,7 +239,8 @@ class StandaloneWorkspaceClient {
 
   AuxWorkspaceFile? _openDownload(int id, int size) {
     final job = _downloads[id];
-    if (_closed || job == null || job.opened.isCompleted || size != job.size) {
+    if (_closed || job == null || job.opened.isCompleted ||
+        (size != job.size && size != job.size - job.start)) {
       return null;
     }
     try {
@@ -250,6 +260,9 @@ class StandaloneWorkspaceClient {
         (committed) {
           if (!job.done.isCompleted) job.done.complete(committed);
         },
+        ticket: job.ticket,
+        size: job.size,
+        start: job.size - size,
       );
       job.opened.complete(true);
       return sink;
@@ -274,7 +287,9 @@ class StandaloneWorkspaceClient {
 }
 
 class _Download {
-  _Download(this.size, this.target, this.root);
+  _Download(this.size, this.target, this.root, this.ticket, this.start);
+  final String? ticket;
+  final int start;
   final int size;
   final File target;
   final String root;
