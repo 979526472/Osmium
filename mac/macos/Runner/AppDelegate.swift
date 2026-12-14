@@ -167,6 +167,26 @@ private final class SessionWindow: NSObject, NSWindowDelegate {
     return false
   }
 
+  // Remote games use the screen edges for camera movement. Let AppKit scope
+  // the hidden menu bar and Dock to this window's fullscreen Space.
+  func window(_ window: NSWindow, willUseFullScreenPresentationOptions proposedOptions: NSApplication.PresentationOptions) -> NSApplication.PresentationOptions {
+    var options = proposedOptions
+    options.subtract([.autoHideMenuBar, .autoHideDock, .autoHideToolbar])
+    options.formUnion([.fullScreen, .hideMenuBar, .hideDock])
+    return options
+  }
+
+  // The green window button and macOS shortcuts bypass the Flutter menu.
+  func windowDidEnterFullScreen(_ notification: Notification) {
+    plugin.setFullscreenEdgeGuard(true)
+    if ready { channel.invokeMethod("fullScreen", arguments: true) }
+  }
+
+  func windowDidExitFullScreen(_ notification: Notification) {
+    plugin.setFullscreenEdgeGuard(false)
+    if ready { channel.invokeMethod("fullScreen", arguments: false) }
+  }
+
   func windowDidBecomeKey(_ notification: Notification) {
     if ready { channel.invokeMethod("focus", arguments: true) }
   }

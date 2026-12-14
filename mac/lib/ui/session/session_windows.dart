@@ -282,6 +282,7 @@ class SessionWindowClient extends ChangeNotifier {
   late final SignalingClient signaling;
   final boot = Completer<Map<String, Object?>>();
   final closeRequests = StreamController<void>.broadcast();
+  final fullScreenChanges = StreamController<bool>.broadcast();
   bool focused = false;
   bool hostLocked = false;
   bool confirmClose = true;
@@ -370,6 +371,9 @@ Future<(Widget, ThemePreference)?> startSessionWindow(List<String> args) async {
   receive.listen(client.accept);
   _windowChannel.setMethodCallHandler((call) async {
     if (call.method == 'closeRequested') client.closeRequests.add(null);
+    if (call.method == 'fullScreen') {
+      client.fullScreenChanges.add(call.arguments == true);
+    }
     if (call.method == 'focus') {
       client.setFocused(call.arguments == true);
     }
