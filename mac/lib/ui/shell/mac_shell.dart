@@ -61,7 +61,7 @@ class _MacShellState extends ConsumerState<MacShell>
       : null;
   bool get _hasSession => _sessionOpen || _sessionWindows?.isNotEmpty == true;
   StreamSubscription<void>? _unreachableSub;
-  StreamSubscription<void>? _messagesSub;
+  StreamSubscription<(String, int)?>? _messagesSub;
   StreamSubscription<AccountSessionData?>? _messageAccountSub;
   StreamSubscription<void>? _reviewSub;
   late final _reviews = AvatarReviewMonitor(
@@ -86,6 +86,7 @@ class _MacShellState extends ConsumerState<MacShell>
     token: (force) async => await _account.ensureAuthenticated(forceRotate: force)
         ? _account.currentLtoken
         : '',
+    language: () => Localizations.localeOf(context).languageCode,
     shareTitle: () => layoutShareTitle(context),
     rejection: (kind) {
       final chinese = Localizations.localeOf(context).languageCode == 'zh';
@@ -98,12 +99,16 @@ class _MacShellState extends ConsumerState<MacShell>
           ? (title: '头像未通过审核', body: '你提交的头像未通过审核，原头像已保留。请选择符合社区规范的清晰静态图片，在账户设置中重新上传。')
           : (title: 'Avatar not approved', body: 'Your previous avatar is unchanged. Choose a clear, still image that meets the community guidelines and upload it in your account settings.');
     },
-    request: (uri, token) => fetchMessageJson(
+    request: (uri, token, deleteId) => fetchMessageJson(
       uri,
+      deleteId: deleteId,
       token: token,
       version: OsmiumConstants.protocolVersion,
       createClient: ref.read(appControllerProvider).signaling.proxy.createClient,
     ),
+    dismiss: (id) async {
+      if (mounted) await ref.read(platformBridgeProvider).dismissMessageNotification(id);
+    },
     notify: (message) => ref.read(platformBridgeProvider)
       .postMessageNotification(message.id, message.title, message.preview),
   );
@@ -127,8 +132,8 @@ class _MacShellState extends ConsumerState<MacShell>
       _reviews.update(session?.avatarReview ?? AvatarReview.none);
       if (mounted) _messageCenter.accountChanged();
     });
-    _messagesSub = app.signaling.messageCenterChanges.listen((_) {
-      unawaited(_messageCenter.refresh());
+    _messagesSub = app.signaling.messageCenterChanges.listen((removal) {
+      unawaited(_messageCenter.inboxChanged(removal));
     });
     _extDisplayInviteSub = app.signaling.extendedDisplayInviteStream.listen((
       invite,

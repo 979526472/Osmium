@@ -3100,6 +3100,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get layoutShareDisclosure => '收件人可以在消息详情中看到你的用户名、头像和账户邮箱。';
 
   @override
+  String get messageCenterDelete => '删除消息';
+
+  @override
+  String get messageCenterDeleteTitle => '永久删除这条消息？';
+
+  @override
+  String get messageCenterDeleteBody => '这条消息将从你的云端消息中心和所有已登录设备中移除，无法恢复。';
+
+  @override
+  String get messageCenterDeleteFailed => '未能删除消息，请刷新后重试。';
+
+  @override
+  String get messageCenterDeleteSignIn => '请先登录再删除消息。';
+
+  @override
   String get messageCenterMarkAllRead => '一键已读';
 
   @override

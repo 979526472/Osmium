@@ -4,7 +4,7 @@ import { C } from '../common/Theme';
 import { Layout } from '../common/Layout';
 import { T } from '../common/I18n';
 import { IconButton } from '../components/Basics';
-import { MessageBlock, MessageCenter, MessageDocument, MessageItem, MessageRun } from '../services/MessageCenter';
+import { MessageBlock, MessageCenter, MessageDocument, MessageItem, MessagePage, MessageRun } from '../services/MessageCenter';
 
 @Entry
 @Component
@@ -15,12 +15,45 @@ struct MessageCenterPage {
   @State private document: MessageDocument | null = null;
   @State private loading: boolean = true;
   @State private failed: boolean = false;
-  @State private before: number = 0;
-  @State private readThrough: number = 0;
+  @StorageLink('messageCenterOwner') @Watch('accountChanged') private owner: string = '';
+  @State private before: string = '';
+  @State private readRevision: number = 0;
+  private requestId: number = 0;
+  private confirming: boolean = false;
   @State private pageWidth: number = 360;
 
   aboutToAppear(): void {
-    this.readThrough = MessageCenter.readThrough();
+    MessageCenter.onRefresh = (page: MessagePage) => this.reconcile(page);
+    this.reload();
+  }
+
+  aboutToDisappear(): void {
+    this.requestId++;
+    MessageCenter.onRefresh = null;
+  }
+
+  private reconcile(page: MessagePage): void {
+    if (this.loading || this.confirming || MessageCenter.owner() !== this.owner) return;
+    const before = page.nextCursor ?? page.nextBefore?.toString() ?? '';
+    const missing = this.items.filter((row: MessageItem) =>
+      !page.items.some((item: MessageItem) => item.id === row.id) &&
+      (!before || page.items.some((item: MessageItem) =>
+        (item.id < 0) === (row.id < 0) && Math.abs(item.id) < Math.abs(row.id))));
+    for (const item of missing) {
+      if (this.document?.id === item.id) this.document = null;
+      MessageCenter.dismiss(item.id);
+    }
+    if (missing.length > 0 || this.items[0]?.id !== page.items[0]?.id || this.failed) {
+      this.items = page.items;
+      this.before = before;
+      this.failed = false;
+    }
+  }
+
+  private accountChanged(): void {
+    this.items = [];
+    this.document = null;
+    this.before = '';
     this.reload();
   }
 
@@ -29,48 +62,99 @@ struct MessageCenterPage {
   }
 
   private canMarkAllRead(): boolean {
-    return this.items.length > 0 && this.items[0].id > this.readThrough &&
-      (this.before > 0 || this.items.some((item: MessageItem) => MessageCenter.isUnread(item.id)));
+    return this.items.length > 0 && MessageCenter.canMarkAll() &&
+      (this.before.length > 0 || this.items.some((item: MessageItem) => MessageCenter.isUnread(item.id)));
   }
 
   private async reload(): Promise<void> {
+    const request = ++this.requestId;
     this.loading = true;
     this.failed = false;
     try {
       const page = await MessageCenter.enter();
+      if (request !== this.requestId) return;
       this.items = page.items;
-      this.before = page.nextBefore ?? 0;
+      this.before = page.nextCursor ?? page.nextBefore?.toString() ?? '';
     } catch (e) {
-      this.failed = true;
+      if (request === this.requestId) this.failed = true;
     } finally {
-      this.loading = false;
+      if (request === this.requestId) this.loading = false;
     }
   }
 
   private async more(): Promise<void> {
-    if (this.loading || this.before === 0) return;
+    if (this.loading || !this.before) return;
+    const request = ++this.requestId;
     this.loading = true;
     try {
       const page = await MessageCenter.more(this.before);
+      if (request !== this.requestId) return;
       this.items = this.items.concat(page.items);
-      this.before = page.nextBefore ?? 0;
+      this.before = page.nextCursor ?? page.nextBefore?.toString() ?? '';
     } catch (e) {
-      promptAction.showToast({ message: this.tr('消息加载失败，请重试。') });
+      if (request === this.requestId) promptAction.showToast({ message: this.tr('消息加载失败，请重试。') });
     } finally {
-      this.loading = false;
+      if (request === this.requestId) this.loading = false;
     }
   }
 
   private async open(item: MessageItem): Promise<void> {
-    if (this.loading) return;
+    if (this.loading || this.confirming) return;
+    const request = ++this.requestId;
     this.loading = true;
     try {
-      this.document = await MessageCenter.open(item.id);
-      this.items = this.items.slice();
+      const document = await MessageCenter.open(item.id);
+      if (request !== this.requestId) return;
+      this.document = document;
+      this.readRevision++;
     } catch (e) {
-      promptAction.showToast({ message: this.tr('消息加载失败，请重试。') });
+      if (request === this.requestId) promptAction.showToast({ message: this.tr('消息加载失败，请重试。') });
     } finally {
-      this.loading = false;
+      if (request === this.requestId) this.loading = false;
+    }
+  }
+
+  private confirmRemove(item: MessageItem): void {
+    if (this.loading || this.confirming) return;
+    const account = this.owner;
+    if (!account) {
+      promptAction.showToast({ message: this.tr('请先登录再删除消息。') });
+      return;
+    }
+    this.confirming = true;
+    AlertDialog.show({
+      title: this.tr('永久删除这条消息？'),
+      message: this.tr('这条消息将从你的云端消息中心和所有已登录设备中移除，无法恢复。'),
+      autoCancel: true,
+      cancel: () => { this.confirming = false; },
+      primaryButton: {
+        value: this.tr('取消'),
+        action: () => { this.confirming = false; }
+      },
+      secondaryButton: {
+        value: this.tr('删除消息'),
+        fontColor: C.red,
+        action: () => {
+          this.confirming = false;
+          if (this.owner === account) this.remove(account, item.id);
+        }
+      }
+    });
+  }
+
+  private async remove(account: string, id: number): Promise<void> {
+    if (this.loading || !this.items.some((item: MessageItem) => item.id === id)) return;
+    const request = ++this.requestId;
+    this.loading = true;
+    try {
+      await MessageCenter.remove(account, id);
+      if (request !== this.requestId) return;
+      this.items = this.items.filter((item: MessageItem) => item.id !== id);
+      if (!this.items.length && this.before) await this.reload();
+    } catch (e) {
+      if (request === this.requestId) promptAction.showToast({ message: this.tr('未能删除消息，请刷新后重试。') });
+    } finally {
+      if (request === this.requestId) this.loading = false;
     }
   }
 
@@ -90,8 +174,6 @@ struct MessageCenterPage {
   @Builder
   private messageRow(item: MessageItem) {
     Row({ space: 10 }) {
-      Circle({ width: 7, height: 7 })
-        .fill(item.id > this.readThrough && MessageCenter.isUnread(item.id) ? C.red : Color.Transparent)
       Column({ space: 5 }) {
         Text(item.title).fontSize(16).fontWeight(FontWeight.Medium).fontColor(C.text(this.isDark))
         Text(item.preview).fontSize(13).fontColor(C.text2(this.isDark))
@@ -100,12 +182,20 @@ struct MessageCenterPage {
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
+      if (MessageCenter.isUnread(item.id)) {
+        Circle({ width: 7, height: 7 }).fill(C.red)
+      }
     }
     .width('100%')
     .padding(12)
     .borderRadius(12)
     .backgroundColor(C.card(this.isDark))
-    .onClick(() => this.open(item))
+    .gesture(
+      GestureGroup(GestureMode.Exclusive,
+        LongPressGesture({ repeat: false }).onAction(() => this.confirmRemove(item)),
+        TapGesture().onAction(() => this.open(item))
+      )
+    )
   }
 
   @Builder
@@ -167,10 +257,10 @@ struct MessageCenterPage {
             .padding({ left: 10, right: 10 })
             .height(36)
             .enabled(!this.loading && this.canMarkAllRead())
-            .onClick(() => { this.readThrough = MessageCenter.markAllRead(); })
+            .onClick(() => { MessageCenter.markAllRead(); this.readRevision++; })
           IconButton({
             icon: 'refresh', buttonSize: 40, bg: C.fill(this.isDark), fg: C.text(this.isDark),
-            onTap: () => this.reload()
+            onTap: () => { if (!this.loading) this.reload(); }
           })
         }
       }
@@ -201,8 +291,8 @@ struct MessageCenterPage {
           }
           ForEach(this.items, (item: MessageItem) => {
             ListItem() { this.messageRow(item) }
-          })
-          if (this.before > 0) {
+          }, (item: MessageItem) => item.id.toString() + ':' + this.readRevision.toString())
+          if (this.before.length > 0) {
             ListItem() {
               Button(this.tr('加载更多')).enabled(!this.loading).onClick(() => this.more())
             }

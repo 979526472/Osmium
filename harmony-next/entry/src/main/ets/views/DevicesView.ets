@@ -4,6 +4,7 @@ import { Layout } from '../common/Layout';
 import { T } from '../common/I18n';
 import { Device } from '../models/Models';
 import { DeviceIdentity } from '../services/DeviceIdentity';
+import { MessageCenterEntry } from '../components/MessageCenterEntry';
 import { EmptyState, IconButton, PageHeader } from '../components/Basics';
 
 /**
@@ -138,6 +139,7 @@ export struct DevicesView {
   @Builder
   headerActions() {
     Row({ space: 2 }) {
+      MessageCenterEntry({ isDark: this.isDark })
       IconButton({
         icon: 'grid',
         buttonSize: 38,

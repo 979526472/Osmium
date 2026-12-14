@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 
@@ -213,6 +212,10 @@ class PlatformBridge {
 
   Future<void> showMainWindow() => _invoke<void>('showMainWindow');
 
+  Future<void> dismissMessageNotification(int id) async {
+    await _invoke<void>('dismissMessageNotification', {'id': id});
+  }
+
   Future<void> postMessageNotification(int id, String title, String preview) async {
     await _invoke<void>('postMessageNotification', {'id': id, 'title': title, 'preview': preview});
   }
@@ -328,7 +331,7 @@ class PlatformBridge {
       'manual': manual,
       'includeTextAndImage': includeTextAndImage,
       'includeFiles': includeFiles,
-      if (maxBytes != null) 'maxBytes': maxBytes,
+      'maxBytes': ?maxBytes,
     });
 
   Future<int?> readClipboardRevision() async {
@@ -344,8 +347,8 @@ class PlatformBridge {
     if (Platform.isLinux && value is List<String>) return false;
     final result = await _invoke<int>('writeSessionClipboard', {
       'value': value,
-      if (expectedRevision != null) 'expectedRevision': expectedRevision,
-      if (stamp != null) 'stamp': stamp,
+      'expectedRevision': ?expectedRevision,
+      'stamp': ?stamp,
     });
     return result == 2 ? null : result == 1;
   }

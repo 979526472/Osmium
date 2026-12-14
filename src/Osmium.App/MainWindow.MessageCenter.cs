@@ -12,7 +12,13 @@ public sealed partial class MainWindow
 
     internal void UpdateMessageCenterBadge()
     {
-        bool hasNew = (Application.Current as App)?.MessageCenter?.HasNew == true;
+        var center = (Application.Current as App)?.MessageCenter;
+        if (center != null)
+        {
+            foreach (var id in _messagePreviews.Keys.Where(center.Removed).ToArray())
+                _messagePreviews[id].Close();
+        }
+        bool hasNew = center?.HasNew == true;
         MessageCenterBadge.Visibility = hasNew ? Visibility.Visible : Visibility.Collapsed;
         var label = LocalizationService.GetString(hasNew ? "MessageCenter_New" : "MessageCenter_Title");
         AutomationProperties.SetName(NavMessageCenterItem, label);

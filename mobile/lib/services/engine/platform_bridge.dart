@@ -135,6 +135,9 @@ class NativeGamepadEvent extends NativeInputEvent {
 class PlatformBridge {
   static const _methodChannel = MethodChannel('com.osmium.mobile/native');
 
+  Future<void> dismissMessageNotification(int id) =>
+      _methodChannel.invokeMethod<void>('dismissMessageNotification', {'id': id});
+
   Future<void> postMessageNotification(int id, String title, String preview, String channelName) =>
       _methodChannel.invokeMethod<void>('postMessageNotification', {
         'id': id, 'title': title, 'preview': preview, 'channelName': channelName,

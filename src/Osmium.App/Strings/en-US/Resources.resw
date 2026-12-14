@@ -1708,5 +1708,10 @@
   <data name="MessageCenter_ShareGuide" xml:space="preserve"><value>Open your account in the sidebar. Go to Key layouts - Manage layouts - Inbox. Review the layout and select Accept layout within 30 days of sharing.</value></data>
   <data name="MessageCenter_ShareAccepted" xml:space="preserve"><value>You accepted this layout. You can find it in My layouts.</value></data>
   <data name="MessageCenter_ShareSender" xml:space="preserve"><value>Sender</value></data>
+  <data name="MessageCenter_Delete" xml:space="preserve"><value>Delete message</value></data>
+  <data name="MessageCenter_DeleteTitle" xml:space="preserve"><value>Permanently delete this message?</value></data>
+  <data name="MessageCenter_DeleteBody" xml:space="preserve"><value>This will remove the message from your cloud inbox and all signed-in devices. This cannot be undone.</value></data>
+  <data name="MessageCenter_DeleteFailed" xml:space="preserve"><value>Could not delete the message. Refresh and try again.</value></data>
+  <data name="MessageCenter_DeleteSignIn" xml:space="preserve"><value>Sign in to delete messages.</value></data>
   <data name="MessageCenter_MarkAllRead" xml:space="preserve"><value>Mark all as read</value></data>
 </root>

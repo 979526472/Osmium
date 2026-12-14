@@ -31,7 +31,8 @@ public partial class App
                 {
                     if (_notificationManager is { } manager)
                     {
-                        manager.Show(new AppNotificationBuilder().AddText(message.Title).AddText(message.Preview).BuildNotification());
+                        manager.Show(new AppNotificationBuilder().SetTag(message.Id.ToString("X"))
+                            .AddText(message.Title).AddText(message.Preview).BuildNotification());
                         return;
                     }
                 }
@@ -41,6 +42,7 @@ public partial class App
                 window.ShowMessageNotification(message.Title, message.Preview);
             });
         MessageCenter.Changed += window.UpdateMessageCenterBadge;
+        MessageCenter.Deleted += DismissMessageNotification;
         MessageCenter.ScopeChanged += window.CloseMessagePreviews;
         Engine.AccountService.SessionChanged += OnMessageAccountChanged;
         Engine.Signaling.AvatarReviewChanged += OnAvatarReviewChanged;
@@ -57,8 +59,15 @@ public partial class App
     private void OnMessageAccountChanged() =>
         MainWindowInstance?.DispatcherQueue.TryEnqueue(() => MessageCenter?.AccountChanged());
 
-    private void OnMessageCenterChanged() =>
-        MainWindowInstance?.DispatcherQueue.TryEnqueue(() => _ = MessageCenter?.RefreshAsync(queueIfBusy: true));
+    private void OnMessageCenterChanged(string? recipient, long? deletedId) =>
+        MainWindowInstance?.DispatcherQueue.TryEnqueue(() => MessageCenter?.InboxChanged(recipient, deletedId));
+
+    private async void DismissMessageNotification(long id)
+    {
+        if (_notificationManager is not { } manager) return;
+        try { await manager.RemoveByTagAsync(id.ToString("X")); }
+        catch (Exception error) { Engine.Logging.Warn($"Message notification removal failed: {error.GetType().Name}"); }
+    }
 
     internal bool? TryShowHostConnectionNotification(string title, string body) =>
         _notificationManager is { } manager ? HostConnectionNotification.TryShow(manager, title, body) : null;
@@ -106,6 +115,7 @@ public partial class App
         window.CloseMessagePreviews();
         if (MessageCenter is { } center)
         {
+            center.Deleted -= DismissMessageNotification;
             center.ScopeChanged -= window.CloseMessagePreviews;
             center.Changed -= window.UpdateMessageCenterBadge;
             center.Dispose();

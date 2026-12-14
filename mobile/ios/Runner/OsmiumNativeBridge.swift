@@ -148,6 +148,14 @@ final class OsmiumNativeBridge: NSObject, FlutterStreamHandler, FlutterSceneLife
       result(UIDevice.current.model)
     case "shareSessionDebugLog":
       result((args?["name"] as? String).map(shareSessionDebugLog) ?? false)
+    case "dismissMessageNotification":
+      if let args = call.arguments as? [String: Any], let id = args["id"] as? NSNumber {
+        let center = UNUserNotificationCenter.current()
+        let identifiers = ["osmium.message.\(id)"]
+        center.removePendingNotificationRequests(withIdentifiers: identifiers)
+        center.removeDeliveredNotifications(withIdentifiers: identifiers)
+      }
+      result(nil)
     case "postMessageNotification":
       if let arguments = call.arguments as? [String: Any],
           let id = arguments["id"] as? NSNumber,

@@ -15,6 +15,7 @@ public sealed partial class MessageCenterPage : Page
     private readonly List<MessageRow> _rows = [];
     private readonly bool _animationsEnabled = new UISettings().AnimationsEnabled;
     private MessageCenterService? _center;
+    private bool _confirming;
 
     public MessageCenterPage()
     {
@@ -147,7 +148,47 @@ public sealed partial class MessageCenterPage : Page
             Padding = new Thickness(14, 10, 14, 10),
             Child = content
         };
+        var delete = new MenuFlyoutItem { Text = Label("Delete"), Icon = new SymbolIcon(Symbol.Delete) };
+        delete.Click += async (_, _) => await ConfirmDeleteAsync(message);
+        card.ContextFlyout = new MenuFlyout { Items = { delete } };
         return new MessageRow(message, card, dot);
+    }
+
+    private async Task ConfirmDeleteAsync(InboxMessage message)
+    {
+        if (_confirming || _center is not { } center || XamlRoot == null) return;
+        if (!center.SignedIn)
+        {
+            StatusText.Text = Label("DeleteSignIn");
+            StatusText.Visibility = Visibility.Visible;
+            return;
+        }
+        _confirming = true;
+        var version = center.ScopeVersion;
+        try
+        {
+            var dialog = new ContentDialog
+            {
+                XamlRoot = XamlRoot,
+                RequestedTheme = ActualTheme,
+                Title = Label("DeleteTitle"),
+                Content = Label("DeleteBody"),
+                PrimaryButtonText = Label("Delete"),
+                CloseButtonText = LocalizationService.GetString("Dialog_Cancel"),
+                DefaultButton = ContentDialogButton.Close
+            };
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary && _center == center &&
+                version == center.ScopeVersion && center.Messages.Contains(message))
+                await center.DeleteAsync(message, version);
+        }
+        catch (Exception error) when (error is HttpRequestException or System.Text.Json.JsonException or
+            OperationCanceledException or InvalidDataException or System.Runtime.InteropServices.COMException)
+        {
+            if (_center != center || version != center.ScopeVersion) return;
+            StatusText.Text = Label("DeleteFailed");
+            StatusText.Visibility = Visibility.Visible;
+        }
+        finally { _confirming = false; }
     }
 
     private async void LoadMore(object sender, RoutedEventArgs args)

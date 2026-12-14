@@ -46,6 +46,8 @@ export class Store {
     AppStorage.setOrCreate('topSafeArea', Store.getNumber('topSafeArea', 0));
     AppStorage.setOrCreate('bottomSafeArea', Store.getNumber('bottomSafeArea', 0));
     AppStorage.setOrCreate('loggedIn', false);
+    const account = Store.loadSession();
+    AppStorage.setOrCreate('messageCenterOwner', account && !account.isDemo ? account.userId : '');
     AppStorage.setOrCreate('userName', '访客');
     AppStorage.setOrCreate('userEmail', '');
     AppStorage.setOrCreate('avatarText', 'O');
@@ -135,6 +137,8 @@ export class Store {
   static saveSession(session: AccountSession | null): void {
     if (session === null) {
       Store.setString('account_session', '');
+      AppStorage.setOrCreate('messageCenterOwner', '');
+      AppStorage.setOrCreate('messageCenterHasNew', false);
       Store.setBool('loggedIn', false);
       Store.setString('userName', '访客');
       Store.setString('userEmail', '');
@@ -142,6 +146,7 @@ export class Store {
       return;
     }
     Store.setString('account_session', session.toJson());
+    AppStorage.setOrCreate('messageCenterOwner', session.isDemo ? '' : session.userId);
     Store.setBool('loggedIn', true);
     Store.setString('userName', session.displayName());
     Store.setString('userEmail', session.email);

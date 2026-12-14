@@ -30,6 +30,59 @@ class MacMessageCenterPage extends StatelessWidget {
   String _loadFailed(BuildContext context) =>
       _localized(context, '消息加载失败，请重试。', 'Could not load messages. Try again.');
 
+  Future<void> _menu(
+    BuildContext context,
+    InboxMessage message,
+    Offset at,
+  ) async {
+    final label = _localized(context, '删除消息', 'Delete message');
+    final choice = await showGlassMenu<int>(
+      context,
+      anchor: Rect.fromLTWH(at.dx, at.dy, 0, 0),
+      minWidth: 144,
+      items: [GlassMenuItem(value: 1, label: label)],
+    );
+    if (!context.mounted || choice?.value != 1 || !center.owns(message)) return;
+    if (!center.signedIn) {
+      OsmiumToast.show(
+        context,
+        _localized(context, '请先登录再删除消息。', 'Sign in to delete messages.'),
+      );
+      return;
+    }
+    final confirmed = await showOsmiumConfirm(
+      context,
+      title: _localized(
+        context,
+        '永久删除这条消息？',
+        'Permanently delete this message?',
+      ),
+      message: _localized(
+        context,
+        '这条消息将从你的云端消息中心和所有已登录设备中移除，无法恢复。',
+        'This will remove the message from your cloud inbox and all signed-in devices. This cannot be undone.',
+      ),
+      confirmLabel: label,
+      cancelLabel: _localized(context, '取消', 'Cancel'),
+      destructive: true,
+    );
+    if (!confirmed || !context.mounted || !center.owns(message)) return;
+    try {
+      await center.delete(message);
+    } catch (_) {
+      if (context.mounted) {
+        OsmiumToast.show(
+          context,
+          _localized(
+            context,
+            '未能删除消息，请刷新后重试。',
+            'Could not delete the message. Refresh and try again.',
+          ),
+        );
+      }
+    }
+  }
+
   Future<void> _showPreview(BuildContext context, InboxMessage message) async {
     final document = center.open(message);
     await showCupertinoDialog<void>(
@@ -212,49 +265,54 @@ class MacMessageCenterPage extends StatelessWidget {
           for (final message in messages)
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: CupertinoButton(
-                padding: EdgeInsets.zero,
-                onPressed: () => _showPreview(context, message),
-                child: OsmiumCard(
-                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(
-                        width: 14,
-                        child: center.isUnread(message)
-                            ? const Icon(
-                                CupertinoIcons.circle_fill,
-                                size: 8,
-                                color: CupertinoColors.systemRed,
-                              )
-                            : null,
-                      ),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            OsmiumText(
-                              message.title,
-                              style: MacosTheme.of(context).typography.body
-                                  .copyWith(fontWeight: FontWeight.w600),
-                            ),
-                            const SizedBox(height: 3),
-                            OsmiumText(
-                              message.preview,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: secondary),
-                            ),
-                          ],
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onSecondaryTapUp: (details) =>
+                    _menu(context, message, details.globalPosition),
+                child: CupertinoButton(
+                  padding: EdgeInsets.zero,
+                  onPressed: () => _showPreview(context, message),
+                  child: OsmiumCard(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 14,
+                          child: center.isUnread(message)
+                              ? const Icon(
+                                  CupertinoIcons.circle_fill,
+                                  size: 8,
+                                  color: CupertinoColors.systemRed,
+                                )
+                              : null,
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      OsmiumText(
-                        _published(message.publishedAt),
-                        style: TextStyle(color: secondary),
-                      ),
-                    ],
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              OsmiumText(
+                                message.title,
+                                style: MacosTheme.of(context).typography.body
+                                    .copyWith(fontWeight: FontWeight.w600),
+                              ),
+                              const SizedBox(height: 3),
+                              OsmiumText(
+                                message.preview,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: secondary),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        OsmiumText(
+                          _published(message.publishedAt),
+                          style: TextStyle(color: secondary),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),

@@ -412,14 +412,20 @@ void Methods(FlMethodChannel*, FlMethodCall* call, gpointer data) {
   } else if (method == "getComputerName") {
     g_autoptr(FlValue) value = fl_value_new_string(g_get_host_name());
     Respond(call, value);
-  } else if (method == "postMessageNotification") {
+  } else if (method == "postMessageNotification" || method == "dismissMessageNotification") {
+    auto* value = Argument(call, "id");
     const auto* title = StringArg(call, "title");
     const auto* preview = StringArg(call, "preview");
     auto* application = gtk_window_get_application(bridge.window);
-    if (application && title && preview) {
-      g_autoptr(GNotification) notification = g_notification_new(title);
-      g_notification_set_body(notification, preview);
-      g_application_send_notification(G_APPLICATION(application), nullptr, notification);
+    if (application && value && fl_value_get_type(value) == FL_VALUE_TYPE_INT) {
+      const auto tag = "osmium.message." + std::to_string(fl_value_get_int(value));
+      if (method == "dismissMessageNotification") {
+        g_application_withdraw_notification(G_APPLICATION(application), tag.c_str());
+      } else if (title && preview) {
+        g_autoptr(GNotification) notification = g_notification_new(title);
+        g_notification_set_body(notification, preview);
+        g_application_send_notification(G_APPLICATION(application), tag.c_str(), notification);
+      }
     }
     Respond(call);
   } else if (method == "openExternalUrl") {
