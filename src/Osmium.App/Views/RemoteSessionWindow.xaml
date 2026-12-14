@@ -110,16 +110,15 @@
             </StackPanel>
 
 
-            <Border x:Name="OsdOverlayBorder"
-                    HorizontalAlignment="Right"
-                    VerticalAlignment="Bottom"
-                    Margin="0,0,14,12"
-                    Padding="9,6"
-                    CornerRadius="9"
-                    Background="#F0131A24"
-                    BorderThickness="0"
-                    Visibility="Collapsed"
-                    IsHitTestVisible="False">
+            <controls:CursorLockGrid x:Name="OsdOverlayBorder"
+                                     HorizontalAlignment="Left" VerticalAlignment="Top"
+                                     Margin="14,12" Padding="9,6" CornerRadius="9"
+                                     ManipulationMode="None"
+                                     Background="#F0131A24" BorderThickness="0"
+                                     IsHitTestVisible="False" Visibility="Collapsed">
+                <controls:CursorLockGrid.RenderTransform>
+                    <TranslateTransform x:Name="PerformanceOsdOffset" />
+                </controls:CursorLockGrid.RenderTransform>
                 <Grid IsHitTestVisible="False">
                     <StackPanel x:Name="OsdShadowPanel"
                                 Spacing="2"
@@ -185,15 +184,19 @@
                                    IsHitTestVisible="False" />
                     </StackPanel>
                 </Grid>
-            </Border>
+            </controls:CursorLockGrid>
 
 
-            <Border x:Name="NetworkOsdBorder"
-                    HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                    Margin="0,0,14,12" Padding="9,7" CornerRadius="9"
-                    Background="#DE111924" BorderBrush="#407AB4FF" BorderThickness="1"
-                    IsHitTestVisible="False" Visibility="Collapsed">
-                <Grid RowSpacing="4">
+            <controls:CursorLockGrid x:Name="NetworkOsdBorder"
+                                     HorizontalAlignment="Left" VerticalAlignment="Top"
+                                     Margin="14,12" Padding="9,7" CornerRadius="9"
+                                     ManipulationMode="None"
+                                     Background="#DE111924" BorderBrush="#407AB4FF" BorderThickness="1"
+                                     IsHitTestVisible="False" Visibility="Collapsed">
+                <controls:CursorLockGrid.RenderTransform>
+                    <TranslateTransform x:Name="NetworkOsdOffset" />
+                </controls:CursorLockGrid.RenderTransform>
+                <Grid RowSpacing="4" IsHitTestVisible="False">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
@@ -232,7 +235,7 @@
                         <TextBlock x:Name="NetworkOsdLoss" Grid.Column="1" FontSize="10" Foreground="#C9DFE9F7" />
                     </Grid>
                 </Grid>
-            </Border>
+            </controls:CursorLockGrid>
 
             <Button x:Name="FullscreenBarRevealButton"
                     Width="34" Height="26" Padding="0"
@@ -612,6 +615,8 @@
                                     <RadioMenuFlyoutItem x:Name="NetworkOsdLargeItem" GroupName="NetworkOsdSize"
                                                          Tag="2" Click="NetworkOsdSizeItem_Click" />
                                 </MenuFlyoutSubItem>
+                                <ToggleMenuFlyoutItem x:Name="OsdPositionLockMenuItem" Click="OsdPositionLockMenuItem_Click" />
+                                <MenuFlyoutItem x:Name="ResetOsdPositionMenuItem" Click="ResetOsdPositionMenuItem_Click" />
                                 <MenuFlyoutSeparator />
                                 <MenuFlyoutItem x:Name="ViewDebugInfoMenuItem" Click="ViewDebugInfo_Click" />
                                 <MenuFlyoutItem x:Name="CopyDebugInfoMenuItem" Click="CopyDebugInfo_Click" />

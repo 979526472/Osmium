@@ -12,9 +12,6 @@ namespace Osmium.App.Views;
 public sealed partial class RemoteSessionWindow
 {
     private const int NetworkOsdHistoryMs = 30_000;
-    private const double NetworkOsdGap = 8;
-    private const double NetworkOsdRightInset = 14;
-    private const double NetworkOsdBottomInset = 12;
     private readonly Queue<NetworkOsdSample> _networkOsdSamples = new();
 
     private readonly record struct NetworkOsdSample(long Time, uint Rtt, int Route);
@@ -27,9 +24,8 @@ public sealed partial class RemoteSessionWindow
         NetworkOsdSmallItem.Text = LocalizationService.GetString("Session_NetworkOsdSmall");
         NetworkOsdMediumItem.Text = LocalizationService.GetString("Session_NetworkOsdMedium");
         NetworkOsdLargeItem.Text = LocalizationService.GetString("Session_NetworkOsdLarge");
+        InitializeOsdPositions();
         UpdateNetworkOsdMenu();
-        OsdOverlayBorder.SizeChanged += (_, _) => LayoutNetworkOsd();
-        VideoStageGrid.SizeChanged += (_, _) => LayoutNetworkOsd();
         NetworkOsdPlot.SizeChanged += (_, _) =>
         {
             DrawNetworkOsdGrid();
@@ -41,6 +37,9 @@ public sealed partial class RemoteSessionWindow
     {
         var settings = App.Engine.SettingsService.Settings;
         var size = settings.NetworkOsdSize;
+        OsdPositionLockMenuItem.IsChecked = settings.OsdPositionLocked;
+        ResetOsdPositionMenuItem.IsEnabled = !settings.OsdPositionLocked &&
+            (_osdLayout.Performance != null || _osdLayout.Network != null);
         NetworkOsdToggleItem.IsChecked = settings.ShowNetworkOsd;
         NetworkOsdSizeMenu.IsEnabled = settings.ShowNetworkOsd;
         NetworkOsdSmallItem.IsChecked = size == NetworkOsdSize.Small;
@@ -86,41 +85,9 @@ public sealed partial class RemoteSessionWindow
         var settings = App.Engine.SettingsService.Settings;
         bool visible = settings.ShowNetworkOsd && _firstVideoFrameSeen && !_remoteSessionEnded;
         NetworkOsdBorder.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        if (!visible || VideoStageGrid.ActualWidth <= 0 || VideoStageGrid.ActualHeight <= 0) return;
+        LayoutOsdPositions();
+        if (!visible) return;
 
-        var preferred = settings.NetworkOsdSize switch
-        {
-            NetworkOsdSize.Small => new Size(166, 90),
-            NetworkOsdSize.Large => new Size(278, 148),
-            _ => new Size(220, 116)
-        };
-        double right = NetworkOsdRightInset;
-        double bottom = NetworkOsdBottomInset;
-        double availableWidth = Math.Max(0, VideoStageGrid.ActualWidth - 2 * right);
-        double availableHeight = Math.Max(0, VideoStageGrid.ActualHeight - 2 * bottom);
-        if (OsdOverlayBorder.Visibility == Visibility.Visible && OsdOverlayBorder.ActualHeight > 0)
-        {
-            double sideOffset = OsdOverlayBorder.ActualWidth + NetworkOsdGap;
-            double aboveOffset = OsdOverlayBorder.ActualHeight + NetworkOsdGap;
-            double sideWidth = Math.Max(0, availableWidth - sideOffset);
-            double aboveHeight = Math.Max(0, availableHeight - aboveOffset);
-            double sideFit = Math.Min(sideWidth / preferred.Width, availableHeight / preferred.Height);
-            double aboveFit = Math.Min(availableWidth / preferred.Width, aboveHeight / preferred.Height);
-            if (sideFit >= 1 || sideFit >= aboveFit)
-            {
-                right += sideOffset;
-                availableWidth = sideWidth;
-            }
-            else
-            {
-                bottom += aboveOffset;
-                availableHeight = aboveHeight;
-            }
-        }
-
-        NetworkOsdBorder.Margin = new Thickness(0, 0, right, bottom);
-        NetworkOsdBorder.Width = Math.Min(preferred.Width, availableWidth);
-        NetworkOsdBorder.Height = Math.Min(preferred.Height, availableHeight);
         var fontSize = settings.NetworkOsdSize switch
         {
             NetworkOsdSize.Small => 10,

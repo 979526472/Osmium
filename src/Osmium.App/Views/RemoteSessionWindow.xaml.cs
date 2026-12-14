@@ -670,6 +670,8 @@ public sealed partial class RemoteSessionWindow : Window
             UseRelayMenuItem.Text = LocalizationService.GetString("Session_UseRelay");
             AutomaticRelayFallbackMenuItem.Text = LocalizationService.GetString("Session_AutomaticRelayFallback");
             OsdToggleMenuItem.Text = LocalizationService.GetString("Session_OsdToggleHeader");
+            OsdPositionLockMenuItem.Text = LocalizationService.GetString("Session_OsdPositionLock");
+            ResetOsdPositionMenuItem.Text = LocalizationService.GetString("Session_OsdPositionReset");
             MenuSubOsdDetail.Text = LocalizationService.GetString("Session_OsdDetailHeader");
             OsdDetailCompactMenuItem.Text = LocalizationService.GetString("Session_OsdCompact");
             OsdDetailStandardMenuItem.Text = LocalizationService.GetString("Session_OsdStandard");

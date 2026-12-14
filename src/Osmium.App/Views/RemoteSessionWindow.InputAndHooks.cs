@@ -41,6 +41,8 @@ public sealed partial class RemoteSessionWindow : Window
 
     private void VideoInputSurface_PointerEntered(object sender, PointerRoutedEventArgs e)
     {
+        if (_draggedOsd != null) return;
+        _hoveredOsd = null;
         if (IsViewOnly) return;
         UpdateCachedVideoSurfaceBounds();
         QueueVideoCursorRefresh();
@@ -339,6 +341,8 @@ public sealed partial class RemoteSessionWindow : Window
         if (_desktopPairPresenter is { } presenter) presenter.IsAlwaysOnTop = _isWindowFocused;
         if (!_isWindowFocused)
         {
+            FinishOsdDrag();
+            _hoveredOsd = null;
             if (_pinStage == LockPinStage.Preparing) _pinStage = LockPinStage.Done;
             if (wasFocused) RememberClipboardOnDeactivation();
             ReleaseCursorCapture(manualPause: false);
@@ -902,7 +906,7 @@ public sealed partial class RemoteSessionWindow : Window
         nx = 0;
         ny = 0;
         hovered = IntPtr.Zero;
-        if (_hwnd == IntPtr.Zero || _pointerInTopBar) return false;
+        if (_hwnd == IntPtr.Zero || _pointerInTopBar || IsOsdPointerActive) return false;
         if (!GetCursorPos(out var scr)) return false;
 
         hovered = WindowFromPoint(scr);

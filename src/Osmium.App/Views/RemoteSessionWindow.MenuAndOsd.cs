@@ -109,6 +109,7 @@ public sealed partial class RemoteSessionWindow : Window
                 }
             }
 
+            SyncOsdHitTesting();
             SetBlankClassCursors(true);
             if (_blankCursor != IntPtr.Zero)
             {
@@ -402,6 +403,7 @@ public sealed partial class RemoteSessionWindow : Window
         }
 
         ReleaseCursorCaptureWin32();
+        SyncOsdHitTesting();
         ApplyRemoteCursorShapeToSurface();
         RootSessionGrid.CustomCursor = null;
         UpdateMouseModeStatusLabel();

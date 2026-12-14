@@ -47,6 +47,7 @@ public sealed partial class SettingsService
 
     public event Action<string>? TemporaryAccessCodeChanged;
     public event Action<string>? DeviceIdChanged;
+    public event Action? OsdPositionLockChanged;
     internal event Action<bool>? KeepAwakeSaved;
 
     public SettingsService(string? overrideDataDirectory = null, bool isServiceHostMode = false)
@@ -424,6 +425,42 @@ public sealed partial class SettingsService
             var sizes = Settings.RemoteSessionWindowSizes ??= new();
             if (sizes.GetValueOrDefault(deviceId) == size) return;
             sizes[deviceId] = size;
+            SaveSettings();
+        }
+    }
+
+    public void SetOsdPositionLocked(bool locked)
+    {
+        if (Settings.OsdPositionLocked == locked) return;
+        Settings.OsdPositionLocked = locked;
+        SaveSettings();
+        OsdPositionLockChanged?.Invoke();
+    }
+
+    public RemoteOsdLayout GetSessionOsdLayout(string targetDeviceId)
+    {
+        lock (_lock)
+        {
+            return Settings.RemoteSessionOsdLayouts?.GetValueOrDefault(NormalizeSessionTargetId(targetDeviceId)) ?? default;
+        }
+    }
+
+    public void SaveSessionOsdLayout(string targetDeviceId, RemoteOsdLayout layout)
+    {
+        string deviceId = NormalizeSessionTargetId(targetDeviceId);
+        if (string.IsNullOrEmpty(deviceId)) return;
+        lock (_lock)
+        {
+            var layouts = Settings.RemoteSessionOsdLayouts ??= new();
+            if (layout is { Performance: null, Network: null })
+            {
+                if (!layouts.Remove(deviceId)) return;
+            }
+            else
+            {
+                if (layouts.GetValueOrDefault(deviceId) == layout) return;
+                layouts[deviceId] = layout;
+            }
             SaveSettings();
         }
     }

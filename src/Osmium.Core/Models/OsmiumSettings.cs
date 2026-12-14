@@ -270,6 +270,10 @@ public sealed class RemoteSessionProfile
     }
 }
 
+public readonly record struct RemoteOsdPosition(double X, double Y);
+
+public readonly record struct RemoteOsdLayout(RemoteOsdPosition? Performance, RemoteOsdPosition? Network);
+
 public sealed record RemoteSessionWindowSize(int Width, int Height)
 {
     public bool IsMaximized { get; init; } = true;
@@ -651,6 +655,8 @@ public sealed class OsmiumSettings
     } = OsdDetailLevel.Standard;
 
     public bool ShowNetworkOsd { get; set; }
+
+    public bool OsdPositionLocked { get; set; }
 
     public NetworkOsdSize NetworkOsdSize { get; set; } = NetworkOsdSize.Medium;
 
@@ -1100,6 +1106,8 @@ public sealed class OsmiumSettings
     } = new(StringComparer.Ordinal);
 
     public Dictionary<string, RemoteSessionWindowSize> RemoteSessionWindowSizes { get; set; } = new();
+
+    public Dictionary<string, RemoteOsdLayout> RemoteSessionOsdLayouts { get; set; } = new();
 
     public static int GetDefaultBitrateKbps(int width, int height, int fps, bool yuv444 = false)
     {

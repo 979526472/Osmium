@@ -897,6 +897,14 @@
 
                                 <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
 
+                                <controls:SettingsRowCard x:Name="RowOsdPositionLock" IsGrouped="True" ShowIcon="False">
+                                    <ToggleSwitch x:Name="OsdPositionLockSwitch"
+                                                  Style="{StaticResource OsmiumCompactToggleStyle}"
+                                                  Toggled="OsdPositionLockSwitch_Toggled" />
+                                </controls:SettingsRowCard>
+
+                                <Border Style="{StaticResource OsmiumHorizontalDividerStyle}" />
+
                                 <controls:SettingsRowCard x:Name="RowConnWarn" IsGrouped="True" ShowIcon="False">
                                     <ToggleSwitch x:Name="ConnWarningsSwitch"
                                                   Style="{StaticResource OsmiumCompactToggleStyle}"

@@ -110,6 +110,8 @@ public sealed partial class SettingsPage : Page
         SystemServiceHelper.StatusChanged += OnSystemServiceStatusChanged;
         InputDriverSetup.StateChanged -= RefreshInputDriverSettings;
         InputDriverSetup.StateChanged += RefreshInputDriverSettings;
+        App.Engine.SettingsService.OsdPositionLockChanged -= RefreshOsdPositionLock;
+        App.Engine.SettingsService.OsdPositionLockChanged += RefreshOsdPositionLock;
 
         _loading = true;
         ApplyLocalization();
@@ -138,6 +140,7 @@ public sealed partial class SettingsPage : Page
 
     private void SettingsPage_Unloaded(object sender, RoutedEventArgs e)
     {
+        App.Engine.SettingsService.OsdPositionLockChanged -= RefreshOsdPositionLock;
         InputDriverSetup.StateChanged -= RefreshInputDriverSettings;
         if (App.MainWindowInstance is { } window)
             window.BackgroundChanged -= RefreshBackgroundSettings;
@@ -565,6 +568,7 @@ public sealed partial class SettingsPage : Page
         EnableHdrSwitch.IsOn = s.EnableHdr;
         EnableYuv444Switch.IsOn = s.EnableYuv444;
         PerfOverlaySwitch.IsOn = s.ShowPerformanceOverlay;
+        RefreshOsdPositionLock();
         ConnWarningsSwitch.IsOn = s.ShowConnectionWarnings;
         ConfWarningsSwitch.IsOn = s.ShowConfigurationWarnings;
 
@@ -834,6 +838,8 @@ public sealed partial class SettingsPage : Page
         RowHdr.Description = LocalizationService.GetString("Set_HdrDesc");
         RowYuv444.Title = LocalizationService.GetString("Set_Yuv444");
         RowPerfOverlay.Title = LocalizationService.GetString("Set_PerfOverlay");
+        RowOsdPositionLock.Title = LocalizationService.GetString("Session_OsdPositionLock");
+        RowOsdPositionLock.Description = LocalizationService.GetString("Set_OsdPositionLockDesc");
         RowConnWarn.Title = LocalizationService.GetString("Set_ConnWarn");
         RowConfWarn.Title = LocalizationService.GetString("Set_ConfWarn");
 

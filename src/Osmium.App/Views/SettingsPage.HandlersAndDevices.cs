@@ -497,6 +497,14 @@ public sealed partial class SettingsPage : Page
         settings.SaveSettings();
     }
 
+    private void RefreshOsdPositionLock() =>
+        OsdPositionLockSwitch.IsOn = App.Engine.SettingsService.Settings.OsdPositionLocked;
+
+    private void OsdPositionLockSwitch_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (!_loading) App.Engine.SettingsService.SetOsdPositionLocked(OsdPositionLockSwitch.IsOn);
+    }
+
     private void SettingSwitch_Toggled(object sender, RoutedEventArgs e)
     {
         if (_loading) return;

@@ -528,7 +528,10 @@
   <data name="Session_RemoteReinstallDriver" xml:space="preserve"><value>修复/重装驱动</value></data>
   <data name="Session_RemoteUninstallDriver" xml:space="preserve"><value>远程卸载驱动</value></data>
   <data name="Session_OsdTitle" xml:space="preserve"><value>性能与状态OSD</value></data>
-  <data name="Session_OsdToggleHeader" xml:space="preserve"><value>显示右下角可穿透悬浮OSD</value></data>
+  <data name="Session_OsdToggleHeader" xml:space="preserve"><value>显示性能OSD</value></data>
+  <data name="Session_OsdPositionLock" xml:space="preserve"><value>锁定OSD位置</value></data>
+  <data name="Session_OsdPositionReset" xml:space="preserve"><value>重置OSD位置</value></data>
+  <data name="Set_OsdPositionLockDesc" xml:space="preserve"><value>锁定后鼠标操作可穿透浮窗。解锁后可分别拖动性能和网络OSD。</value></data>
   <data name="Session_OsdDetailHeader" xml:space="preserve"><value>OSD详细程度</value></data>
   <data name="Session_OsdCompact" xml:space="preserve"><value>简洁</value></data>
   <data name="Session_OsdStandard" xml:space="preserve"><value>标准</value></data>

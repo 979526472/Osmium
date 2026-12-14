@@ -147,6 +147,7 @@ public sealed partial class RemoteSessionWindow : Window
 
         if (!captured)
         {
+            if (IsOsdPointerActive) return;
             if ((rm.LastX != 0 || rm.LastY != 0) && !_pointerInTopBar)
             {
                 lock (_mousePacerLock)
@@ -392,6 +393,7 @@ public sealed partial class RemoteSessionWindow : Window
         _fullscreenBarHideTimer.Stop();
 
         StopMousePacer();
+        DisposeOsdPositions();
         ReleaseCursorCapture(manualPause: false);
         DetachInputWndProcAndHooks();
         DisposeAuxTransferChannel();

@@ -935,7 +935,7 @@ public sealed partial class RemoteSessionWindow : Window
                { Mode: SmartMouseMode.Absolute, Visibility: SmartMouseVisibility.Hidden });
 
     private bool ShouldCaptureCursorNow
-        => CanUseRemoteCursor &&
+        => CanUseRemoteCursor && !IsOsdPointerActive &&
            IsSessionWindowForeground(out IntPtr fg) &&
            fg == _hwnd &&
            Volatile.Read(ref _rawMouseTarget) == _hwnd &&

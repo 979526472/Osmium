@@ -528,7 +528,10 @@
   <data name="Session_RemoteReinstallDriver" xml:space="preserve"><value>Repair / Reinstall Driver</value></data>
   <data name="Session_RemoteUninstallDriver" xml:space="preserve"><value>Uninstall Remote Driver</value></data>
   <data name="Session_OsdTitle" xml:space="preserve"><value>Performance HUD</value></data>
-  <data name="Session_OsdToggleHeader" xml:space="preserve"><value>Show bottom-right click-through HUD</value></data>
+  <data name="Session_OsdToggleHeader" xml:space="preserve"><value>Show performance HUD</value></data>
+  <data name="Session_OsdPositionLock" xml:space="preserve"><value>Lock OSD positions</value></data>
+  <data name="Session_OsdPositionReset" xml:space="preserve"><value>Reset OSD positions</value></data>
+  <data name="Set_OsdPositionLockDesc" xml:space="preserve"><value>When locked, mouse input passes through both overlays. Unlock to drag the performance and network overlays separately.</value></data>
   <data name="Session_OsdDetailHeader" xml:space="preserve"><value>HUD Detail Level</value></data>
   <data name="Session_OsdCompact" xml:space="preserve"><value>Compact</value></data>
   <data name="Session_OsdStandard" xml:space="preserve"><value>Standard</value></data>
