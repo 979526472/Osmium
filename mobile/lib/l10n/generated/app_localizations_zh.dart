@@ -1789,6 +1789,27 @@ class AppLocalizationsZh extends AppLocalizations {
   String get changeAvatar => '修改头像';
 
   @override
+  String get avatarTitle => '头像';
+
+  @override
+  String get downloadAvatar => '下载头像';
+
+  @override
+  String get avatarSaved => '头像已保存';
+
+  @override
+  String get avatarSaveFailed => '头像保存失败，请重试';
+
+  @override
+  String get removeAvatarConfirm => '确定移除当前头像并恢复默认头像吗？';
+
+  @override
+  String get noAvatar => '暂无头像';
+
+  @override
+  String get avatarProfileRequired => '绑定邮箱并设置登录密码后即可更换头像';
+
+  @override
   String get passwordRequired => '需先设密码';
 
   @override

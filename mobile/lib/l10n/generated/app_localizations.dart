@@ -3095,6 +3095,20 @@ abstract class AppLocalizations {
   /// **'Change avatar'**
   String get changeAvatar;
 
+  String get avatarTitle;
+
+  String get downloadAvatar;
+
+  String get avatarSaved;
+
+  String get avatarSaveFailed;
+
+  String get removeAvatarConfirm;
+
+  String get noAvatar;
+
+  String get avatarProfileRequired;
+
   /// No description provided for @passwordRequired.
   ///
   /// In en, this message translates to:

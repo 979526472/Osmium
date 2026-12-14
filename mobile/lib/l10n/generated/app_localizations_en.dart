@@ -1832,6 +1832,27 @@ class AppLocalizationsEn extends AppLocalizations {
   String get changeAvatar => 'Change avatar';
 
   @override
+  String get avatarTitle => 'Avatar';
+
+  @override
+  String get downloadAvatar => 'Download avatar';
+
+  @override
+  String get avatarSaved => 'Avatar saved';
+
+  @override
+  String get avatarSaveFailed => 'Could not save the avatar. Please try again.';
+
+  @override
+  String get removeAvatarConfirm => 'Remove your current avatar and restore the default one?';
+
+  @override
+  String get noAvatar => 'No avatar yet';
+
+  @override
+  String get avatarProfileRequired => 'Link an email address and set a password to change your avatar.';
+
+  @override
   String get passwordRequired => 'Password required';
 
   @override
