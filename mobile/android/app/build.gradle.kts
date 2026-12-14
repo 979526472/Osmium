@@ -96,8 +96,12 @@ android {
         release {
             signingConfig = signingConfigs.findByName("release")
                 ?: signingConfigs.getByName("debug")
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            val optimizedRules = getDefaultProguardFile("proguard-android-optimize.txt")
+            val appRules = file("proguard-rules.pro")
+            if (optimizedRules !in proguardFiles) proguardFile(optimizedRules)
+            if (appRules !in proguardFiles) proguardFile(appRules)
         }
     }
 }
