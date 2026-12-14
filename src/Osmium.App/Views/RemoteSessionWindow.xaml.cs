@@ -267,7 +267,7 @@ public sealed partial class RemoteSessionWindow : Window
     private bool _hostHdrAvailable;
     private bool _enableYuv444;
     private bool _enableVsync;
-    private int _mouseMode;
+    private volatile int _mouseMode;
     private bool _virtualSpeakerEnabled;
     private OsmiumMicState _micState;
     private string _selectedLocalMicId = string.Empty;
@@ -898,9 +898,14 @@ public sealed partial class RemoteSessionWindow : Window
         _cursorShapeDel = shapeId =>
         {
             if (_isClosed || _remoteSessionEnded) return;
+            if (_mouseMode == 0)
+            {
+                QueueRemoteCursorImage(shapeId, 0, 0, 0, 0, 0, IntPtr.Zero, 0);
+                return;
+            }
             DispatcherQueue.TryEnqueue(() =>
             {
-                if (_isClosed || _remoteSessionEnded) return;
+                if (_isClosed || _remoteSessionEnded || _mouseMode == 0) return;
                 _remoteCursorShape = shapeId;
                 ApplyRemoteCursorShapeToSurface();
             });

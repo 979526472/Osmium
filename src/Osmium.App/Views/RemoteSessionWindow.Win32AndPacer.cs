@@ -556,6 +556,11 @@ public sealed partial class RemoteSessionWindow : Window
 
     private static IntPtr SetCursor(IntPtr hCursor) => (IntPtr)PInvoke.SetCursor((HCURSOR)hCursor);
 
+    private const uint WmRefreshVideoCursor = 0x8000 + 0x4C1;
+
+    private static bool PostVideoCursorRefresh(IntPtr hwnd) =>
+        PInvoke.PostMessageW((HWND)hwnd, WmRefreshVideoCursor, default, default);
+
     private static unsafe IntPtr CreateCursor(IntPtr hInst, int xHotSpot, int yHotSpot, int nWidth, int nHeight,
         byte[] pvANDPlane, byte[] pvXORPlane)
     {

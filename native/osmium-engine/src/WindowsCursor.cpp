@@ -188,6 +188,15 @@ namespace osmium::cursor
                 (candidateArea == currentArea && HasTranslucentEdges(candidate) && !HasTranslucentEdges(current));
         }
 
+        bool SameCursorHotspot(const Image& a, const Image& b)
+        {
+            const auto matches = [](int lhs, int lhsSize, int rhs, int rhsSize)
+            {
+                return std::abs(lhs * rhsSize - rhs * lhsSize) <= (std::max)(lhsSize, rhsSize);
+            };
+            return matches(a.hotX, a.width, b.hotX, b.width) && matches(a.hotY, a.height, b.hotY, b.height);
+        }
+
         Image CaptureCursorImage(HCURSOR cursor, const CapturedCursorShape& capture, uint16_t shapeId)
         {
             if (!cursor) return Image{proto::kCursorShapeHidden};
@@ -197,8 +206,12 @@ namespace osmium::cursor
 
             auto image = CaptureDxgiCursor(capture, shapeId);
             auto source = CaptureGdiCursor(cursor, shapeId);
-            if (source && (!image || HasFinerCursorImage(*source, *image))) image = std::move(source);
-            if (!image || (standard && image == CaptureGdiCursor(standard, shapeId))) return Image{shapeId};
+            if (!source && !image) return Image{shapeId};
+            const auto reference = standard ? CaptureGdiCursor(standard, shapeId) : std::nullopt;
+            if (source && (!image || !SameCursorHotspot(*source, *image) ||
+                HasFinerCursorImage(*source, *image) || (image == reference && source != reference)))
+                image = std::move(source);
+            if (image == reference) return Image{shapeId};
             return std::move(*image);
         }
     }

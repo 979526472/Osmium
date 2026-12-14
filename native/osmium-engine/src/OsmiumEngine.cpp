@@ -422,6 +422,7 @@ namespace
         int32_t mouseMode = 0;
         bool hideHostCursorInHostMode = true;
         std::atomic<uint64_t> cursorImageReceived{UINT64_MAX};
+        bool refreshControllerCursor = false;
         SmartMouseStatus smartMouse;
         SmartMouseInput smartMouseInput;
         int32_t smartMouseDisplayIndex = -1;
@@ -2920,6 +2921,7 @@ namespace
         uint64_t lastStatsMs = NowMillis();
         uint64_t lastMonitorTickMs = 0;
         uint64_t lastCursorShapePollMs = 0;
+        uint64_t cursorPollMs = 33;
         int32_t lastSentCursorShapeId = -1;
         cursor::ImageSender cursorImages;
         uint64_t lastEncodedPacketMs = NowMillis();
@@ -3595,7 +3597,7 @@ namespace
                 }
             }
 
-            if (nowMs - lastCursorShapePollMs >= 33ULL && ctx->transport && ctx->transport->IsConnected())
+            if (nowMs - lastCursorShapePollMs >= cursorPollMs && ctx->transport && ctx->transport->IsConnected())
             {
                 lastCursorShapePollMs = nowMs;
                 const HCURSOR cursor = QueryCurrentCursor();
@@ -3606,7 +3608,13 @@ namespace
                 {
                     std::lock_guard<std::mutex> lock(ctx->cfgMutex);
                     sendCursorImage = ctx->mouseMode == 0 && !ctx->isExtendedDisplay && !ShouldCaptureHostCursor(ctx);
+                    if (sendCursorImage && ctx->refreshControllerCursor)
+                    {
+                        cursorImages.Deactivate();
+                        ctx->refreshControllerCursor = false;
+                    }
                 }
+                cursorPollMs = sendCursorImage ? 16ULL : 33ULL;
                 if (sendCursorImage)
                 {
                     lastSentCursorShapeId = -1;
@@ -4432,6 +4440,7 @@ namespace
                             ++ctx->smartMouseGeneration;
                         }
                         ctx->mouseMode = mode;
+                        if (mode == 0) ctx->refreshControllerCursor = true;
                         ctx->hideHostCursorInHostMode = (p->hideHostCursor != 0);
                         ApplyHostMouseModeLocked(ctx);
                     }
@@ -5881,18 +5890,22 @@ namespace
                     {
                         {
                             std::lock_guard<std::mutex> lock(ctx->callbackMutex);
+                            ctx->hasPendingCursorShape = false;
                             ctx->pendingCursorImage = std::move(image);
                         }
                         ctx->callbackCv.notify_one();
                     }
                 }
                 else if (type == proto::AppPacketType::HostCursorShape &&
-                    plain.size() >= sizeof(proto::HostCursorShapePayload))
+                    plain.size() >= sizeof(proto::HostCursorShapePayload) &&
+                    (ctx->mouseMode.load(std::memory_order_relaxed) != 0 ||
+                     !ctx->acceptsCursorImages.load(std::memory_order_relaxed) || cursorImages.GetReceivedRevision() == 0))
                 {
                     const auto* cp = reinterpret_cast<const proto::HostCursorShapePayload*>(plain.data());
                     bool shouldNotify = false;
                     {
                         std::lock_guard<std::mutex> lock(ctx->callbackMutex);
+                        ctx->pendingCursorImage.reset();
                         ctx->pendingCursorShape = static_cast<int32_t>(cp->shapeId);
                         if (ctx->cursorShapeCallback)
                         {
