@@ -863,7 +863,7 @@
                             <StackPanel>
                                 <controls:SettingsRowCard x:Name="RowProfileAvatar" IsGrouped="True" Glyph="&#xF5BE;">
                                     <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
-                                        <Border Width="38"
+                                        <Border x:Name="ProfileAvatarFrame" Width="38"
                                                 Height="38"
                                                 CornerRadius="19"
                                                 Background="{ThemeResource OsmiumSubtlePillBrush}"
@@ -882,6 +882,19 @@
                                                         <ImageBrush x:Name="AvatarImageBrush" Stretch="UniformToFill" />
                                                     </Ellipse.Fill>
                                                 </Ellipse>
+                                                <Border x:Name="AvatarReviewShade" CornerRadius="32"
+                                                        Background="#A8000000" Visibility="Collapsed"
+                                                        IsHitTestVisible="False">
+                                                    <Viewbox Stretch="Uniform" Margin="6">
+                                                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                            <TextBlock x:Name="AvatarReviewTitle" FontSize="11" Foreground="White"
+                                                                       FontFamily="{StaticResource AppGlobalFont}" TextAlignment="Center" />
+                                                            <TextBlock x:Name="AvatarReviewTime" FontSize="14" Foreground="White"
+                                                                       FontFamily="{StaticResource AppGlobalFont}" TextAlignment="Center"
+                                                                       FontWeight="SemiBold" />
+                                                        </StackPanel>
+                                                    </Viewbox>
+                                                </Border>
                                             </Grid>
                                         </Border>
                                         <Button x:Name="BtnChangeAvatar" CornerRadius="6" Click="BtnChangeAvatar_Click" />

@@ -3046,6 +3046,60 @@ class AppLocalizationsZh extends AppLocalizations {
   String get messageCenterMore => '加载更多';
 
   @override
+  String get avatarReviewPending => '审核中';
+
+  @override
+  String get avatarReviewApproved => '头像已通过审核并更新。';
+
+  @override
+  String get avatarReviewRejected => '头像未通过审核，请查看消息中心。';
+
+  @override
+  String get avatarReviewUnavailable => '头像审核暂时不可用，请稍后重新上传。';
+
+  @override
+  String get avatarReviewRejectedTitle => '头像未通过审核';
+
+  @override
+  String get layoutIconPending => '图标审核中，审核通过后自动发布。';
+
+  @override
+  String get layoutIconUnavailable => '图标审核暂时不可用，请稍后重新提交。';
+
+  @override
+  String get layoutIconUpdateRejected => '新图标未通过审核，已保留原方案。';
+
+  @override
+  String get layoutIconRejectedTitle => '按键方案图标未通过审核';
+
+  @override
+  String get layoutIconRejectedBody => '你提交的按键方案图标未通过审核，本次更改未发布。请在发布记录中更换符合社区规范的图标后重新提交。';
+
+  @override
+  String get avatarReviewRejectedBody => '你提交的头像未通过审核，原头像已保留。请选择符合社区规范的清晰静态图片，在账户设置中重新上传。';
+
+  @override
+  String get layoutShareMessageTitle => '收到新的键位方案';
+
+  @override
+  String layoutShareMessageBody(String name) => '对方向你分享了键位方案“$name”。';
+
+  @override
+  String get layoutShareGuide => '打开我的-键位工坊-收件箱，选择该方案，检查按键后点击确认接收。分享自发送起30天内有效。';
+
+  @override
+  String get layoutShareAccepted => '你已接收这份方案，可在我的方案中查看。';
+
+  @override
+  String get layoutShareSender => '分享者';
+
+  @override
+  String get layoutShareMissingEmail => '未绑定邮箱';
+
+  @override
+  String get layoutShareDisclosure => '收件人可以在消息详情中看到你的用户名、头像和账户邮箱。';
+
+  @override
   String get messageCenterMarkAllRead => '一键已读';
 
   @override

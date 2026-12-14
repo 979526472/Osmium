@@ -110,6 +110,20 @@ internal sealed partial class MessagePreviewWindow : Window
             var doc = await center.OpenAsync(message, token);
             if (token.IsCancellationRequested) return;
             _body.Children.Clear();
+            if (doc.Kind is "avatar_rejected" or "layout_icon_rejected")
+            {
+                _body.Children.Add(new TextBlock
+                {
+                    Text = message.Preview,
+                    FontFamily = _font, TextWrapping = TextWrapping.Wrap
+                });
+                return;
+            }
+            if (doc.Sender is { } sender)
+            {
+                await RenderLayoutShareAsync(sender, doc.LayoutName ?? message.Preview, doc.Accepted, token);
+                return;
+            }
             foreach (var block in doc.Blocks)
                 RenderBlock(block, token);
         }

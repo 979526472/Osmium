@@ -529,6 +529,7 @@ public sealed partial class AccountService : IDisposable
             _recoveryEmail = string.Empty;
             _username = string.Empty;
             _avatarData = null;
+            AvatarReview = null;
         }
 
         _stoken = string.Empty;

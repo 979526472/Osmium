@@ -20,6 +20,15 @@ import 'package:osmium_mobile/ui/shared/home_widgets.dart';
 import 'package:osmium_mobile/ui/shared/osmium_text_field.dart';
 import 'package:osmium_mobile/ui/shared/osmium_ui_kit.dart';
 
+String layoutPublicationStatus(AppLocalizations l10n, String? status) =>
+    switch (status) {
+      'published' => l10n.layoutExchangePublished,
+      'pending' => l10n.layoutIconPending,
+      'icon_rejected' => l10n.layoutIconUpdateRejected,
+      'unavailable' => l10n.layoutIconUnavailable,
+      _ => l10n.layoutExchangeRejected,
+    };
+
 class LayoutSubmissionForm extends StatefulWidget {
   const LayoutSubmissionForm({
     super.key,
@@ -218,13 +227,11 @@ class _LayoutSubmissionFormState extends State<LayoutSubmissionForm> {
         }
         Navigator.pop(
           context,
-          widget.market
-              ? publication != null
-                    ? l10n.layoutExchangeUpdated
-                    : result['status'] == 'published'
-                    ? l10n.layoutExchangePublished
-                    : l10n.layoutExchangeRejected
-              : l10n.layoutExchangeShareSubmitted,
+          !widget.market
+              ? l10n.layoutExchangeShareSubmitted
+              : publication != null && result['status'] == 'published'
+              ? l10n.layoutExchangeUpdated
+              : layoutPublicationStatus(l10n, result['status'] as String?),
         );
       } else {
         setState(() => _error = layoutExchangeError(context, response));
@@ -280,6 +287,11 @@ class _LayoutSubmissionFormState extends State<LayoutSubmissionForm> {
               ? l10n.layoutExchangeDescription
               : l10n.layoutExchangeRecipient,
         ),
+        if (!widget.market)
+          Text(
+            l10n.layoutShareDisclosure,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
         if (widget.market)
           Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,

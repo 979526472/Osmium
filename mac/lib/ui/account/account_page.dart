@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:osmium_message_center/osmium_message_center.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:macos_glass/macos_glass.dart';
@@ -737,9 +738,13 @@ class _AccountPageState extends ConsumerState<AccountPage> {
       size: 18,
       color: OsmiumMacTheme.secondaryText(context),
     );
-    return Container(
-      width: kOsmiumControlHeight,
-      height: kOsmiumControlHeight,
+    final size = account.avatarReview.pending ? 54.0 : kOsmiumControlHeight;
+    return AvatarReviewOverlay(
+      review: account.avatarReview,
+      label: Localizations.localeOf(context).languageCode == 'zh' ? '审核中' : 'In review',
+      child: Container(
+      width: size,
+      height: size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: OsmiumMacTheme.divider(context),
@@ -751,11 +756,12 @@ class _AccountPageState extends ConsumerState<AccountPage> {
           ? fallback
           : Image.memory(
               bytes.contentAsBytes(),
-              width: kOsmiumControlHeight,
-              height: kOsmiumControlHeight,
+              width: size,
+              height: size,
               fit: BoxFit.cover,
               errorBuilder: (_, _, _) => fallback,
             ),
+      ),
     );
   }
 
@@ -795,7 +801,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
             title: '用户头像',
             trailing: AccountTrailing(spacing: 12, [
               _avatar(account),
-              _button('更换头像', when(canEdit, () => _changeAvatar(app))),
+              _button('更换头像', when(canEdit && !account.avatarReview.pending, () => _changeAvatar(app))),
             ]),
           ),
           AccountRow(

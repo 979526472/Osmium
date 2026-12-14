@@ -273,8 +273,23 @@ public sealed class AccountChallengeInfo
     }
 }
 
+public sealed record AvatarReviewInfo(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("state")] string State,
+    [property: JsonPropertyName("submitted")] long Submitted,
+    [property: JsonPropertyName("server_time")] long ServerTime)
+{
+    private readonly long _received = Environment.TickCount64;
+    public bool Pending => State == "pending";
+    public TimeSpan Elapsed => TimeSpan.FromMilliseconds(Math.Clamp(
+        ServerTime - Submitted + Environment.TickCount64 - _received, 0L, 359999000L));
+}
+
 public sealed class AccountLoginSessionData
 {
+    [JsonPropertyName("avatar_review")]
+    public AvatarReviewInfo? AvatarReview { get; set; }
+
     [JsonPropertyName("user_id")]
     public string UserId
     {
@@ -405,6 +420,9 @@ public sealed class AccountLoginSessionData
 
 public sealed class AccountLtokenIssueData
 {
+    [JsonPropertyName("avatar_review")]
+    public AvatarReviewInfo? AvatarReview { get; set; }
+
     [JsonPropertyName("user_id")]
     public string UserId
     {
@@ -514,6 +532,9 @@ public sealed class AccountLtokenIssueData
 
 public sealed class AccountStatusData
 {
+    [JsonPropertyName("avatar_review")]
+    public AvatarReviewInfo? AvatarReview { get; set; }
+
     [JsonPropertyName("user_id")]
     public string UserId
     {
@@ -616,6 +637,9 @@ public sealed class AccountStatusData
 
 public sealed class AccountProfileUpdateData
 {
+    [JsonPropertyName("avatar_review")]
+    public AvatarReviewInfo? AvatarReview { get; set; }
+
     [JsonPropertyName("username")]
     public string Username
     {

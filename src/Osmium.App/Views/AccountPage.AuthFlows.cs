@@ -1042,11 +1042,13 @@ public sealed partial class AccountPage : Page
         try
         {
             var acc = App.Engine.AccountService;
-            var res = await acc.UpdateProfileAsync(acc.CurrentUsername, compressedDataUri);
+            var res = await acc.UpdateProfileAsync(null, compressedDataUri);
             if (res.Ok)
             {
-                await ApplyAvatarPreviewAsync(compressedDataUri);
-                ShowStatus(InfoBarSeverity.Success, LocalizationService.GetString("Acc_MsgProfileUpdated"));
+                await ApplyAvatarPreviewAsync(acc.CurrentAvatarData);
+                UpdateAvatarReview();
+                if (acc.AvatarReview?.Pending != true)
+                    ShowStatus(InfoBarSeverity.Success, LocalizationService.GetString("Acc_MsgProfileUpdated"));
             }
             else
             {
@@ -1106,7 +1108,7 @@ public sealed partial class AccountPage : Page
         try
         {
             var acc = App.Engine.AccountService;
-            var res = await acc.UpdateProfileAsync(nextName, acc.CurrentAvatarData);
+            var res = await acc.UpdateProfileAsync(nextName, null);
             if (res.Ok)
             {
                 ShowStatus(InfoBarSeverity.Success, LocalizationService.GetString("Acc_MsgProfileUpdated"));

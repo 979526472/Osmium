@@ -24,7 +24,7 @@ public partial class App
         catch
         {
         }
-        MessageCenter = new MessageCenterService(Engine.AccountService.GetServiceBaseUri,
+        MessageCenter = new MessageCenterService(Engine.AccountService,
             Engine.SettingsService.Settings, () => Engine.SettingsService.SaveSettings(), message =>
             {
                 try
@@ -41,9 +41,21 @@ public partial class App
                 window.ShowMessageNotification(message.Title, message.Preview);
             });
         MessageCenter.Changed += window.UpdateMessageCenterBadge;
+        MessageCenter.ScopeChanged += window.CloseMessagePreviews;
+        Engine.AccountService.SessionChanged += OnMessageAccountChanged;
+        Engine.Signaling.AvatarReviewChanged += OnAvatarReviewChanged;
         Engine.Signaling.MessageCenterChanged += OnMessageCenterChanged;
         _ = MessageCenter.RefreshAsync();
     }
+
+    private void OnAvatarReviewChanged() =>
+        MainWindowInstance?.DispatcherQueue.TryEnqueue(() =>
+        {
+            if (Engine.AccountService.IsLoggedIn) _ = Engine.AccountService.GetAccountStatusAsync();
+        });
+
+    private void OnMessageAccountChanged() =>
+        MainWindowInstance?.DispatcherQueue.TryEnqueue(() => MessageCenter?.AccountChanged());
 
     private void OnMessageCenterChanged() =>
         MainWindowInstance?.DispatcherQueue.TryEnqueue(() => _ = MessageCenter?.RefreshAsync(queueIfBusy: true));
@@ -88,10 +100,13 @@ public partial class App
 
     private void StopMessageCenter(MainWindow window)
     {
+        Engine.AccountService.SessionChanged -= OnMessageAccountChanged;
+        Engine.Signaling.AvatarReviewChanged -= OnAvatarReviewChanged;
         Engine.Signaling.MessageCenterChanged -= OnMessageCenterChanged;
         window.CloseMessagePreviews();
         if (MessageCenter is { } center)
         {
+            center.ScopeChanged -= window.CloseMessagePreviews;
             center.Changed -= window.UpdateMessageCenterBadge;
             center.Dispose();
             MessageCenter = null;

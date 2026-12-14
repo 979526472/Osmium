@@ -117,6 +117,7 @@ public sealed partial class AccountService : IDisposable
     public string CurrentRecoveryEmail => _recoveryEmail;
     public string CurrentUsername => _username;
     public string? CurrentAvatarData => _avatarData;
+    public AvatarReviewInfo? AvatarReview { get; private set; }
     public string CurrentLtoken => HasLtoken ? _ltoken : string.Empty;
     public string AccountStatus => _accountStatus;
     public bool IsLocked => _isLocked;
@@ -574,6 +575,7 @@ public sealed partial class AccountService : IDisposable
         _recoveryEmail = _hasRecoveryEmail ? (loginData.RecoveryEmail ?? string.Empty) : string.Empty;
         _username = !string.IsNullOrWhiteSpace(loginData.Username) ? loginData.Username : _username;
         _avatarData = loginData.AvatarData;
+        AvatarReview = loginData.AvatarReview;
         _stoken = loginData.Stoken;
         _stokenExpiresAtUnix = loginData.StokenExpiresIn > 0 ? now + loginData.StokenExpiresIn : 0;
         _ltoken = loginData.Ltoken;
@@ -632,6 +634,7 @@ public sealed partial class AccountService : IDisposable
                         HasRecoveryEmail = _hasRecoveryEmail,
                         Username = _username,
                         AvatarData = _avatarData,
+                        AvatarReview = AvatarReview,
                         Ltoken = _ltoken,
                         AccountStatus = _accountStatus,
                         Locked = _isLocked,
@@ -695,6 +698,7 @@ public sealed partial class AccountService : IDisposable
                 _recoveryEmail = _hasRecoveryEmail ? (parsed.Data.RecoveryEmail ?? string.Empty) : string.Empty;
                 if (!string.IsNullOrWhiteSpace(parsed.Data.Username)) _username = parsed.Data.Username;
                 _avatarData = parsed.Data.AvatarData;
+                AvatarReview = parsed.Data.AvatarReview;
                 _ltoken = parsed.Data.Ltoken;
                 _ltokenExpiresAtUnix = parsed.Data.ExpiresIn > 0 ? now + parsed.Data.ExpiresIn : 0;
                 _accountStatus = string.IsNullOrWhiteSpace(parsed.Data.AccountStatus)
@@ -776,6 +780,7 @@ public sealed partial class AccountService : IDisposable
             _recoveryEmail = _hasRecoveryEmail ? (result.Data.RecoveryEmail ?? string.Empty) : string.Empty;
             if (!string.IsNullOrWhiteSpace(result.Data.Username)) _username = result.Data.Username;
             _avatarData = result.Data.AvatarData;
+            AvatarReview = result.Data.AvatarReview;
             _accountStatus = string.IsNullOrWhiteSpace(result.Data.AccountStatus)
                 ? (result.Data.Locked ? "locked" : "active")
                 : result.Data.AccountStatus;
@@ -792,16 +797,16 @@ public sealed partial class AccountService : IDisposable
     public async Task<AccountApiResult<AccountProfileUpdateData>> UpdateProfileAsync(string? username,
         string? avatarData)
     {
-        var result = await SendAuthenticatedJsonAsync<AccountProfileUpdateData>(HttpMethod.Post, "/api/account/profile",
-            new
-            {
-                username,
-                avatar_data = avatarData
-            });
+        var fields = new Dictionary<string, string>();
+        if (username != null) fields["username"] = username;
+        if (avatarData != null) fields["avatar_data"] = avatarData;
+        var result = await SendAuthenticatedJsonAsync<AccountProfileUpdateData>(
+            HttpMethod.Post, "/api/account/profile", fields);
         if (result.Ok && result.Data != null)
         {
             if (!string.IsNullOrWhiteSpace(result.Data.Username)) _username = result.Data.Username;
             _avatarData = result.Data.AvatarData;
+            AvatarReview = result.Data.AvatarReview;
             SavePersistedSession();
             SessionChanged?.Invoke();
         }

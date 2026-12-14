@@ -11,6 +11,9 @@ import '../widgets/osmium_dialogs.dart';
 String messageCenterLabel(BuildContext context) =>
     _localized(context, '消息中心', 'Message center');
 
+String layoutShareTitle(BuildContext context) =>
+    _localized(context, '收到新的键位方案', 'New key layout shared with you');
+
 String _localized(BuildContext context, String zh, String en) =>
     Localizations.localeOf(context).languageCode == 'zh' ? zh : en;
 
@@ -32,86 +35,134 @@ class MacMessageCenterPage extends StatelessWidget {
     await showCupertinoDialog<void>(
       context: context,
       barrierDismissible: true,
-      builder: (context) => Center(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: (MediaQuery.sizeOf(context).width - 48)
-                .clamp(240.0, 700.0)
-                .toDouble(),
-            maxHeight: (MediaQuery.sizeOf(context).height - 48)
-                .clamp(220.0, 650.0)
-                .toDouble(),
-          ),
-          child: CupertinoPopupSurface(
-            child: Padding(
-              padding: const EdgeInsets.all(22),
-              child: DefaultTextStyle(
-                style: MacosTheme.of(context).typography.body,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OsmiumText(
-                            message.title,
-                            style: MacosTheme.of(context).typography.title2,
-                          ),
-                        ),
-                        MacosIconButton(
-                          icon: const MacosIcon(CupertinoIcons.xmark),
-                          onPressed: () => Navigator.of(context).pop(),
-                        ),
-                      ],
-                    ),
-                    OsmiumText(
-                      _published(message.publishedAt),
-                      style: TextStyle(
-                        color: OsmiumMacTheme.secondaryText(context),
-                      ),
-                    ),
-                    const SizedBox(height: 15),
-                    Expanded(
-                      child: FutureBuilder<MessageDocument>(
-                        future: document,
-                        builder: (context, snapshot) {
-                          if (snapshot.hasError) {
-                            return OsmiumText(_loadFailed(context));
-                          }
-                          final blocks = snapshot.data?.blocks;
-                          if (blocks == null) {
-                            return const Center(
-                              child: CupertinoActivityIndicator(),
-                            );
-                          }
-                          return ListView.builder(
-                            itemCount: blocks.length,
-                            itemBuilder: (context, index) => MessageBlockView(
-                              key: ValueKey(index),
-                              block: blocks[index],
-                              linkColor: GlassTheme.of(context).accent,
-                              secondaryColor: OsmiumMacTheme.secondaryText(
-                                context,
-                              ),
-                              openLink: (uri) async {
-                                if (!await openLink(uri.toString()) &&
-                                    context.mounted) {
-                                  OsmiumToast.show(
-                                    context,
-                                    _localized(
-                                      context,
-                                      '无法打开链接',
-                                      'Could not open the link',
-                                    ),
-                                  );
-                                }
-                              },
+      builder: (context) => ListenableBuilder(
+        listenable: center,
+        builder: (context, child) => center.owns(message)
+            ? child!
+            : Center(
+                child: CupertinoButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: Text(_loadFailed(context)),
+                ),
+              ),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: (MediaQuery.sizeOf(context).width - 48)
+                  .clamp(240.0, 700.0)
+                  .toDouble(),
+              maxHeight: (MediaQuery.sizeOf(context).height - 48)
+                  .clamp(220.0, 650.0)
+                  .toDouble(),
+            ),
+            child: CupertinoPopupSurface(
+              child: Padding(
+                padding: const EdgeInsets.all(22),
+                child: DefaultTextStyle(
+                  style: MacosTheme.of(context).typography.body,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OsmiumText(
+                              message.title,
+                              style: MacosTheme.of(context).typography.title2,
                             ),
-                          );
-                        },
+                          ),
+                          MacosIconButton(
+                            icon: const MacosIcon(CupertinoIcons.xmark),
+                            onPressed: () => Navigator.of(context).pop(),
+                          ),
+                        ],
                       ),
-                    ),
-                  ],
+                      OsmiumText(
+                        _published(message.publishedAt),
+                        style: TextStyle(
+                          color: OsmiumMacTheme.secondaryText(context),
+                        ),
+                      ),
+                      const SizedBox(height: 15),
+                      Expanded(
+                        child: FutureBuilder<MessageDocument>(
+                          future: document,
+                          builder: (context, snapshot) {
+                            if (snapshot.hasError) {
+                              return OsmiumText(_loadFailed(context));
+                            }
+                            final blocks = snapshot.data?.blocks;
+                            if (blocks == null) {
+                              return const Center(
+                                child: CupertinoActivityIndicator(),
+                              );
+                            }
+                            if (snapshot.data?.sender case final sender?) {
+                              return SingleChildScrollView(
+                                child: LayoutShareView(
+                                  sender: sender,
+                                  senderLabel: _localized(
+                                    context,
+                                    '分享者',
+                                    'Sender',
+                                  ),
+                                  noEmailLabel: _localized(
+                                    context,
+                                    '未绑定邮箱',
+                                    'No email linked',
+                                  ),
+                                  description: _localized(
+                                    context,
+                                    '对方向你分享了键位方案“${message.preview}”。',
+                                    'This user shared the key layout “${message.preview}” with you.',
+                                  ),
+                                  guide: snapshot.data!.accepted
+                                      ? _localized(
+                                          context,
+                                          '你已接收这份方案。',
+                                          'You accepted this layout.',
+                                        )
+                                      : _localized(
+                                          context,
+                                          '请在30天内用同一账户打开手机端的我的-键位工坊-收件箱，或Windows端的键位模板-管理模板-收件箱。检查按键后点击确认接收。',
+                                          'Sign in with the same account on mobile (Me - Key Layouts - Inbox) or Windows (Key layouts - Manage layouts - Inbox). Review and accept the layout within 30 days.',
+                                        ),
+                                  secondaryColor: OsmiumMacTheme.secondaryText(
+                                    context,
+                                  ),
+                                  fallbackIcon: CupertinoIcons.person,
+                                ),
+                              );
+                            }
+                            return ListView.builder(
+                              itemCount: blocks.length,
+                              itemBuilder: (context, index) => MessageBlockView(
+                                key: ValueKey(index),
+                                block: blocks[index],
+                                linkColor: GlassTheme.of(context).accent,
+                                secondaryColor: OsmiumMacTheme.secondaryText(
+                                  context,
+                                ),
+                                openLink: (uri) async {
+                                  if (!await openLink(uri.toString()) &&
+                                      context.mounted) {
+                                    OsmiumToast.show(
+                                      context,
+                                      _localized(
+                                        context,
+                                        '无法打开链接',
+                                        'Could not open the link',
+                                      ),
+                                    );
+                                  }
+                                },
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

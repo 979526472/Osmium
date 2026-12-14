@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
@@ -37,6 +39,7 @@ class LayoutDetailsPage extends StatefulWidget {
 
 class _LayoutDetailsPageState extends State<LayoutDetailsPage> {
   late LayoutExchangeItem _item = widget.summary;
+  Timer? _reviewTimer;
   bool _loading = false;
   bool _busy = false;
   String? _error;
@@ -48,6 +51,37 @@ class _LayoutDetailsPageState extends State<LayoutDetailsPage> {
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _reviewTimer?.cancel();
+    super.dispose();
+  }
+
+  void _watchIcon() {
+    _reviewTimer?.cancel();
+    if (!_owned || _item.status != 'pending') return;
+    _reviewTimer = Timer(const Duration(seconds: 12), () async {
+      if (!mounted) return;
+      if (_loading || _busy || ModalRoute.of(context)?.isCurrent != true) {
+        _watchIcon();
+        return;
+      }
+      final result = await widget.account.fetchLayoutExchangeItem(
+        widget.scope,
+        widget.view,
+        _item.id,
+      );
+      if (!mounted || _loading || _busy) return;
+      final item = result.data;
+      if (item != null && item.layout != null && item.status != 'pending') {
+        setState(() => _item = item);
+        widget.onChanged();
+      } else if (result.ok) {
+        _watchIcon();
+      }
+    });
   }
 
   Future<void> _load() async {
@@ -65,7 +99,11 @@ class _LayoutDetailsPageState extends State<LayoutDetailsPage> {
     setState(() {
       _loading = false;
       if (result.data case final item? when item.layout != null) {
+        if (_item.status == 'pending' && item.status != 'pending') {
+          widget.onChanged();
+        }
         _item = item;
+        _watchIcon();
       } else {
         _error = layoutExchangeError(context, result);
       }
@@ -334,9 +372,7 @@ class _LayoutDetailsPageState extends State<LayoutDetailsPage> {
                             ),
                           if (_owned)
                             Text(
-                              _item.status == 'published'
-                                  ? l10n.layoutExchangePublished
-                                  : l10n.layoutExchangeRejected,
+                              layoutPublicationStatus(l10n, _item.status),
                             ),
                           if (_market || _owned)
                             SelectableText(
@@ -396,7 +432,9 @@ class _LayoutDetailsPageState extends State<LayoutDetailsPage> {
                               MobileListTile(
                                 title: l10n.layoutExchangeUpdate,
                                 icon: Icons.edit_outlined,
-                                enabled: enabled && _item.revision != null,
+                                enabled: enabled &&
+                                    _item.revision != null &&
+                                    _item.status != 'pending',
                                 onTap: _update,
                               ),
                               const MobileDivider(),

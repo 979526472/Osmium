@@ -3176,6 +3176,60 @@ class AppLocalizationsEn extends AppLocalizations {
   String get messageCenterMore => 'Load more';
 
   @override
+  String get avatarReviewPending => 'In review';
+
+  @override
+  String get avatarReviewApproved => 'Avatar approved and updated.';
+
+  @override
+  String get avatarReviewRejected => 'Avatar not approved. See the message center.';
+
+  @override
+  String get avatarReviewUnavailable => 'Avatar review is unavailable. Upload again later.';
+
+  @override
+  String get avatarReviewRejectedTitle => 'Avatar not approved';
+
+  @override
+  String get layoutIconPending => 'Icon under review. The preset will publish automatically if approved.';
+
+  @override
+  String get layoutIconUnavailable => 'Icon review is unavailable. Please submit again later.';
+
+  @override
+  String get layoutIconUpdateRejected => 'New icon not approved. Your previous preset is unchanged.';
+
+  @override
+  String get layoutIconRejectedTitle => 'Key mapping icon not approved';
+
+  @override
+  String get layoutIconRejectedBody => 'Your key mapping icon was not approved. The change is not public. Choose a different icon that meets the community guidelines and resubmit your preset.';
+
+  @override
+  String get avatarReviewRejectedBody => 'Your previous avatar is unchanged. Choose a clear, still image that meets the community guidelines and upload it in your account settings.';
+
+  @override
+  String get layoutShareMessageTitle => 'New key layout shared with you';
+
+  @override
+  String layoutShareMessageBody(String name) => 'This user shared the key layout “$name” with you.';
+
+  @override
+  String get layoutShareGuide => 'Go to Me - Key Layouts - Inbox. Open the layout, review its controls and tap Accept layout within 30 days of sharing.';
+
+  @override
+  String get layoutShareAccepted => 'You accepted this layout. You can find it in My layouts.';
+
+  @override
+  String get layoutShareSender => 'Sender';
+
+  @override
+  String get layoutShareMissingEmail => 'No email linked';
+
+  @override
+  String get layoutShareDisclosure => 'The recipient can see your username, avatar and account email in the message details.';
+
+  @override
   String get messageCenterMarkAllRead => 'Mark all as read';
 
   @override

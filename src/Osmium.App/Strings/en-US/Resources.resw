@@ -1689,5 +1689,21 @@
   <data name="MessageCenter_ImageFailed" xml:space="preserve"><value>Could not load image.</value></data>
   <data name="MessageCenter_More" xml:space="preserve"><value>Load more</value></data>
   <data name="MessageCenter_Refresh" xml:space="preserve"><value>Refresh</value></data>
+  <data name="Acc_AvatarReviewPending" xml:space="preserve"><value>In review</value></data>
+  <data name="Acc_AvatarReviewApproved" xml:space="preserve"><value>Avatar approved and updated.</value></data>
+  <data name="Acc_AvatarReviewRejected" xml:space="preserve"><value>Avatar not approved. See the message center.</value></data>
+  <data name="Acc_AvatarReviewUnavailable" xml:space="preserve"><value>Avatar review is unavailable. Upload again later.</value></data>
+  <data name="Acc_AvatarReviewRejectedTitle" xml:space="preserve"><value>Avatar not approved</value></data>
+  <data name="Layouts_IconPending" xml:space="preserve"><value>Icon under review. The preset will publish automatically if approved.</value></data>
+  <data name="Layouts_IconUnavailable" xml:space="preserve"><value>Icon review is unavailable. Please submit again later.</value></data>
+  <data name="Layouts_IconUpdateRejected" xml:space="preserve"><value>New icon not approved. Your previous preset is unchanged.</value></data>
+  <data name="Layouts_IconRejectedTitle" xml:space="preserve"><value>Key mapping icon not approved</value></data>
+  <data name="Layouts_IconRejectedBody" xml:space="preserve"><value>Your key mapping icon was not approved. The change is not public. Choose a different icon that meets the community guidelines and resubmit your preset.</value></data>
+  <data name="Acc_AvatarReviewRejectedBody" xml:space="preserve"><value>Your previous avatar is unchanged. Choose a clear, still image that meets the community guidelines and upload it in your account settings.</value></data>
+  <data name="MessageCenter_ShareTitle" xml:space="preserve"><value>New key layout shared with you</value></data>
+  <data name="MessageCenter_ShareBody" xml:space="preserve"><value>This user shared the key layout “{0}” with you.</value></data>
+  <data name="MessageCenter_ShareGuide" xml:space="preserve"><value>Open your account in the sidebar. Go to Key layouts - Manage layouts - Inbox. Review the layout and select Accept layout within 30 days of sharing.</value></data>
+  <data name="MessageCenter_ShareAccepted" xml:space="preserve"><value>You accepted this layout. You can find it in My layouts.</value></data>
+  <data name="MessageCenter_ShareSender" xml:space="preserve"><value>Sender</value></data>
   <data name="MessageCenter_MarkAllRead" xml:space="preserve"><value>Mark all as read</value></data>
 </root>

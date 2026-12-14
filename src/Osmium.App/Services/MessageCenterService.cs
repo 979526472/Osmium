@@ -2,20 +2,44 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Osmium.Core.Models;
 using Osmium.Core.Network;
+using Osmium.Core.Services;
 
 namespace Osmium.App.Services;
 
-internal sealed record InboxMessage(long Id, string Title, string Preview, long PublishedAt);
+internal sealed record InboxMessage(long Id, string Title, string Preview, long PublishedAt, bool Accepted);
+internal sealed record MessageSender(string? Username, string? Email, string? Avatar);
 internal sealed record MessageRun(string Text, bool Bold, bool Italic, bool Code, string? Link, string? Image);
 internal sealed record MessageBlock(string Kind, int Level, int Indent, string? Marker, List<MessageRun> Runs);
-internal sealed record MessageDocument(long Id, string Title, long PublishedAt, List<MessageBlock> Blocks);
+internal sealed record MessageDocument(long Id, List<MessageBlock> Blocks, MessageSender? Sender, string? LayoutName, bool Accepted, string? Kind);
 
 internal sealed class MessageCenterService(
-    Func<Uri> getBaseUri, OsmiumSettings settings, Action saveSettings, Action<InboxMessage> notify) : IDisposable
+    AccountService account, OsmiumSettings settings, Action saveSettings, Action<InboxMessage> notify) : IDisposable
 {
     private const string Path = "/api/message-center";
     private sealed record Envelope<T>(bool Ok, T? Data);
-    private sealed record Page(List<InboxMessage> Items, long LatestId, long? NextBefore);
+    private const string AccountPath = "/api/account/message-center";
+    private sealed record Item(long Id, string? Title, string? Preview, long PublishedAt, string? LayoutName, bool Accepted, string? Kind)
+    {
+        public InboxMessage ToMessage()
+        {
+            if (Id is 0 or long.MinValue) throw new InvalidDataException();
+            if (Id < 0 && Kind == "layout_icon_rejected")
+                return new(Id, LocalizationService.GetString("Layouts_IconRejectedTitle"),
+                    LocalizationService.GetString("Layouts_IconRejectedBody"), PublishedAt, false);
+            if (Id < 0 && Kind == "avatar_rejected")
+                return new(Id, LocalizationService.GetString("Acc_AvatarReviewRejectedTitle"),
+                    LocalizationService.GetString("Acc_AvatarReviewRejectedBody"), PublishedAt, false);
+            return Id < 0
+                ? new(Id, LocalizationService.GetString("MessageCenter_ShareTitle"),
+                    LayoutName ?? throw new InvalidDataException(), PublishedAt, Accepted)
+                : new(Id, Title ?? throw new InvalidDataException(), Preview ?? "", PublishedAt, false);
+        }
+    }
+
+    private sealed record Page(List<Item> Items, long LatestId, long? NextBefore, long LatestShareId, string? NextCursor)
+    {
+        public string? Cursor => NextCursor ?? NextBefore?.ToString();
+    }
 
     private static readonly HttpClient Client = new(new HttpClientHandler
     {
@@ -28,33 +52,86 @@ internal sealed class MessageCenterService(
         MaxResponseContentBufferSize = 160 * 1024
     };
 
+    private sealed record Scope(Uri Origin, string? UserId, long Generation);
     private readonly CancellationTokenSource _lifetime = new();
     private Task? _refreshTask;
-    private Uri? _origin;
+    private Scope? _scope;
     private MessageCenterReadState _read = new();
+    private MessageCenterReadState _shares = new();
     private long _latest;
+    private long _latestShare;
     private bool _queued;
     private bool _acknowledge;
     private bool _disposed;
-    private long? _before;
+    private string? _before;
 
     public IReadOnlyList<InboxMessage> Messages { get; private set; } = [];
-    public bool HasNew => _latest > _read.SeenThrough;
-    public bool HasMore => _before.HasValue;
-    public bool CanMarkAllRead => !_disposed && _latest > _read.ReadThrough && (HasMore || Messages.Any(IsUnread));
+    public bool HasNew => _latest > _read.SeenThrough || _latestShare > _shares.SeenThrough;
+    public bool HasMore => _before != null;
+    public bool CanMarkAllRead => !_disposed &&
+        (_latest > _read.ReadThrough || _latestShare > _shares.ReadThrough) &&
+        (HasMore || Messages.Any(IsUnread));
     public bool HasLoaded { get; private set; }
     public bool Failed { get; private set; }
     public event Action? Changed;
+    public event Action? ScopeChanged;
 
-    public bool IsUnread(InboxMessage message) =>
-        message.Id > _read.ReadThrough && !_read.ReadIds.Contains(message.Id);
+    private Scope CurrentScope() => new(
+        new Uri(account.GetServiceBaseUri().GetLeftPart(UriPartial.Authority)),
+        account.IsLoggedIn && !account.IsLocked && !string.IsNullOrEmpty(account.CurrentUserId)
+            ? account.CurrentUserId : null,
+        account.LoginGeneration);
+
+    private bool IsCurrent(Scope scope) => !_disposed && _scope == scope && scope == CurrentScope();
+
+    private MessageCenterReadState ReadState(string key)
+    {
+        if (!settings.MessageCenterReadStates.TryGetValue(key, out var state))
+            settings.MessageCenterReadStates[key] = state = new();
+        return state;
+    }
+
+    private void SwitchTo(Scope scope)
+    {
+        _scope = scope;
+        _latest = _latestShare = 0;
+        _before = null;
+        Messages = [];
+        HasLoaded = Failed = false;
+        _read = ReadState(scope.Origin.AbsoluteUri);
+        _shares = scope.UserId is null ? new() : ReadState($"{scope.Origin.AbsoluteUri}#shares/{scope.UserId}");
+        ScopeChanged?.Invoke();
+        Changed?.Invoke();
+    }
+
+    public void AccountChanged()
+    {
+        if (_disposed || _scope == CurrentScope()) return;
+        _acknowledge = false;
+        _ = RefreshAsync(queueIfBusy: true);
+    }
+
+    private MessageCenterReadState StateFor(long id) => id < 0 ? _shares : _read;
+
+    public bool IsUnread(InboxMessage message)
+    {
+        var state = StateFor(message.Id);
+        long id = Math.Abs(message.Id);
+        return id > state.ReadThrough && !state.ReadIds.Contains(id);
+    }
 
     public void MarkAllRead()
     {
         if (!CanMarkAllRead) return;
-        _read.ReadThrough = _latest;
-        _read.SeenThrough = Math.Max(_read.SeenThrough, _latest);
-        _read.ReadIds.RemoveWhere(id => id <= _read.ReadThrough);
+        static void Mark(MessageCenterReadState state, long latest)
+        {
+            state.ReadThrough = Math.Max(state.ReadThrough, latest);
+            state.SeenThrough = Math.Max(state.SeenThrough, latest);
+            state.ReadIds.RemoveWhere(id => id <= state.ReadThrough);
+        }
+
+        Mark(_read, _latest);
+        Mark(_shares, _latestShare);
         saveSettings();
         Changed?.Invoke();
     }
@@ -75,6 +152,12 @@ internal sealed class MessageCenterService(
     public Task RefreshAsync(bool queueIfBusy = false)
     {
         if (_disposed) return Task.CompletedTask;
+        var scope = CurrentScope();
+        if (_scope != scope)
+        {
+            SwitchTo(scope);
+            queueIfBusy = true;
+        }
         if (_refreshTask is { } pending)
         {
             _queued |= queueIfBusy;
@@ -90,43 +173,39 @@ internal sealed class MessageCenterService(
         await Task.Yield();
         try
         {
-            while (_queued && !_disposed)
+            while (_queued && !_disposed && _scope is { } scope)
             {
                 _queued = false;
                 try
                 {
-                    var origin = new Uri(getBaseUri().GetLeftPart(UriPartial.Authority));
-                    if (_origin != origin)
-                    {
-                        _origin = origin;
-                        _latest = 0;
-                        _before = null;
-                        Messages = [];
-                        if (!settings.MessageCenterReadStates.TryGetValue(origin.AbsoluteUri, out var prior))
-                            settings.MessageCenterReadStates[origin.AbsoluteUri] = prior = new();
-                        _read = prior;
-                    }
-                    var page = await GetAsync<Page>(origin, Path, _lifetime.Token);
-                    if (_disposed) return;
-                    Messages = page.Items;
+                    var page = await GetPageAsync(scope, null);
+                    if (!IsCurrent(scope)) continue;
+                    Messages = page.Items.Select(item => item.ToMessage()).ToList();
                     _latest = page.LatestId;
-                    _before = page.NextBefore;
+                    _latestShare = page.LatestShareId;
+                    _before = page.Cursor;
                     if (_acknowledge)
                     {
                         Acknowledge();
                         _acknowledge = false;
                     }
-                    if (_latest > _read.NotifiedThrough && Messages.FirstOrDefault() is { } newest)
+                    bool updated = false;
+                    foreach (var message in Messages)
                     {
-                        _read.NotifiedThrough = _latest;
-                        saveSettings();
-                        notify(newest);
+                        var state = StateFor(message.Id);
+                        long id = Math.Abs(message.Id);
+                        if (id <= state.NotifiedThrough) continue;
+                        state.NotifiedThrough = id;
+                        updated = true;
+                        if (!message.Accepted) notify(message);
                     }
+                    if (updated) saveSettings();
                     Failed = false;
                 }
                 catch (Exception error) when (error is HttpRequestException or JsonException or
                     OperationCanceledException or InvalidDataException or UriFormatException)
                 {
+                    if (!IsCurrent(scope)) continue;
                     Failed = true;
                 }
                 HasLoaded = true;
@@ -141,28 +220,32 @@ internal sealed class MessageCenterService(
 
     private bool Acknowledge()
     {
-        if (_latest <= _read.SeenThrough) return false;
-        _read.SeenThrough = _latest;
+        if (!HasNew) return false;
+        _read.SeenThrough = Math.Max(_read.SeenThrough, _latest);
+        _shares.SeenThrough = Math.Max(_shares.SeenThrough, _latestShare);
         saveSettings();
         return true;
     }
 
     public async Task LoadMoreAsync()
     {
-        if (_disposed || _origin is not { } origin || _before is not long before) return;
-        var page = await GetAsync<Page>(origin, $"{Path}?before={before}", _lifetime.Token);
-        if (_disposed || origin != _origin || before != _before) return;
-        Messages = [.. Messages, .. page.Items];
-        _before = page.NextBefore;
+        if (_disposed || _scope is not { } scope || _before is not { } before) return;
+        var page = await GetPageAsync(scope, before);
+        if (!IsCurrent(scope) || before != _before) return;
+        Messages = [.. Messages, .. page.Items.Select(item => item.ToMessage())];
+        _before = page.Cursor;
         Changed?.Invoke();
     }
 
     public async Task<MessageDocument> OpenAsync(InboxMessage message, CancellationToken token)
     {
-        var origin = _origin ?? throw new InvalidDataException();
-        var document = await GetAsync<MessageDocument>(origin, $"{Path}/{message.Id}", token);
-        if (_disposed || origin != _origin || message.Id != document.Id) throw new InvalidDataException();
-        if (message.Id > _read.ReadThrough && _read.ReadIds.Add(message.Id))
+        var scope = _scope ?? throw new InvalidDataException();
+        if (!Messages.Contains(message)) throw new InvalidDataException();
+        var path = message.Id < 0 ? $"{AccountPath}/{-message.Id}" : $"{Path}/{message.Id}";
+        var document = await GetAsync<MessageDocument>(scope, path, message.Id < 0, token);
+        if (!IsCurrent(scope) || message.Id != document.Id || (message.Id < 0) != (document.Sender != null || document.Kind is "avatar_rejected" or "layout_icon_rejected"))
+            throw new InvalidDataException();
+        if (IsUnread(message) && StateFor(message.Id).ReadIds.Add(Math.Abs(message.Id)))
         {
             saveSettings();
             Changed?.Invoke();
@@ -170,14 +253,33 @@ internal sealed class MessageCenterService(
         return document;
     }
 
-    private static async Task<T> GetAsync<T>(Uri origin, string path, CancellationToken token) where T : class
+    private Task<Page> GetPageAsync(Scope scope, string? before)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(origin, path));
-        request.Headers.TryAddWithoutValidation("X-Client-Version", AppVersionInfo.Current);
-        using var response = await Client.SendAsync(request, token);
-        response.EnsureSuccessStatusCode();
-        var payload = await response.Content.ReadFromJsonAsync<Envelope<T>>(cancellationToken: token);
-        return payload is { Ok: true, Data: { } data } ? data : throw new InvalidDataException();
+        bool personal = scope.UserId != null;
+        string path = personal ? AccountPath : Path;
+        if (before != null) path += (personal ? "?cursor=" : "?before=") + Uri.EscapeDataString(before);
+        return GetAsync<Page>(scope, path, personal, _lifetime.Token);
+    }
+
+    private async Task<T> GetAsync<T>(Scope scope, string path, bool personal, CancellationToken token) where T : class
+    {
+        if (!IsCurrent(scope)) throw new InvalidDataException();
+        if (personal && (scope.UserId == null || !await account.EnsureAuthenticatedAsync()))
+            throw new InvalidDataException();
+        for (int attempt = 0; ; attempt++)
+        {
+            token.ThrowIfCancellationRequested();
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(scope.Origin, path));
+            request.Headers.TryAddWithoutValidation("X-Client-Version", AppVersionInfo.Current);
+            if (personal) request.Headers.Add("X-LToken", account.CurrentLtoken);
+            if (!IsCurrent(scope)) throw new InvalidDataException();
+            using var response = await Client.SendAsync(request, token);
+            if (personal && attempt == 0 && (int)response.StatusCode is 401 or 403 && IsCurrent(scope) &&
+                (await account.RotateLtokenAsync()).Ok) continue;
+            response.EnsureSuccessStatusCode();
+            var payload = await response.Content.ReadFromJsonAsync<Envelope<T>>(cancellationToken: token);
+            return payload is { Ok: true, Data: { } data } ? data : throw new InvalidDataException();
+        }
     }
 
     public void Dispose()

@@ -188,7 +188,14 @@ internal sealed partial class TouchLayoutManager : IDisposable
                 var summary = _mode switch
                 {
                     Mode.Market => LocalizationService.Format("Layouts_Engagement", item.Game ?? "", item.Uses, item.Shares),
-                    Mode.Mine => Tr(item.Status == "published" ? "Layouts_Published" : "Layouts_Rejected"),
+                    Mode.Mine => Tr(item.Status switch
+                    {
+                        "published" => "Layouts_Published",
+                        "pending" => "Layouts_IconPending",
+                        "icon_rejected" => "Layouts_IconUpdateRejected",
+                        "unavailable" => "Layouts_IconUnavailable",
+                        _ => "Layouts_Rejected"
+                    }),
                     _ => null
                 };
                 AddRow(panel, item.Name, summary, () => ShowSharedAsync(view, item.Id));

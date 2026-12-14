@@ -4931,6 +4931,42 @@ abstract class AppLocalizations {
 
   String get messageCenterMore;
 
+  String get avatarReviewPending;
+
+  String get avatarReviewApproved;
+
+  String get avatarReviewRejected;
+
+  String get avatarReviewUnavailable;
+
+  String get avatarReviewRejectedTitle;
+
+  String get layoutIconPending;
+
+  String get layoutIconUnavailable;
+
+  String get layoutIconUpdateRejected;
+
+  String get layoutIconRejectedTitle;
+
+  String get layoutIconRejectedBody;
+
+  String get avatarReviewRejectedBody;
+
+  String get layoutShareMessageTitle;
+
+  String layoutShareMessageBody(String name);
+
+  String get layoutShareGuide;
+
+  String get layoutShareAccepted;
+
+  String get layoutShareSender;
+
+  String get layoutShareMissingEmail;
+
+  String get layoutShareDisclosure;
+
   String get messageCenterMarkAllRead;
 
   String get appBackground;

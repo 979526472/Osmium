@@ -102,6 +102,7 @@ public sealed partial class AccountPage : Page
         ++_oauthProbeGen;
         _authApiChecking = false;
         _otpTimer.Stop();
+        StopAvatarReview();
         StopQrLoginSession(cancelRemote: true);
         StopOAuthLoginFlow();
     }
@@ -308,6 +309,7 @@ public sealed partial class AccountPage : Page
 
         if (!loggedIn)
         {
+            StopAvatarReview();
             _cachedRemoteHistory = null;
             _loginPager.Move(0, null, null);
             _remotePager.Move(0, null, null);
@@ -400,6 +402,7 @@ public sealed partial class AccountPage : Page
         BtnManageTwoFa.Content = LocalizationService.GetString(twoFa ? "Acc_RemoveTwoFaBtn" : "Acc_EnableTwoFaBtn");
 
         _ = ApplyAvatarPreviewAsync(acc.CurrentAvatarData);
+        UpdateAvatarReview();
         RenderDevicesList(acc.SameAccountDevices);
         ApplyHostSecurityLockdown();
         if (_oauthBindings == null && !_oauthBindingsLoading && !_oauthBindingsFailed)
@@ -417,7 +420,8 @@ public sealed partial class AccountPage : Page
         bool hasEmail = acc.HasEmail;
         bool hasPassword = acc.HasPassword;
 
-        BtnChangeAvatar.IsEnabled = !hostControlled && !accountLocked && profileComplete && !_isBusy;
+        BtnChangeAvatar.IsEnabled = !hostControlled && !accountLocked && profileComplete &&
+            !_isBusy && acc.AvatarReview?.Pending != true;
         ProfileUsernameBox.IsEnabled = !hostControlled && !accountLocked && profileComplete && !_isBusy;
         BtnRandomProfileUsername.IsEnabled = !hostControlled && !accountLocked && profileComplete && !_isBusy;
         BtnSaveUsername.IsEnabled = !hostControlled && !accountLocked && profileComplete && !_isBusy;

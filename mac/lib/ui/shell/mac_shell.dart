@@ -62,10 +62,48 @@ class _MacShellState extends ConsumerState<MacShell>
   bool get _hasSession => _sessionOpen || _sessionWindows?.isNotEmpty == true;
   StreamSubscription<void>? _unreachableSub;
   StreamSubscription<void>? _messagesSub;
+  StreamSubscription<AccountSessionData?>? _messageAccountSub;
+  StreamSubscription<void>? _reviewSub;
+  late final _reviews = AvatarReviewMonitor(
+    refresh: () async {
+      if (mounted && _account.isLoggedIn) await _account.fetchAccountStatus();
+    },
+    report: (state) {
+      if (!mounted) return;
+      final zh = Localizations.localeOf(context).languageCode == 'zh';
+      OsmiumToast.show(context, switch (state) {
+        'approved' => zh ? '头像已通过审核并更新。' : 'Avatar approved and updated.',
+        'rejected' => zh ? '头像未通过审核，请查看消息中心。' : 'Avatar not approved. See the message center.',
+        _ => zh ? '头像审核暂时不可用，请稍后重新上传。' : 'Avatar review is unavailable. Upload again later.',
+      });
+    },
+  );
   late final _messageCenter = MessageCenter(
-    baseUrl: () => ref.read(accountServiceProvider).apiBaseUrl,
-    request: (uri) => fetchMessageJson(uri, version: OsmiumConstants.protocolVersion,
-      createClient: ref.read(appControllerProvider).signaling.proxy.createClient),
+    baseUrl: () => _account.apiBaseUrl,
+    userId: () => _account.isLoggedIn && _account.session?.locked == false
+        ? _account.session?.userId
+        : null,
+    token: (force) async => await _account.ensureAuthenticated(forceRotate: force)
+        ? _account.currentLtoken
+        : '',
+    shareTitle: () => layoutShareTitle(context),
+    rejection: (kind) {
+      final chinese = Localizations.localeOf(context).languageCode == 'zh';
+      if (kind == 'layout_icon_rejected') {
+        return chinese
+            ? (title: '按键方案图标未通过审核', body: '你提交的按键方案图标未通过审核，本次更改未发布。请在发布记录中更换符合社区规范的图标后重新提交。')
+            : (title: 'Key mapping icon not approved', body: 'Your key mapping icon was not approved. The change is not public. Choose a different icon that meets the community guidelines and resubmit your preset.');
+      }
+      return chinese
+          ? (title: '头像未通过审核', body: '你提交的头像未通过审核，原头像已保留。请选择符合社区规范的清晰静态图片，在账户设置中重新上传。')
+          : (title: 'Avatar not approved', body: 'Your previous avatar is unchanged. Choose a clear, still image that meets the community guidelines and upload it in your account settings.');
+    },
+    request: (uri, token) => fetchMessageJson(
+      uri,
+      token: token,
+      version: OsmiumConstants.protocolVersion,
+      createClient: ref.read(appControllerProvider).signaling.proxy.createClient,
+    ),
     notify: (message) => ref.read(platformBridgeProvider)
       .postMessageNotification(message.id, message.title, message.preview),
   );
@@ -83,6 +121,12 @@ class _MacShellState extends ConsumerState<MacShell>
     WidgetsBinding.instance.addObserver(this);
     final app = ref.read(appControllerProvider);
     _unreachableSub = app.serverUnreachable.listen((_) => _showUnreachable());
+    _reviews.update(_account.session?.avatarReview ?? AvatarReview.none);
+    _reviewSub = app.signaling.avatarReviewChanges.listen((_) => _reviews.request());
+    _messageAccountSub = _account.sessionStream.listen((session) {
+      _reviews.update(session?.avatarReview ?? AvatarReview.none);
+      if (mounted) _messageCenter.accountChanged();
+    });
     _messagesSub = app.signaling.messageCenterChanges.listen((_) {
       unawaited(_messageCenter.refresh());
     });
@@ -113,6 +157,9 @@ class _MacShellState extends ConsumerState<MacShell>
     WidgetsBinding.instance.removeObserver(this);
     _unreachableSub?.cancel();
     _messagesSub?.cancel();
+    _reviewSub?.cancel();
+    _reviews.dispose();
+    _messageAccountSub?.cancel();
     _messageCenter.dispose();
     _extDisplayInviteSub?.cancel();
     if (_host.confirmIncoming == _confirmIncoming) _host.confirmIncoming = null;

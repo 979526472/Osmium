@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:osmium_message_center/osmium_message_center.dart';
+
 import '../constants/osmium_constants.dart';
 
 /// Decodes a server-returned `data:image/(jpeg|png|webp);base64,...` URI into
@@ -57,6 +59,7 @@ class AccountSessionData {
     this.hasRecoveryEmail = false,
     required this.username,
     this.avatarData,
+    this.avatarReview = AvatarReview.none,
     required this.stoken,
     required this.stokenExpiresAtUnix,
     required this.ltoken,
@@ -75,6 +78,7 @@ class AccountSessionData {
   final bool hasRecoveryEmail;
   final String username;
   final String? avatarData;
+  final AvatarReview avatarReview;
   final String stoken;
   final int stokenExpiresAtUnix;
   final String ltoken;
@@ -117,6 +121,7 @@ class AccountSessionData {
     String? username,
     String? avatarData,
     bool clearAvatar = false,
+    AvatarReview? avatarReview,
     String? stoken,
     int? stokenExpiresAtUnix,
     String? ltoken,
@@ -135,6 +140,7 @@ class AccountSessionData {
       hasRecoveryEmail: hasRecoveryEmail ?? this.hasRecoveryEmail,
       username: username ?? this.username,
       avatarData: clearAvatar ? null : (avatarData ?? this.avatarData),
+      avatarReview: avatarReview ?? this.avatarReview,
       stoken: stoken ?? this.stoken,
       stokenExpiresAtUnix: stokenExpiresAtUnix ?? this.stokenExpiresAtUnix,
       ltoken: ltoken ?? this.ltoken,
@@ -155,6 +161,7 @@ class AccountSessionData {
     'has_recovery_email': hasRecoveryEmail,
     'username': username,
     'avatar_data': avatarData,
+    'avatar_review': avatarReview.toJson(),
     'stoken': stoken,
     'stoken_expires_at': stokenExpiresAtUnix,
     'ltoken': ltoken,
@@ -181,6 +188,7 @@ class AccountSessionData {
       hasRecoveryEmail: hasRecoveryEmail,
       username: (json['username'] ?? '').toString(),
       avatarData: json['avatar_data'] as String?,
+      avatarReview: AvatarReview.parse(json['avatar_review']),
       stoken: (json['stoken'] ?? '').toString(),
       stokenExpiresAtUnix: (json['stoken_expires_at'] as num?)?.toInt() ?? 0,
       ltoken: (json['ltoken'] ?? '').toString(),
@@ -212,6 +220,7 @@ class AccountSessionData {
       hasRecoveryEmail: hasRecoveryEmail,
       username: (json['username'] ?? '').toString(),
       avatarData: json['avatar_data'] as String?,
+      avatarReview: AvatarReview.parse(json['avatar_review']),
       stoken: (json['stoken'] ?? '').toString(),
       stokenExpiresAtUnix: stExp > 0 ? now + stExp : 0,
       ltoken: (json['ltoken'] ?? '').toString(),

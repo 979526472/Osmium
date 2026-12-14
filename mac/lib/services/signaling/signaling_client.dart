@@ -474,6 +474,7 @@ class SignalingClient {
   final _challengeCtrl = StreamController<ConnectChallengeEvent>.broadcast();
   final _authVerifiedCtrl = StreamController<String>.broadcast();
   final _bridgeReadyCtrl = StreamController<BridgeReadyEvent>.broadcast();
+  final _avatarReviewChanges = StreamController<void>.broadcast();
   final _messageCenterChanges = StreamController<void>.broadcast();
   final _relayBitrateCtrl = StreamController<String>.broadcast();
   Stream<String> get relayBitrateStream => _relayBitrateCtrl.stream;
@@ -529,6 +530,7 @@ class SignalingClient {
   Stream<ConnectChallengeEvent> get challengeStream => _challengeCtrl.stream;
   Stream<String> get authVerifiedStream => _authVerifiedCtrl.stream;
   Stream<BridgeReadyEvent> get bridgeReadyStream => _bridgeReadyCtrl.stream;
+  Stream<void> get avatarReviewChanges => _avatarReviewChanges.stream;
   Stream<void> get messageCenterChanges => _messageCenterChanges.stream;
   Stream<RelayFallbackEvent> get relayFallbackStream =>
       _relayFallbackCtrl.stream;
@@ -1214,6 +1216,9 @@ class SignalingClient {
         }
         break;
 
+      case 'avatar_review_changed':
+        _avatarReviewChanges.add(null);
+        break;
       case 'message_center_changed':
         _messageCenterChanges.add(null);
         break;
@@ -2204,6 +2209,7 @@ class SignalingClient {
     _challengeCtrl.close();
     _authVerifiedCtrl.close();
     _bridgeReadyCtrl.close();
+    _avatarReviewChanges.close();
     _messageCenterChanges.close();
     _relayFallbackCtrl.close();
     _relayQueueCtrl.close();

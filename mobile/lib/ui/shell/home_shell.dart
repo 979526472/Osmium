@@ -57,9 +57,41 @@ class _HomeShellState extends ConsumerState<HomeShell>
   bool _vpnActive = false;
   VoidCallback? _dismissVpnNotice;
   StreamSubscription<void>? _messagesSub;
+  StreamSubscription<AccountSessionData?>? _messageAccountSub;
+  StreamSubscription<void>? _reviewSub;
+  late final _reviews = AvatarReviewMonitor(
+    refresh: () async {
+      if (mounted && _messageAccount.isLoggedIn) await _messageAccount.fetchAccountStatus();
+    },
+    report: (state) {
+      if (!mounted) return;
+      final text = context.l10n;
+      showMiuixToast(context, switch (state) {
+        'approved' => text.avatarReviewApproved,
+        'rejected' => text.avatarReviewRejected,
+        _ => text.avatarReviewUnavailable,
+      });
+    },
+  );
+  late final _messageAccount = ref.read(accountServiceProvider);
   late final _messageCenter = MessageCenter(
-    baseUrl: () => ref.read(accountServiceProvider).apiBaseUrl,
-    request: (uri) => fetchMessageJson(uri, version: OsmiumConstants.protocolVersion, createClient: HttpClient.new),
+    baseUrl: () => _messageAccount.apiBaseUrl,
+    userId: () => _messageAccount.isLoggedIn && _messageAccount.session?.locked == false
+        ? _messageAccount.session?.userId
+        : null,
+    token: (force) async => await _messageAccount.ensureAuthenticated(forceRotate: force)
+        ? _messageAccount.currentLtoken
+        : '',
+    shareTitle: () => context.l10n.layoutShareMessageTitle,
+    rejection: (kind) => kind == 'layout_icon_rejected'
+        ? (title: context.l10n.layoutIconRejectedTitle, body: context.l10n.layoutIconRejectedBody)
+        : (title: context.l10n.avatarReviewRejectedTitle, body: context.l10n.avatarReviewRejectedBody),
+    request: (uri, token) => fetchMessageJson(
+      uri,
+      token: token,
+      version: OsmiumConstants.protocolVersion,
+      createClient: HttpClient.new,
+    ),
     notify: (message) async {
       if (!mounted) return;
       await ref.read(platformBridgeProvider).postMessageNotification(
@@ -82,6 +114,9 @@ class _HomeShellState extends ConsumerState<HomeShell>
     _deepLinkSub?.cancel();
     _stopVpnMonitoring();
     _messagesSub?.cancel();
+    _reviewSub?.cancel();
+    _reviews.dispose();
+    _messageAccountSub?.cancel();
     _messageCenter.dispose();
     _extDisplayInviteSub?.cancel();
     _dockHidden.dispose();
@@ -115,6 +150,12 @@ class _HomeShellState extends ConsumerState<HomeShell>
     });
     _deepLinkSub = bridge.deepLinks.listen((link) {
       unawaited(_handleExternalDeepLink(link));
+    });
+    _reviews.update(_messageAccount.session?.avatarReview ?? AvatarReview.none);
+    _reviewSub = app.signaling.avatarReviewChanges.listen((_) => _reviews.request());
+    _messageAccountSub = _messageAccount.sessionStream.listen((session) {
+      _reviews.update(session?.avatarReview ?? AvatarReview.none);
+      if (mounted) _messageCenter.accountChanged();
     });
     _messagesSub = app.signaling.messageCenterChanges.listen((_) {
       unawaited(_messageCenter.refresh());

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:osmium_message_center/osmium_message_center.dart';
 import 'package:dio/io.dart';
 
 import '../../core/constants/osmium_constants.dart';
@@ -810,6 +811,7 @@ class AccountService {
               ? d['has_password'] == true
               : latest.hasPassword;
           final updated = latest.copyWith(
+            avatarReview: AvatarReview.parse(d['avatar_review']),
             userId: (d['user_id'] ?? latest.userId).toString(),
             email: nextHasEmail ? (d['email'] ?? latest.email).toString() : '',
             recoveryEmail: nextHasRecovery
@@ -1163,6 +1165,7 @@ class AccountService {
             ? d['has_password'] == true
             : latest.hasPassword;
         final updated = latest.copyWith(
+          avatarReview: AvatarReview.parse(d['avatar_review']),
           userId: (d['user_id'] ?? latest.userId).toString(),
           email: nextHasEmail ? (d['email'] ?? latest.email).toString() : '',
           recoveryEmail: nextHasRecovery
@@ -1265,6 +1268,7 @@ class AccountService {
                   : (avatarData ?? latest.avatarData));
         final updated = latest.copyWith(
           username: nextUsername.isNotEmpty ? nextUsername : latest.username,
+          avatarReview: AvatarReview.parse(d['avatar_review']),
           avatarData: nextAvatar,
           clearAvatar: shouldClear,
         );

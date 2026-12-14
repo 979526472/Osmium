@@ -114,6 +114,9 @@ public sealed partial class SignalingClient : IDisposable
                     if (State == SignalingConnectionState.Connected) RequestRelayPathProbe();
                     break;
                 }
+                case "avatar_review_changed":
+                    if (socket == _ws) AvatarReviewChanged?.Invoke();
+                    break;
                 case "message_center_changed":
                     MessageCenterChanged?.Invoke();
                     break;

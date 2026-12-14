@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:osmium_message_center/osmium_message_center.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -189,7 +190,10 @@ class _MeTabState extends ConsumerState<MeTab> {
                           color: OsmiumColors.profileCircle(isDark),
                           shape: BoxShape.circle,
                         ),
-                        child: avatarBytes != null
+                        child: AvatarReviewOverlay(
+                          review: acct?.avatarReview ?? AvatarReview.none,
+                          label: context.l10n.avatarReviewPending,
+                          child: avatarBytes != null
                             ? Image.memory(
                                 avatarBytes,
                                 width: 64,
@@ -200,6 +204,7 @@ class _MeTabState extends ConsumerState<MeTab> {
                                     const _DefaultAvatarSilhouette(),
                               )
                             : const _DefaultAvatarSilhouette(),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 16),

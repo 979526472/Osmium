@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:osmium_message_center/osmium_message_center.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1343,22 +1344,29 @@ class _AccountManagePageState extends ConsumerState<AccountManagePage> {
                               MobileListTile(
                                 icon: Icons.photo_camera_outlined,
                                 title: context.l10n.changeAvatar,
-                                enabled: !_avatarBusy && profileComplete,
+                                subtitle: acct.avatarReview.pending
+                                    ? context.l10n.avatarReviewPending
+                                    : acct.avatarReview.state == 'unavailable'
+                                        ? context.l10n.avatarReviewUnavailable
+                                        : null,
+                                enabled: !_avatarBusy && profileComplete && !acct.avatarReview.pending,
                                 trailing: _avatarBusy
                                     ? const MiuixCircularProgressIndicator(
                                         size: 16,
                                         strokeWidth: 2,
                                       )
-                                    : (avatarBytes != null
-                                          ? ClipOval(
-                                              child: Image.memory(
-                                                avatarBytes,
-                                                width: 30,
-                                                height: 30,
-                                                fit: BoxFit.cover,
-                                              ),
-                                            )
-                                          : null),
+                                    : AvatarReviewOverlay(
+                                        review: acct.avatarReview,
+                                        label: context.l10n.avatarReviewPending,
+                                        child: SizedBox.square(
+                                          dimension: acct.avatarReview.pending ? 52 : 32,
+                                          child: ClipOval(
+                                            child: avatarBytes != null
+                                                ? Image.memory(avatarBytes, fit: BoxFit.cover)
+                                                : const Icon(Icons.person_outline_rounded),
+                                          ),
+                                        ),
+                                      ),
                                 onTap: _pickAndUploadAvatar,
                               ),
                               if (avatarBytes != null) ...[

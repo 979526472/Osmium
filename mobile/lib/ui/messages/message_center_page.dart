@@ -44,7 +44,8 @@ class MessageCenterPage extends StatelessWidget {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => _MessageDetail(
-          load: () => center.open(message),
+          center: center,
+          message: message,
           openLink: openLink,
         ),
       ),
@@ -154,9 +155,14 @@ class MessageCenterPage extends StatelessWidget {
 }
 
 class _MessageDetail extends StatefulWidget {
-  const _MessageDetail({required this.load, required this.openLink});
+  const _MessageDetail({
+    required this.center,
+    required this.message,
+    required this.openLink,
+  });
 
-  final Future<MessageDocument> Function() load;
+  final MessageCenter center;
+  final InboxMessage message;
   final Future<bool> Function(String) openLink;
 
   @override
@@ -164,68 +170,92 @@ class _MessageDetail extends StatefulWidget {
 }
 
 class _MessageDetailState extends State<_MessageDetail> {
-  late Future<MessageDocument> _document = widget.load();
+  late Future<MessageDocument> _document = widget.center.open(widget.message);
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(title: Text(context.l10n.messageCenter)),
-      body: FutureBuilder<MessageDocument>(
-        future: _document,
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return Center(
-              child: TextButton(
-                onPressed: () => setState(() => _document = widget.load()),
-                child: Text(context.l10n.messageCenterLoadFailed),
-              ),
-            );
-          }
-          final doc = snapshot.data;
-          if (doc == null) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          return ListView.builder(
-            padding: const EdgeInsets.fromLTRB(22, 8, 22, 28),
-            itemCount: doc.blocks.length + 1,
-            itemBuilder: (context, index) {
-              if (index == 0) {
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 22),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        doc.message.title,
-                        style: Theme.of(context).textTheme.headlineSmall,
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        _messageTime(context, doc.message.publishedAt),
-                        style: TextStyle(color: colors.onSurfaceVariant),
-                      ),
-                    ],
+      body: ListenableBuilder(
+        listenable: widget.center,
+        builder: (context, child) => widget.center.owns(widget.message)
+            ? child!
+            : Center(child: Text(context.l10n.messageCenterLoadFailed)),
+        child: FutureBuilder<MessageDocument>(
+          future: _document,
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return Center(
+                child: TextButton(
+                  onPressed: () => setState(
+                    () => _document = widget.center.open(widget.message),
                   ),
-                );
-              }
-              return MessageBlockView(
-                block: doc.blocks[index - 1],
-                linkColor: colors.onPrimaryContainer,
-                secondaryColor: colors.onSurfaceVariant,
-                openLink: (link) async {
-                  if (!await widget.openLink(link.toString()) &&
-                      context.mounted) {
-                    showMiuixToast(
-                      context,
-                      context.l10n.unableToOpenTheDownloadLink,
-                    );
-                  }
-                },
+                  child: Text(context.l10n.messageCenterLoadFailed),
+                ),
               );
-            },
-          );
-        },
+            }
+            final doc = snapshot.data;
+            if (doc == null) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            return ListView.builder(
+              padding: const EdgeInsets.fromLTRB(22, 8, 22, 28),
+              itemCount: doc.sender == null ? doc.blocks.length + 1 : 2,
+              itemBuilder: (context, index) {
+                if (index == 0) {
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 22),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          doc.message.title,
+                          style: Theme.of(context).textTheme.headlineSmall,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          _messageTime(context, doc.message.publishedAt),
+                          style: TextStyle(color: colors.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+                if (doc.sender case final sender?) {
+                  final text = context.l10n;
+                  return LayoutShareView(
+                    sender: sender,
+                    senderLabel: text.layoutShareSender,
+                    noEmailLabel: text.layoutShareMissingEmail,
+                    description: text.layoutShareMessageBody(
+                      doc.message.preview,
+                    ),
+                    guide: doc.accepted
+                        ? text.layoutShareAccepted
+                        : text.layoutShareGuide,
+                    secondaryColor: colors.onSurfaceVariant,
+                    fallbackIcon: Icons.person_outline,
+                  );
+                }
+                return MessageBlockView(
+                  block: doc.blocks[index - 1],
+                  linkColor: colors.onPrimaryContainer,
+                  secondaryColor: colors.onSurfaceVariant,
+                  openLink: (link) async {
+                    if (!await widget.openLink(link.toString()) &&
+                        context.mounted) {
+                      showMiuixToast(
+                        context,
+                        context.l10n.unableToOpenTheDownloadLink,
+                      );
+                    }
+                  },
+                );
+              },
+            );
+          },
+        ),
       ),
     );
   }

@@ -6,6 +6,80 @@ import 'package:flutter/widgets.dart';
 
 import '../osmium_message_center.dart';
 
+class LayoutShareView extends StatelessWidget {
+  const LayoutShareView({
+    required this.sender,
+    required this.senderLabel,
+    required this.noEmailLabel,
+    required this.description,
+    required this.guide,
+    required this.secondaryColor,
+    required this.fallbackIcon,
+    super.key,
+  });
+
+  final ShareSender sender;
+  final String senderLabel;
+  final String noEmailLabel;
+  final String description;
+  final String guide;
+  final Color secondaryColor;
+  final IconData fallbackIcon;
+
+  @override
+  Widget build(BuildContext context) {
+    final avatar = sender.avatar;
+    final fallback = ColoredBox(
+      color: secondaryColor.withValues(alpha: 0.12),
+      child: Icon(fallbackIcon, size: 26, color: secondaryColor),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            ClipOval(
+              child: SizedBox.square(
+                dimension: 48,
+                child: avatar == null
+                    ? fallback
+                    : Image.memory(
+                        avatar,
+                        fit: BoxFit.cover,
+                        cacheWidth: 144,
+                        cacheHeight: 144,
+                        errorBuilder: (_, _, _) => fallback,
+                      ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    sender.username ?? senderLabel,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    sender.email ?? noEmailLabel,
+                    style: TextStyle(color: secondaryColor),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
+        Text(description, style: const TextStyle(height: 1.5)),
+        const SizedBox(height: 12),
+        Text(guide, style: TextStyle(height: 1.6, color: secondaryColor)),
+      ],
+    );
+  }
+}
+
 class MessageBlockView extends StatefulWidget {
   const MessageBlockView({
     required this.block,
