@@ -87,13 +87,14 @@ jobs:
           ditto "$app" "$RUNNER_TEMP/osmium-image/Osmium.app"
           cp ../LICENSE ../NOTICE "$RUNNER_TEMP/osmium-image/"
           ln -s /Applications "$RUNNER_TEMP/osmium-image/Applications"
+          bash macos/packaging/build_pkg.sh "$app" "$RUNNER_TEMP/osmium-artifacts/$package.pkg" "$version"
           cd "$RUNNER_TEMP/osmium-artifacts"
           hdiutil create -volname Osmium -srcfolder "$RUNNER_TEMP/osmium-image" -format UDZO "$package.dmg"
           hdiutil verify "$package.dmg"
-          shasum -a 256 "$package.dmg" > SHA256SUMS.txt
+          shasum -a 256 "$package.dmg" "$package.pkg" > SHA256SUMS.txt
           echo "name=$package" >> "$GITHUB_OUTPUT"
 
-      - name: Upload macOS disk image
+      - name: Upload macOS packages
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.package.outputs.name }}

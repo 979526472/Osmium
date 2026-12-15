@@ -1,0 +1,42 @@
+#!/bin/sh
+set -eu
+
+LAUNCH_AGENTS_DIR="/Library/LaunchAgents"
+LOGINWINDOW_LABEL="com.osmium.osmiumMac.loginwindow"
+AQUA_LABEL="com.osmium.osmiumMac.agent"
+LOGINWINDOW_PLIST="${LAUNCH_AGENTS_DIR}/${LOGINWINDOW_LABEL}.plist"
+AQUA_PLIST="${LAUNCH_AGENTS_DIR}/${AQUA_LABEL}.plist"
+SUPPORT_DIR="/Library/Application Support/Osmium"
+SNAPSHOT_FILE="${SUPPORT_DIR}/unattended-host.json"
+
+for plist in "$LOGINWINDOW_PLIST" "$AQUA_PLIST"; do
+  if [ -f "$plist" ]; then
+    /usr/sbin/chown 0:0 "$plist"
+    /bin/chmod 644 "$plist"
+  fi
+done
+
+/bin/mkdir -p "$SUPPORT_DIR"
+
+CONSOLE_USER="$(stat -f '%Su' /dev/console 2>/dev/null || true)"
+CONSOLE_UID=""
+if [ -n "$CONSOLE_USER" ] && [ "$CONSOLE_USER" != "root" ] && [ "$CONSOLE_USER" != "loginwindow" ]; then
+  CONSOLE_UID="$(id -u "$CONSOLE_USER" 2>/dev/null || true)"
+fi
+
+if [ -n "$CONSOLE_UID" ] && [ "$CONSOLE_UID" -gt 0 ] 2>/dev/null; then
+  /usr/sbin/chown "${CONSOLE_UID}:0" "$SUPPORT_DIR"
+  /bin/chmod 700 "$SUPPORT_DIR"
+  if [ -f "$SNAPSHOT_FILE" ]; then
+    /usr/sbin/chown "${CONSOLE_UID}:0" "$SNAPSHOT_FILE"
+    /bin/chmod 600 "$SNAPSHOT_FILE"
+  fi
+
+  /bin/launchctl bootout "gui/${CONSOLE_UID}/${AQUA_LABEL}" >/dev/null 2>&1 || true
+  /bin/launchctl bootstrap "gui/${CONSOLE_UID}" "$AQUA_PLIST" >/dev/null 2>&1 || true
+else
+  /usr/sbin/chown 0:0 "$SUPPORT_DIR"
+  /bin/chmod 700 "$SUPPORT_DIR"
+fi
+
+exit 0

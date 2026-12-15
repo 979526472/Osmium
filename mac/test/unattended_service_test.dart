@@ -94,6 +94,39 @@ void main() {
       expect(aquaPlist, contains('<string>${MacSystemServiceSpec.backgroundArg}</string>'));
       expect(aquaPlist, contains('<key>SuccessfulExit</key>\n\t\t<false/>'));
     });
+
+    test('packaging LaunchAgent plists and pkg scripts stay in sync with spec', () {
+      String readLf(String relativePath) {
+        final file = File(relativePath);
+        expect(file.existsSync(), isTrue, reason: 'Missing $relativePath');
+        return file.readAsStringSync().replaceAll('\r\n', '\n');
+      }
+
+      expect(
+        readLf('macos/packaging/${MacSystemServiceSpec.loginWindowLabel}.plist'),
+        MacSystemServiceSpec.buildLoginWindowPlist(),
+      );
+      expect(
+        readLf('macos/packaging/${MacSystemServiceSpec.aquaAgentLabel}.plist'),
+        MacSystemServiceSpec.buildAquaAgentPlist(),
+      );
+
+      final preinstall = readLf('macos/packaging/scripts/preinstall');
+      expect(preinstall, contains(MacSystemServiceSpec.loginWindowLabel));
+      expect(preinstall, contains(MacSystemServiceSpec.aquaAgentLabel));
+
+      final postinstall = readLf('macos/packaging/scripts/postinstall');
+      expect(postinstall, contains(MacSystemServiceSpec.loginWindowLabel));
+      expect(postinstall, contains(MacSystemServiceSpec.aquaAgentLabel));
+      expect(postinstall, contains(MacSystemServiceSpec.sharedSupportDir));
+      expect(postinstall, contains('unattended-host.json'));
+
+      final buildPkg = readLf('macos/packaging/build_pkg.sh');
+      expect(buildPkg, contains('BundleIsRelocatable false'));
+      expect(buildPkg, contains('pkgbuild'));
+      expect(buildPkg, contains(MacSystemServiceSpec.loginWindowLabel));
+      expect(buildPkg, contains(MacSystemServiceSpec.aquaAgentLabel));
+    });
   });
 
   group('UnattendedHostSnapshot', () {

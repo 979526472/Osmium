@@ -1,0 +1,17 @@
+#!/bin/sh
+set -u
+
+LOGINWINDOW_LABEL="com.osmium.osmiumMac.loginwindow"
+AQUA_LABEL="com.osmium.osmiumMac.agent"
+
+CONSOLE_USER="$(stat -f '%Su' /dev/console 2>/dev/null || true)"
+if [ -n "$CONSOLE_USER" ] && [ "$CONSOLE_USER" != "root" ] && [ "$CONSOLE_USER" != "loginwindow" ]; then
+  CONSOLE_UID="$(id -u "$CONSOLE_USER" 2>/dev/null || true)"
+  if [ -n "$CONSOLE_UID" ] && [ "$CONSOLE_UID" -gt 0 ] 2>/dev/null; then
+    /bin/launchctl bootout "gui/${CONSOLE_UID}/${AQUA_LABEL}" >/dev/null 2>&1 || true
+  fi
+fi
+
+/bin/launchctl bootout "loginwindow/${LOGINWINDOW_LABEL}" >/dev/null 2>&1 || true
+
+exit 0

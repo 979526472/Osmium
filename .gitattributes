@@ -2,6 +2,9 @@
 # Diff then ignores CRLF vs LF differences.
 * text=auto
 linux/*.sh text eol=lf
+mac/macos/packaging/*.sh text eol=lf
+mac/macos/packaging/*.plist text eol=lf
+mac/macos/packaging/scripts/* text eol=lf
 
 # Working tree stays CRLF to match .editorconfig
 *.cs text eol=crlf

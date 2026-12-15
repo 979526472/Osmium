@@ -24,7 +24,7 @@ macOS 13 起可共享系统声音。在启用声音采集且会话音频通道�
 
 快速启动和远程电源需要同一账号与完整的账号资料，且由受控端分别开启。快速启动可浏览应用程序目录并启动 `.app`。关机和重启需要系统设置中的「自动化」权限。网络唤醒需要支持该功能的 Mac、活动的有线网络以及开启「唤醒以供网络访问」，具体可唤醒的电源状态取决于硬件和系统。
 
-「设置 → 常规」可启用关闭窗口后保留菜单栏图标，以及 macOS 13 起的登录时启动。受控功能仅在已登录的图形会话中运行。为发送远程输入，DMG 版使用非沙盒构建，仍需 macOS 的屏幕录制和辅助功能权限。
+「设置 → 常规」可启用关闭窗口后保留菜单栏图标，以及 macOS 13 起的登录时启动。「设置 → 采集与安全」支持安装/卸载无人值守系统服务（`LoginWindow` 与 `Aqua` `LaunchAgent`），将受控配置同步到 `/Library/Application Support/Osmium/unattended-host.json`，重启或注销后在登录界面即可连接并输入登录密码；也可直接安装 `.pkg` 安装包预配置上述服务。为发送远程输入，DMG 与 PKG 版均使用非沙盒构建，仍需授予 macOS 的屏幕录制和辅助功能权限（启用 FileVault 时需先解锁磁盘进入 macOS 登录界面）。
 
 ## 本地构建
 
@@ -43,7 +43,7 @@ Release 应用位于 `mac/build/macos/Build/Products/Release/Osmium.app`。Xcode
 
 ## GitHub Actions
 
-`Build Mac` 将 Release 应用打包为同时支持 Apple Silicon 和 Intel 的 `.dmg`。在运行详情的 Artifacts 中下载磁盘映像和 SHA-256 校验文件。产物使用临时签名，供测试使用。
+`Build Mac` 将 Release 应用打包为同时支持 Apple Silicon 和 Intel 的 `.dmg` 以及带无人值守系统服务的 `.pkg` 安装包。在运行详情的 Artifacts 中下载安装包和 SHA-256 校验文件。产物使用临时签名，供测试使用。本地可使用 `bash macos/packaging/build_pkg.sh build/macos/Build/Products/Release/Osmium.app build/Osmium.pkg` 构建 `.pkg`。
 
 ## 验证
 
@@ -58,6 +58,6 @@ flutter test tool/screenshots_test.dart
 
 在 Mac 上构建后，先用 H.264、1080p/60 FPS 分别联调局域网直连与「仅使用云端中继」，然后检查 HEVC、声音、鼠标锁定（Esc 退出）、手柄、剪贴板、文件传输和第三方登录。支持 AV1 硬件解码的 Mac 会显示对应的编码选项。
 
-当前视频使用 SDR，受控端尚缺少隐私屏幕、供其他应用选择的虚拟音频设备和登录前受控服务。GPU 由 macOS 和 VideoToolbox 选择。手柄映射在 Mac 上使用系统 Game Controller 按键和轴。大文件传输仍会占用与文件批次大小相应的内存。
+当前视频使用 SDR，受控端尚缺少隐私屏幕和供其他应用选择的虚拟音频设备。GPU 由 macOS 和 VideoToolbox 选择。手柄映射在 Mac 上使用系统 Game Controller 按键和轴。大文件传输仍会占用与文件批次大小相应的内存。
 
-Flutter 分析和单元测试可在 Windows 上运行。Swift 和 Objective-C++ 编译、双向实机互控、系统权限、网络唤醒和 DMG 安装仍需在 Mac 上验证。
+Flutter 分析和单元测试可在 Windows 上运行。Swift 和 Objective-C++ 编译、双向实机互控、系统权限、网络唤醒、DMG/PKG 安装以及登录前 `LoginWindow` 无人值守连接仍需在 Mac 上验证。
