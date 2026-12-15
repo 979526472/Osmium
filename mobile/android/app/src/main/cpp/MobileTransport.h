@@ -200,6 +200,10 @@ namespace osmium::mobile
             const std::string& candidatesJson, bool standby = false, uint8_t flags = 0);
         bool VerifyProbeDirectEncrypted(MobileTransport& probe, bool separateKey);
         bool UsesPersistentRoutes() const;
+        bool CanStartProbe(bool fromRelay) const
+        {
+            return m_StandbyPolicy.CanProbe(fromRelay, m_EncryptionEnabled.load(std::memory_order_acquire), GetPeerCaps());
+        }
         bool IsLanPath() const;
         bool WaitForAlternateDirect(MobileTransport& probe, int32_t fromRoute);
         bool ConfirmProbeOnRelay(uint16_t round, const uint8_t token[16]);
@@ -331,6 +335,7 @@ namespace osmium::mobile
 
         std::mutex m_UpgradeMutex;
         std::condition_variable m_UpgradeCv;
+        relaypath::StandbyPolicy m_StandbyPolicy;
         bool m_UpgradeEnabled = false;
         bool m_RelayPreferred = false;
         bool m_AutomaticRelayRequested = false;

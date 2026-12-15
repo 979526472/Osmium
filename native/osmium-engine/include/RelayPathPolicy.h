@@ -3,6 +3,7 @@
 #include "OsmiumProtocol.h"
 
 #include <array>
+#include <atomic>
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -173,13 +174,81 @@ namespace osmium::relaypath
             std::memcmp(message.probeToken, token, sizeof(message.probeToken)) == 0;
     }
 
+    // Per session. A missing echo disables only direct-to-direct probing.
+    // Relay upgrades use their existing handshake, even for older peers.
+    class StandbyPolicy
+    {
+    public:
+        bool CanProbe(bool fromRelay, bool encrypted, uint8_t peerCaps) const
+        {
+            return fromRelay || (encrypted && (peerCaps & proto::kPeerCapPersistentRoutes) != 0 &&
+                !missingEcho.load(std::memory_order_relaxed));
+        }
+
+        static constexpr uint8_t echoProtocol = 0x53;
+
+        bool AcceptEcho(uint8_t marker)
+        {
+            if (marker == echoProtocol) return true;
+            missingEcho.store(true, std::memory_order_relaxed);
+            return false;
+        }
+
+    private:
+        std::atomic<bool> missingEcho{false};
+    };
+
+    // A legacy ready bit does not prove receipt by the other endpoint.
+    // Only the existing upgrade from relay can use this exchange.
+    template <typename Clock, typename Send, typename Receive, typename Active>
+    bool ConfirmLegacyRelayUpgrade(bool fromRelay, proto::PeerRole role, Clock nowMs, Send send,
+                                   Receive receive, Active active)
+    {
+        if (!fromRelay) return false;
+        constexpr uint16_t standbySample = UINT16_MAX;
+        const bool controlsSwitch = role == proto::PeerRole::Client;
+        uint64_t lastRx = nowMs(), nextSend = 0, committedAt = 0;
+        bool localReady = false, peerReady = false;
+        std::vector<uint8_t> received;
+        while (active())
+        {
+            const auto now = nowMs();
+            if (!localReady && (controlsSwitch || peerReady))
+            {
+                localReady = true;
+                nextSend = 0;
+            }
+            if (now - lastRx >= 1800) return false;
+            if (localReady && peerReady && committedAt == 0) committedAt = now;
+            if (committedAt != 0 && now - committedAt >= 220)
+                return true;
+            if (now >= nextSend)
+            {
+                proto::P2pPathProbePayload packet{};
+                packet.sample = standbySample;
+                packet.ready = localReady;
+                send(packet);
+                nextSend = now + (localReady ? 40 : 600);
+            }
+            const int size = receive(received);
+            if (size < 0) return false;
+            if (size != sizeof(proto::P2pPathProbePayload) ||
+                received[0] != static_cast<uint8_t>(proto::AppPacketType::P2pPathProbe)) continue;
+            proto::P2pPathProbePayload packet{};
+            std::memcpy(&packet, received.data(), sizeof(packet));
+            if (packet.sample != standbySample) continue;
+            lastRx = nowMs();
+            peerReady |= packet.ready != 0;
+        }
+        return false;
+    }
+
     template <typename Clock, typename Send, typename Receive, typename WantsSwitch, typename Active, typename Report>
     bool HoldDirectStandby(Clock nowMs, Send send, Receive receive, WantsSwitch wantsSwitch, Active active,
-                           Report reportFresh, const uint8_t* directToken)
+                           Report reportFresh, const uint8_t* directToken, StandbyPolicy& policy)
     {
         // A new probe has its own key and token. Exchange advancing echoes before
         // retiring a direct socket. Relay upgrades keep their existing handshake.
-        constexpr uint8_t echoProtocol = 0x53;
         constexpr uint64_t spacingMs = 60;
         constexpr uint64_t echoWindowMs = 750;
         uint64_t lastRx = nowMs(), nextSend = 0, bothReadyAt = 0, peerReadyAt = 0;
@@ -211,7 +280,7 @@ namespace osmium::relaypath
                 packet.ready = ready && (!directToken || peerSupportsEcho);
                 if (directToken)
                 {
-                    packet.hdr.flags = echoProtocol;
+                    packet.hdr.flags = StandbyPolicy::echoProtocol;
                     if (packet.ready) sentAt[++serial] = now;
                     packet.hdr.reserved = static_cast<uint16_t>((echo << 8) | serial);
                 }
@@ -227,7 +296,7 @@ namespace osmium::relaypath
             proto::P2pStandbyPayload packet{};
             std::memcpy(&packet, received.data(), sizeof(packet));
             lastRx = nowMs();
-            if (directToken && packet.hdr.flags != echoProtocol) return false;
+            if (directToken && !policy.AcceptEcho(packet.hdr.flags)) return false;
             reportFresh(lastRx);
             if (!directToken)
             {

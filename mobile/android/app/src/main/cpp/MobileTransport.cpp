@@ -3359,7 +3359,7 @@ namespace osmium::mobile
         const auto round = m_ActiveUpgradeProbe && !m_ActiveUpgradeProbe->m_ProbeCancelled.load()
             ? m_ActiveIpv4ProbeRound : 0;
         const bool canProbeIpv4 = route == TransportRoute::PublicIPv6 &&
-            m_Ipv4StandbyEnabled.load(std::memory_order_acquire) && UsesPersistentRoutes() &&
+            m_Ipv4StandbyEnabled.load(std::memory_order_acquire) && CanStartProbe(false) &&
             (GetPeerCaps() & proto::kPeerCapAdaptiveRoute) != 0 &&
             m_UpgradeEnabled && !m_UpgradeStop && !m_UpgradeDeclined;
         const bool ipv4Verified = canProbeIpv4 && round != 0 &&
@@ -3446,7 +3446,7 @@ namespace osmium::mobile
     void MobileTransport::MaybeStartUpgradeLoop()
     {
         if (m_Closed.load(std::memory_order_acquire) || IsLanPath()) return;
-        if (!m_RelayMode.load(std::memory_order_acquire) && !UsesPersistentRoutes()) return;
+        if (!CanStartProbe(m_RelayMode.load(std::memory_order_acquire))) return;
         if (m_LocalRole != proto::PeerRole::Client) return;
         if ((GetPeerCaps() & proto::kPeerCapAdaptiveRoute) == 0) return;
 
@@ -3585,6 +3585,7 @@ namespace osmium::mobile
     bool MobileTransport::WaitForAlternateDirect(MobileTransport& probe, int32_t fromRoute)
     {
         const bool readyToLeaveRelay = fromRoute == static_cast<int32_t>(TransportRoute::CloudRelay);
+        if (!CanStartProbe(readyToLeaveRelay)) return false;
         const bool shouldPromote = relaypath::HoldDirectStandby(
             [] { return NowMillis(); },
             [&](const proto::P2pStandbyPayload& packet)
@@ -3607,7 +3608,7 @@ namespace osmium::mobile
             [&] { return !m_Closed.load(std::memory_order_acquire) &&
                          !probe.m_ProbeCancelled.load() && GetRoute() == fromRoute; },
             [&](uint64_t seen) { m_DirectStandbyRxMs.store(seen, std::memory_order_relaxed); },
-            readyToLeaveRelay ? nullptr : probe.m_SessionToken);
+            readyToLeaveRelay ? nullptr : probe.m_SessionToken, m_StandbyPolicy);
         m_DirectStandbyRxMs.store(0, std::memory_order_relaxed);
         return shouldPromote;
     }
@@ -3898,7 +3899,7 @@ namespace osmium::mobile
         {
             const int32_t fromRoute = GetRoute();
             const bool fromRelay = fromRoute == static_cast<int32_t>(TransportRoute::CloudRelay);
-            if (hdr->roundId == 0 || (!fromRelay && !UsesPersistentRoutes())) return;
+            if (hdr->roundId == 0 || !CanStartProbe(fromRelay)) return;
             std::string stunHost;
             uint16_t stunPort = 0;
             std::thread oldHostTh;
@@ -4031,8 +4032,9 @@ namespace osmium::mobile
                 std::unique_lock<std::mutex> lock(m_UpgradeMutex);
                 m_UpgradeCv.wait(lock, [this]
                 {
-                    return !m_RelayPreferred || !m_RelayMode.load(std::memory_order_acquire) ||
-                        m_UpgradeStop || m_UpgradeDeclined || m_Closed.load(std::memory_order_acquire);
+                    const bool relay = m_RelayMode.load(std::memory_order_acquire);
+                    return m_UpgradeStop || m_UpgradeDeclined || m_Closed.load(std::memory_order_acquire) ||
+                        (relay ? !m_RelayPreferred : CanStartProbe(false));
                 });
                 if (m_UpgradeStop || m_UpgradeDeclined || m_Closed.load(std::memory_order_acquire) || IsLanPath()) break;
                 fromRoute = GetRoute();
@@ -4048,8 +4050,7 @@ namespace osmium::mobile
                 waitMs = persistent
                     ? (firstOnRoute ? (std::max)(m_UpgradeInitialDelayMs, fromRelay ? 1000 : 3500)
                                     : relaypath::RetryDelayMs(m_UpgradeIntervalMs, failures > 0 ? failures - 1 : 0))
-                    : (fromRelay ? (roundId == 0 ? m_UpgradeInitialDelayMs : m_UpgradeIntervalMs)
-                                 : (roundId == 0 ? 1800 : 5000));
+                    : (roundId == 0 ? m_UpgradeInitialDelayMs : m_UpgradeIntervalMs);
                 if (ipv4Standby) waitMs = firstOnRoute ? 0 : (1500 << std::min(failures, 3U));
                 auto stopped = [this, fromRoute]
                 {

@@ -35,9 +35,9 @@ namespace
         return verified;
     }
 
-    enum class Reply { Echo, Stale, Lost, Commit, WrongToken, Legacy, Relay };
+    enum class Reply { Echo, Stale, Lost, Commit, WrongToken, Legacy, NoResponse, Relay };
 
-    bool RunStandby(Reply reply, uint64_t& now)
+    bool RunStandby(Reply reply, uint64_t& now, osmium::relaypath::StandbyPolicy& policy)
     {
         using namespace osmium;
         const uint8_t token[16]{1};
@@ -60,6 +60,7 @@ namespace
             [&](std::vector<uint8_t>& bytes, bool switching)
             {
                 now += 40;
+                if (reply == Reply::NoResponse) return 0;
                 if (switching && (reply == Reply::Commit || reply == Reply::WrongToken))
                 {
                     if (now < 1600) return 0;
@@ -81,7 +82,69 @@ namespace
                 return static_cast<int>(bytes.size());
             },
             [] { return true; }, [&] { return now < 4500; }, [](uint64_t) {},
-            reply == Reply::Relay ? nullptr : token);
+            reply == Reply::Relay ? nullptr : token, policy);
+    }
+
+    void CheckLegacyReady(bool fromRelay, bool dropHostReplies)
+    {
+        using namespace osmium;
+        unsigned readySent = 0;
+        for (const auto role : {proto::PeerRole::Host, proto::PeerRole::Client})
+        {
+            uint64_t now = 1;
+            const bool promoted = relaypath::ConfirmLegacyRelayUpgrade(fromRelay, role,
+                [&] { return now; },
+                [&](const proto::P2pPathProbePayload& packet) { readySent += packet.ready; },
+                [&](std::vector<uint8_t>& bytes)
+                {
+                    now += 40;
+                    if (dropHostReplies && role == proto::PeerRole::Client) return 0;
+                    proto::P2pPathProbePayload packet{};
+                    packet.hdr.type = static_cast<uint8_t>(proto::AppPacketType::P2pPathProbe);
+                    packet.sample = UINT16_MAX;
+                    packet.ready = 1;
+                    bytes.resize(sizeof(packet));
+                    std::memcpy(bytes.data(), &packet, sizeof(packet));
+                    return static_cast<int>(bytes.size());
+                },
+                [&] { return now < 2500; });
+            assert(promoted == fromRelay);
+        }
+        if (!fromRelay) assert(readySent == 0);
+    }
+
+    void CheckMixedVersions()
+    {
+        using namespace osmium;
+        constexpr uint8_t legacy = proto::kPeerCapAdaptiveRoute | proto::kPeerCapDirectRecovery;
+        constexpr uint8_t persistent = legacy | proto::kPeerCapPersistentRoutes;
+        relaypath::StandbyPolicy session;
+
+        // The old one-way ready exchange cannot be used to leave a direct path.
+        // Neither initiating a probe nor accepting an offer may depend on a reply.
+        assert(!session.CanProbe(false, true, legacy));
+        assert(!session.CanProbe(false, false, persistent));
+        assert(session.CanProbe(true, true, legacy));
+        CheckLegacyReady(false, true);
+        CheckLegacyReady(true, false);
+
+        // Lost packets are retryable. Only an authenticated legacy standby
+        // packet stops further direct probes, including urgent IPv4 retries.
+        uint64_t now = 0;
+        assert(!RunStandby(Reply::NoResponse, now, session));
+        unsigned attempts = 0;
+        for (int cycle = 0; cycle < 5; ++cycle)
+        {
+            if (!session.CanProbe(false, true, persistent)) continue;
+            ++attempts;
+            assert(!RunStandby(Reply::Legacy, now, session));
+        }
+        assert(attempts == 1);
+        assert(session.CanProbe(true, true, persistent));
+        now = 0;
+        assert(RunStandby(Reply::Relay, now, session));
+        assert(!session.CanProbe(false, true, persistent));
+        assert(relaypath::StandbyPolicy{}.CanProbe(false, true, persistent));
     }
 
     void CheckHandoff()
@@ -90,14 +153,16 @@ namespace
         for (auto reply : {Reply::Echo, Reply::Lost, Reply::Commit, Reply::Relay})
         {
             uint64_t now = 0;
-            assert(RunStandby(reply, now));
+            relaypath::StandbyPolicy policy;
+            assert(RunStandby(reply, now, policy));
             if (reply == Reply::Lost) assert(now >= 620);
             if (reply == Reply::Commit) assert(now == 1600);
         }
         for (auto reply : {Reply::Legacy, Reply::Stale, Reply::WrongToken})
         {
             uint64_t now = 0;
-            assert(!RunStandby(reply, now));
+            relaypath::StandbyPolicy policy;
+            assert(!RunStandby(reply, now, policy));
             assert(now < 4500);
         }
 
@@ -116,6 +181,7 @@ namespace
 
 int main()
 {
+    CheckMixedVersions();
     CheckHandoff();
     assert(RunProbe(0, true));
     assert(RunProbe(5, true));
