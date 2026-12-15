@@ -945,6 +945,7 @@
   "streamWindowMode": "串流窗口模式",
   "stunPort": "STUN 端口",
   "swapABAndXYFaceButtons": "交换手柄A/B与X/Y按键",
+  "smartMouseMode": "智能鼠标",
   "swapMouseButtons": "交换鼠标左右键",
   "switchingDisplay": "正在切换显示器{display}",
   "syncThisClipboard": "允许同步本机剪贴板",

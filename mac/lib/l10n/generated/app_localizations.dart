@@ -5777,6 +5777,12 @@ abstract class AppLocalizations {
   /// **'Swap A/B and X/Y Face Buttons'**
   String get swapABAndXYFaceButtons;
 
+  /// No description provided for @smartMouseMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Smart Mouse'**
+  String get smartMouseMode;
+
   /// No description provided for @swapMouseButtons.
   ///
   /// In en, this message translates to:

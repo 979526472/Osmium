@@ -3024,6 +3024,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get swapABAndXYFaceButtons => '交换手柄A/B与X/Y按键';
 
   @override
+  String get smartMouseMode => '智能鼠标';
+
+  @override
   String get swapMouseButtons => '交换鼠标左右键';
 
   @override

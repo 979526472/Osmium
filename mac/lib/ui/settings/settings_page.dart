@@ -1458,6 +1458,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ),
           ),
           _Row(
+            title: context.l10n.smartMouseMode,
+            trailing: _Switch(
+              label: context.l10n.smartMouseMode,
+              value: s.smartMouse,
+              onChanged: (v) => save(s.copyWith(smartMouse: v)),
+            ),
+          ),
+          _Row(
             title: context.l10n.swapMouseButtons,
             trailing: _Switch(
               label: context.l10n.swapMouseButtons,

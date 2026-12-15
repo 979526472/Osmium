@@ -38,6 +38,50 @@ class HostDisplayDto {
 
 enum HostMicMode { unknown, unavailable, virtualInput, playback }
 
+enum SmartMouseMode { absolute, confined, relative }
+
+enum SmartMouseVisibility { unknown, visible, hidden }
+
+class HostSmartMouseStatusDto {
+  const HostSmartMouseStatusDto({
+    required this.sequence,
+    this.displayIndex = -1,
+    this.mode = SmartMouseMode.absolute,
+    this.visibility = SmartMouseVisibility.unknown,
+    this.x,
+    this.y,
+  });
+
+  final int sequence;
+  final int displayIndex;
+  final SmartMouseMode mode;
+  final SmartMouseVisibility visibility;
+  final double? x;
+  final double? y;
+
+  static HostSmartMouseStatusDto? fromJson(dynamic raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    final modeIndex = (raw['mode'] as num?)?.toInt();
+    final visibilityIndex = (raw['visibility'] as num?)?.toInt();
+    if (modeIndex == null ||
+        modeIndex < 0 ||
+        modeIndex >= SmartMouseMode.values.length ||
+        visibilityIndex == null ||
+        visibilityIndex < 0 ||
+        visibilityIndex >= SmartMouseVisibility.values.length) {
+      return null;
+    }
+    return HostSmartMouseStatusDto(
+      sequence: (raw['sequence'] as num?)?.toInt() ?? 0,
+      displayIndex: (raw['displayIndex'] as num?)?.toInt() ?? -1,
+      mode: SmartMouseMode.values[modeIndex],
+      visibility: SmartMouseVisibility.values[visibilityIndex],
+      x: (raw['x'] as num?)?.toDouble(),
+      y: (raw['y'] as num?)?.toDouble(),
+    );
+  }
+}
+
 class HostSessionStatusDto {
   const HostSessionStatusDto({
     this.platform = '',
@@ -54,6 +98,7 @@ class HostSessionStatusDto {
     this.hdr = false,
     this.yuv444 = false,
     this.mouseMode = 0,
+    this.smartMouse,
     this.virtualSpeakerActive = false,
     this.speakerMuteSupported = false,
     this.virtualMicActive = false,
@@ -83,6 +128,7 @@ class HostSessionStatusDto {
   final bool hdr;
   final bool yuv444;
   final int mouseMode;
+  final HostSmartMouseStatusDto? smartMouse;
   final bool virtualSpeakerActive;
   final bool speakerMuteSupported;
   final bool virtualMicActive;
@@ -139,6 +185,7 @@ class HostSessionStatusDto {
       hdr: json['hdr'] == true,
       yuv444: json['yuv444'] == true,
       mouseMode: (json['mouseMode'] as num?)?.toInt() ?? 0,
+      smartMouse: HostSmartMouseStatusDto.fromJson(json['smartMouse']),
       virtualSpeakerActive: json['virtualSpeakerActive'] == true,
       speakerMuteSupported: json['speakerMuteSupported'] == true,
       virtualMicActive: json['virtualMicActive'] == true,

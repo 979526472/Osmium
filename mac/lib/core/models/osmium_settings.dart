@@ -112,6 +112,7 @@ class OsmiumSettings {
     this.commandKeyMapping = CommandKeyMapping.ctrl,
     this.captureSystemKeys = false,
     this.absoluteMouse = true,
+    this.smartMouse = false,
     this.swapMouseButtons = false,
     this.reverseScroll = false,
     this.multiController = false,
@@ -280,6 +281,7 @@ class OsmiumSettings {
 
   /// Absolute pointer by default; pointer lock switches to relative.
   final bool absoluteMouse;
+  final bool smartMouse;
   final bool swapMouseButtons;
   final bool reverseScroll;
   final bool multiController;
@@ -384,6 +386,7 @@ class OsmiumSettings {
     CommandKeyMapping? commandKeyMapping,
     bool? captureSystemKeys,
     bool? absoluteMouse,
+    bool? smartMouse,
     bool? swapMouseButtons,
     bool? reverseScroll,
     bool? multiController,
@@ -484,6 +487,7 @@ class OsmiumSettings {
       commandKeyMapping: commandKeyMapping ?? this.commandKeyMapping,
       captureSystemKeys: captureSystemKeys ?? this.captureSystemKeys,
       absoluteMouse: absoluteMouse ?? this.absoluteMouse,
+      smartMouse: smartMouse ?? this.smartMouse,
       swapMouseButtons: swapMouseButtons ?? this.swapMouseButtons,
       reverseScroll: reverseScroll ?? this.reverseScroll,
       multiController: multiController ?? this.multiController,
@@ -578,6 +582,7 @@ class OsmiumSettings {
     'commandKeyMapping': commandKeyMapping.index,
     'captureSystemKeys': captureSystemKeys,
     'absoluteMouse': absoluteMouse,
+    'smartMouse': smartMouse,
     'swapMouseButtons': swapMouseButtons,
     'reverseScroll': reverseScroll,
     'multiController': multiController,
@@ -717,6 +722,7 @@ class OsmiumSettings {
       ),
       captureSystemKeys: json['captureSystemKeys'] == true,
       absoluteMouse: json['absoluteMouse'] != false,
+      smartMouse: json['smartMouse'] == true,
       swapMouseButtons: json['swapMouseButtons'] == true,
       reverseScroll: json['reverseScroll'] == true,
       multiController: json['multiController'] == true,

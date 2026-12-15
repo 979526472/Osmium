@@ -1130,8 +1130,7 @@ class OsmiumEngine {
       ..enableHdr = s.enableHdr ? 1 : 0
       ..enableYuv444 = s.enableYuv444 ? 1 : 0
       ..enableAudio = s.enableAudio ? 1 : 0
-      ..mouseMode =
-          0; // 0 = Absolute (used by both DirectTouch & virtual cursor mapping)
+      ..mouseMode = s.smartMouse ? 2 : 0;
     return ptr;
   }
 }

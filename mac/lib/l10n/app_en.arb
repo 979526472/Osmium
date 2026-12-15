@@ -1567,6 +1567,7 @@
   "streamWindowMode": "Stream Window Mode",
   "stunPort": "STUN port",
   "swapABAndXYFaceButtons": "Swap A/B and X/Y Face Buttons",
+  "smartMouseMode": "Smart Mouse",
   "swapMouseButtons": "Swap Mouse Buttons",
   "switchingDisplay": "Switching to display {display}",
   "@switchingDisplay": {

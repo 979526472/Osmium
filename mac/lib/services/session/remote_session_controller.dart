@@ -391,7 +391,15 @@ class RemoteSessionController extends ChangeNotifier {
   void setWindowFocused(bool focused) {
     if (_windowFocused == focused) return;
     _windowFocused = focused;
-    if (!focused) _resetGamepadMouse();
+    if (!focused) {
+      _resetGamepadMouse();
+      if (_smartMouseCaptured && _pointerCaptureActive) {
+        _smartMouseCaptured = false;
+        unawaited(_setSmartPointerCapture(false));
+      }
+    } else if (_settings.smartMouse) {
+      _applySmartMouse(_hostStatus);
+    }
     if (_settings.muteOnFocusLoss) _updateAudioMute();
   }
 
@@ -428,6 +436,10 @@ class RemoteSessionController extends ChangeNotifier {
 
   bool _pointerCaptureActive = false;
   bool get pointerCaptureActive => _pointerCaptureActive;
+  bool _smartMouseCaptured = false;
+  bool _smartMouseManualPause = false;
+  int _lastSmartMouseSeq = 0;
+  bool get smartMouseEnabled => _settings.smartMouse;
 
   bool _viewOnly = false;
   bool get viewOnly => _viewOnly;
@@ -2032,6 +2044,7 @@ class RemoteSessionController extends ChangeNotifier {
                   next.inputAllowed != prev.inputAllowed) {
                 _syncMouseMode();
               }
+              _applySmartMouse(next);
               if (!next.inputAllowed && !_viewOnly) {
                 releaseHeldInput();
                 _viewOnly = true;
@@ -2254,6 +2267,8 @@ class RemoteSessionController extends ChangeNotifier {
         break;
       case NativePointerCaptureLostEvent():
         if (_pointerCaptureActive) {
+          if (_smartMouseCaptured) _smartMouseManualPause = true;
+          _smartMouseCaptured = false;
           _pointerCaptureActive = false;
           releaseHeldInput();
           _syncMouseMode();
@@ -2708,7 +2723,15 @@ class RemoteSessionController extends ChangeNotifier {
         _settings.multiController != next.multiController;
     final focusMuteChanged = _settings.muteOnFocusLoss != next.muteOnFocusLoss;
     final absoluteMouseChanged =
-        _settings.absoluteMouse != next.absoluteMouse;
+        _settings.absoluteMouse != next.absoluteMouse ||
+        _settings.smartMouse != next.smartMouse;
+    if (_settings.smartMouse && !next.smartMouse) {
+      _smartMouseManualPause = false;
+      if (_smartMouseCaptured && _pointerCaptureActive) {
+        _smartMouseCaptured = false;
+        unawaited(_setSmartPointerCapture(false));
+      }
+    }
     if (_settings.gamepadMouse != next.gamepadMouse ||
         multiControllerChanged ||
         _settings.swapMouseButtons != next.swapMouseButtons) {
@@ -2865,11 +2888,64 @@ class RemoteSessionController extends ChangeNotifier {
   void _syncMouseMode() {
     final sess = _sessionHandle;
     if (sess == null || _viewOnlyLocked) return;
+    final mode = _settings.smartMouse
+        ? 2
+        : (_pointerCaptureActive ? 1 : 0);
     engine.setMouseMode(
       sess,
-      mouseMode: _pointerCaptureActive ? 1 : 0,
+      mouseMode: mode,
       hideHostCursor: _shouldHideHostCursor,
     );
+  }
+
+  void _applySmartMouse(HostSessionStatusDto status) {
+    if (!_settings.smartMouse ||
+        _viewOnly ||
+        _viewOnlyLocked ||
+        isExtendedDisplay ||
+        status.requiresSecureDesktopInput) {
+      return;
+    }
+    final smart = status.smartMouse;
+    if (smart == null || smart.sequence < _lastSmartMouseSeq) return;
+    _lastSmartMouseSeq = smart.sequence;
+    if (smart.displayIndex >= 0 &&
+        smart.displayIndex != status.activeDisplayIndex) {
+      return;
+    }
+    final wantsRelative =
+        smart.mode == SmartMouseMode.relative ||
+        (smart.visibility == SmartMouseVisibility.hidden &&
+            smart.mode != SmartMouseMode.absolute);
+    if (!wantsRelative) {
+      _smartMouseManualPause = false;
+      if (_smartMouseCaptured && _pointerCaptureActive) {
+        _smartMouseCaptured = false;
+        unawaited(_setSmartPointerCapture(false));
+      }
+      return;
+    }
+    if (_windowFocused && !_pointerCaptureActive && !_smartMouseManualPause) {
+      unawaited(_setSmartPointerCapture(true));
+    }
+  }
+
+  Future<void> _setSmartPointerCapture(bool enable) async {
+    if (_disposed || _cancelling) return;
+    if (enable && (_viewOnly || _hostStatus.requiresSecureDesktopInput || !_windowFocused)) {
+      return;
+    }
+    final ok = await platformBridge.setPointerCapture(enable);
+    if (_disposed || _cancelling) return;
+    if (enable && ok) {
+      _pointerCaptureActive = true;
+      _smartMouseCaptured = true;
+    } else if (!enable) {
+      _pointerCaptureActive = false;
+      _smartMouseCaptured = false;
+    }
+    _syncMouseMode();
+    notifyListeners();
   }
 
   Future<void> togglePointerCapture() async {
@@ -2880,6 +2956,8 @@ class RemoteSessionController extends ChangeNotifier {
       await platformBridge.setPointerCapture(false);
       return;
     }
+    _smartMouseCaptured = false;
+    _smartMouseManualPause = !next && _settings.smartMouse;
     _pointerCaptureActive = ok;
     _syncMouseMode();
     notifyListeners();

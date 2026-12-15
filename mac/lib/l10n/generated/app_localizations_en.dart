@@ -3252,6 +3252,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get swapABAndXYFaceButtons => 'Swap A/B and X/Y Face Buttons';
 
   @override
+  String get smartMouseMode => 'Smart Mouse';
+
+  @override
   String get swapMouseButtons => 'Swap Mouse Buttons';
 
   @override

@@ -516,6 +516,8 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       32513 => SystemMouseCursors.text,
       32514 => SystemMouseCursors.wait,
       32515 => SystemMouseCursors.precise,
+      32516 => SystemMouseCursors.resizeUp,
+      32640 => SystemMouseCursors.move,
       32642 => SystemMouseCursors.resizeUpLeftDownRight,
       32643 => SystemMouseCursors.resizeUpRightDownLeft,
       32644 => SystemMouseCursors.resizeLeftRight,
@@ -525,6 +527,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       32649 => SystemMouseCursors.click,
       32650 => SystemMouseCursors.progress,
       32651 => SystemMouseCursors.help,
+      32652 || 32653 => SystemMouseCursors.click,
       _ => SystemMouseCursors.basic,
     };
   }
@@ -977,7 +980,16 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                   },
           ),
           _item(
-            _session.pointerCaptureActive ? context.l10n.releaseMouse : context.l10n.lockMouse,
+            context.l10n.smartMouseMode,
+            _session.viewOnly
+                ? null
+                : () => _settings(s.copyWith(smartMouse: !s.smartMouse)),
+            selected: s.smartMouse,
+          ),
+          _item(
+            _session.pointerCaptureActive
+                ? context.l10n.releaseMouse
+                : context.l10n.lockMouse,
             _session.viewOnly
                 ? null
                 : () {
