@@ -3725,6 +3725,36 @@ class AppLocalizationsZh extends AppLocalizations {
   String get shellErrorApprovalTimeout => '等待被控端确认超时';
 
   @override
+  String get shellCredentials => 'Shell 登录凭据';
+
+  @override
+  String get shellManageCredentials => '管理';
+
+  @override
+  String get shellDeleteSelectedCredential => '删除所选存档';
+
+  @override
+  String get shellSelectedCredentialDeleted => '已删除所选存档';
+
+  @override
+  String get shellCredentialDeleteFailed => '删除失败';
+
+  @override
+  String get shellCloudCredential => '云端';
+
+  @override
+  String get shellLocalCredential => '本机';
+
+  @override
+  String get shellCloudLoadFailed => '无法加载云端存档';
+
+  @override
+  String get shellNoCredentials => '暂无存档';
+
+  @override
+  String get actionClose => '关闭';
+
+  @override
   String zeroOrRange(Object min, Object max) {
     return '请输入 0 或 $min–$max。';
   }

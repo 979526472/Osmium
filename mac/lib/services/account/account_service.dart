@@ -11,6 +11,7 @@ import '../../core/models/account_models.dart';
 import '../../core/models/device_identity.dart';
 import '../signaling/local_proxy_policy.dart';
 import '../storage/secure_storage_service.dart';
+import '../storage/shell_credential_store.dart';
 
 class AccountService {
   AccountService(
@@ -2691,6 +2692,53 @@ class AccountService {
         'POST',
         '/api/account/quick-launch/apps/delete',
         body: {'id': appId.trim()},
+      );
+      return _parseEnvelope<void>(resp, null);
+    } catch (e) {
+      return AccountApiResult(ok: false, httpStatusCode: 0, message: '$e');
+    }
+  }
+
+  /// Windows `ListShellCredentialsAsync`.
+  Future<AccountApiResult<List<String>>> listShellCredentials() async {
+    if (!isLoggedIn) {
+      return AccountApiResult(
+        ok: false,
+        httpStatusCode: 401,
+        message: appStrings.notSignedInLabel,
+      );
+    }
+    try {
+      final resp = await _sendAuthed('GET', '/api/account/shell-credentials');
+      return _parseEnvelope<List<String>>(resp, (m) {
+        final raw = m['devices'];
+        if (raw is! List) return const <String>[];
+        return raw
+            .whereType<String>()
+            .map((s) => s.trim())
+            .where((s) => s.isNotEmpty)
+            .toList(growable: false);
+      });
+    } catch (e) {
+      return AccountApiResult(ok: false, httpStatusCode: 0, message: '$e');
+    }
+  }
+
+  /// Windows `DeleteShellCredentialAsync`.
+  Future<AccountApiResult<void>> deleteShellCredential(String deviceId) async {
+    if (!isLoggedIn) {
+      return AccountApiResult(
+        ok: false,
+        httpStatusCode: 401,
+        message: appStrings.notSignedInLabel,
+      );
+    }
+    try {
+      final normalized = ShellCredentialStore.normalizeDeviceId(deviceId);
+      final resp = await _sendAuthed(
+        'POST',
+        '/api/account/shell-credentials/delete',
+        body: {'device_id': normalized},
       );
       return _parseEnvelope<void>(resp, null);
     } catch (e) {

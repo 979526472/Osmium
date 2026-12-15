@@ -1947,6 +1947,16 @@
   "shellErrorDenied": "The remote device declined shell assistance",
   "shellErrorBusy": "The remote device cannot accept shell assistance right now",
   "shellErrorApprovalTimeout": "Timed out waiting for the remote device to respond",
+  "shellCredentials": "Shell credentials",
+  "shellManageCredentials": "Manage",
+  "shellDeleteSelectedCredential": "Delete selected entry",
+  "shellSelectedCredentialDeleted": "Selected entry deleted.",
+  "shellCredentialDeleteFailed": "Could not delete the entry.",
+  "shellCloudCredential": "Cloud",
+  "shellLocalCredential": "This device",
+  "shellCloudLoadFailed": "Cloud entries could not be loaded.",
+  "shellNoCredentials": "No saved entries.",
+  "actionClose": "Close",
   "zeroOrRange": "Enter 0 or {min}–{max}.",
   "@zeroOrRange": {
     "placeholders": {

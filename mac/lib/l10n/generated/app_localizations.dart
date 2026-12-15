@@ -7085,6 +7085,66 @@ abstract class AppLocalizations {
   /// **'Timed out waiting for the remote device to respond'**
   String get shellErrorApprovalTimeout;
 
+  /// No description provided for @shellCredentials.
+  ///
+  /// In en, this message translates to:
+  /// **'Shell credentials'**
+  String get shellCredentials;
+
+  /// No description provided for @shellManageCredentials.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage'**
+  String get shellManageCredentials;
+
+  /// No description provided for @shellDeleteSelectedCredential.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete selected entry'**
+  String get shellDeleteSelectedCredential;
+
+  /// No description provided for @shellSelectedCredentialDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Selected entry deleted.'**
+  String get shellSelectedCredentialDeleted;
+
+  /// No description provided for @shellCredentialDeleteFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not delete the entry.'**
+  String get shellCredentialDeleteFailed;
+
+  /// No description provided for @shellCloudCredential.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloud'**
+  String get shellCloudCredential;
+
+  /// No description provided for @shellLocalCredential.
+  ///
+  /// In en, this message translates to:
+  /// **'This device'**
+  String get shellLocalCredential;
+
+  /// No description provided for @shellCloudLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloud entries could not be loaded.'**
+  String get shellCloudLoadFailed;
+
+  /// No description provided for @shellNoCredentials.
+  ///
+  /// In en, this message translates to:
+  /// **'No saved entries.'**
+  String get shellNoCredentials;
+
+  /// No description provided for @actionClose.
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get actionClose;
+
   /// No description provided for @zeroOrRange.
   ///
   /// In en, this message translates to:

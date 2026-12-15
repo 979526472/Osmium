@@ -4018,6 +4018,36 @@ class AppLocalizationsEn extends AppLocalizations {
       'Timed out waiting for the remote device to respond';
 
   @override
+  String get shellCredentials => 'Shell credentials';
+
+  @override
+  String get shellManageCredentials => 'Manage';
+
+  @override
+  String get shellDeleteSelectedCredential => 'Delete selected entry';
+
+  @override
+  String get shellSelectedCredentialDeleted => 'Selected entry deleted.';
+
+  @override
+  String get shellCredentialDeleteFailed => 'Could not delete the entry.';
+
+  @override
+  String get shellCloudCredential => 'Cloud';
+
+  @override
+  String get shellLocalCredential => 'This device';
+
+  @override
+  String get shellCloudLoadFailed => 'Cloud entries could not be loaded.';
+
+  @override
+  String get shellNoCredentials => 'No saved entries.';
+
+  @override
+  String get actionClose => 'Close';
+
+  @override
   String zeroOrRange(Object min, Object max) {
     return 'Enter 0 or $min–$max.';
   }

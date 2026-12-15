@@ -20,6 +20,7 @@ import '../../services/engine/platform_bridge.dart';
 import '../../services/network/mac_update_service.dart';
 import '../../services/session/host_capture_config.dart';
 import '../../services/signaling/signaling_client.dart';
+import '../../services/storage/shell_credential_store.dart';
 import '../../services/storage/window_background_store.dart';
 import '../../state/app_controller.dart';
 import '../shell/shell_scope.dart';
@@ -180,6 +181,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     );
     if (picked == null) return;
     await app.setManualAccent(OsmiumMacTheme.colorToArgb(picked));
+  }
+
+  Future<void> _openShellCredentialsSheet(AppController app) async {
+    await showMacosSheet<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (_) => _ShellCredentialsSheet(app: app),
+    );
   }
 
   Future<void> _choosePrivacyWallpaper(AppController app) async {
@@ -610,6 +619,19 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           ],
         ),
       ],
+      _Group(
+        children: [
+          _Row(
+            icon: CupertinoIcons.chevron_left_slash_chevron_right,
+            title: context.l10n.shellCredentials,
+            trailing: OsmiumButton(
+              secondary: true,
+              onPressed: () => _openShellCredentialsSheet(app),
+              child: OsmiumText(context.l10n.shellManageCredentials),
+            ),
+          ),
+        ],
+      ),
     ];
   }
 
@@ -2966,3 +2988,213 @@ class _AccentColorSheetState extends State<_AccentColorSheet> {
     );
   }
 }
+
+class _ShellCredentialEntry {
+  const _ShellCredentialEntry({required this.deviceId, required this.cloud});
+
+  final String deviceId;
+  final bool cloud;
+}
+
+class _ShellCredentialsSheet extends StatefulWidget {
+  const _ShellCredentialsSheet({required this.app});
+
+  final AppController app;
+
+  @override
+  State<_ShellCredentialsSheet> createState() => _ShellCredentialsSheetState();
+}
+
+class _ShellCredentialsSheetState extends State<_ShellCredentialsSheet> {
+  final List<_ShellCredentialEntry> _entries = [];
+  int? _selectedIndex;
+  bool _loading = true;
+  bool _deleting = false;
+  String? _statusMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    final loaded = <_ShellCredentialEntry>[];
+    String? status;
+    try {
+      for (final id in await ShellCredentialStore.instance.listDevices()) {
+        loaded.add(_ShellCredentialEntry(deviceId: id, cloud: false));
+      }
+    } catch (_) {}
+
+    final account = widget.app.accountService;
+    if (account.isLoggedIn && account.currentLtoken.isNotEmpty) {
+      final cloud = await account.listShellCredentials();
+      if (cloud.ok && cloud.data != null) {
+        for (final id in cloud.data!) {
+          loaded.add(_ShellCredentialEntry(deviceId: id, cloud: true));
+        }
+      } else {
+        status = appStrings.shellCloudLoadFailed;
+      }
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _entries
+        ..clear()
+        ..addAll(loaded);
+      _selectedIndex = null;
+      _loading = false;
+      _statusMessage =
+          status ?? (_entries.isEmpty ? context.l10n.shellNoCredentials : null);
+    });
+  }
+
+  Future<void> _deleteSelected() async {
+    final index = _selectedIndex;
+    if (_deleting || index == null || index < 0 || index >= _entries.length) {
+      return;
+    }
+    final entry = _entries[index];
+    setState(() => _deleting = true);
+    try {
+      if (entry.cloud) {
+        final res = await widget.app.accountService.deleteShellCredential(
+          entry.deviceId,
+        );
+        if (!res.ok) {
+          throw StateError(res.message);
+        }
+      } else {
+        await ShellCredentialStore.instance.delete(entry.deviceId);
+      }
+      if (!mounted) return;
+      setState(() {
+        _entries.removeAt(index);
+        _selectedIndex = null;
+        _statusMessage = context.l10n.shellSelectedCredentialDeleted;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _statusMessage = context.l10n.shellCredentialDeleteFailed;
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _deleting = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final hasSelection =
+        _selectedIndex != null &&
+        _selectedIndex! >= 0 &&
+        _selectedIndex! < _entries.length;
+    final accent = OsmiumMacTheme.brand(context);
+
+    return OsmiumSheet(
+      title: l10n.shellCredentials,
+      width: 420,
+      actions: [
+        OsmiumButton(
+          destructive: true,
+          onPressed: (!_loading && !_deleting && hasSelection)
+              ? () => unawaited(_deleteSelected())
+              : null,
+          child: OsmiumText(l10n.shellDeleteSelectedCredential),
+        ),
+        OsmiumButton(
+          secondary: true,
+          onPressed: _deleting ? null : () => Navigator.of(context).pop(),
+          child: OsmiumText(l10n.actionClose),
+        ),
+      ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 10,
+        children: [
+          if (_statusMessage != null && _statusMessage!.isNotEmpty)
+            OsmiumText(
+              _statusMessage!,
+              style: MacosTheme.of(context).typography.footnote.copyWith(
+                color: OsmiumMacTheme.secondaryText(context),
+              ),
+            ),
+          if (_loading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 28),
+              child: Center(child: ProgressCircle(radius: 10)),
+            )
+          else if (_entries.isNotEmpty)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 280),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: OsmiumMacTheme.cardFill(context),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: OsmiumMacTheme.cardStroke(context),
+                  ),
+                ),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: _entries.length,
+                  separatorBuilder: (_, _) => Container(
+                    height: 1,
+                    color: OsmiumMacTheme.divider(context),
+                  ),
+                  itemBuilder: (context, index) {
+                    final entry = _entries[index];
+                    final selected = _selectedIndex == index;
+                    final scope = entry.cloud
+                        ? l10n.shellCloudCredential
+                        : l10n.shellLocalCredential;
+                    return GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _deleting
+                          ? null
+                          : () => setState(() => _selectedIndex = index),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 9,
+                        ),
+                        color: selected
+                            ? accent.withValues(alpha: 0.14)
+                            : null,
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: OsmiumText(
+                                '${DeviceIdentity.formatDeviceId(entry.deviceId)}  ($scope)',
+                                style: MacosTheme.of(context).typography.body
+                                    .copyWith(
+                                      fontFeatures: OsmiumMacTheme.tabular,
+                                    ),
+                              ),
+                            ),
+                            if (selected)
+                              Icon(
+                                CupertinoIcons.checkmark,
+                                size: 13,
+                                color: accent,
+                              ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+

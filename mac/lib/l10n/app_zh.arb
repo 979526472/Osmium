@@ -1162,5 +1162,15 @@
   "shellErrorDenied": "被控端拒绝了Shell协助",
   "shellErrorBusy": "被控端暂时无法接受Shell协助",
   "shellErrorApprovalTimeout": "等待被控端确认超时",
+  "shellCredentials": "Shell 登录凭据",
+  "shellManageCredentials": "管理",
+  "shellDeleteSelectedCredential": "删除所选存档",
+  "shellSelectedCredentialDeleted": "已删除所选存档",
+  "shellCredentialDeleteFailed": "删除失败",
+  "shellCloudCredential": "云端",
+  "shellLocalCredential": "本机",
+  "shellCloudLoadFailed": "无法加载云端存档",
+  "shellNoCredentials": "暂无存档",
+  "actionClose": "关闭",
   "zeroOrRange": "请输入 0 或 {min}–{max}。"
 }
