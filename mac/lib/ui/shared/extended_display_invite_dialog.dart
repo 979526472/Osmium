@@ -19,12 +19,9 @@ Future<bool> showExtendedDisplayInviteDialog(
 
   return showOsmiumConfirm(
     context,
-    title: tr("收到无线扩展屏邀请"),
-    message: tr(
-      "同账号设备「{0}」({1}) 邀请将此 Mac 作为无线扩展显示器。\n\n接受后将全屏或窗口显示该设备的扩展桌面，是否允许？",
-      [hostName, formattedId],
-    ),
-    confirmLabel: tr("作为扩展屏连接"),
-    cancelLabel: tr("拒绝"),
+    title: appStrings.wirelessDisplayInvitation,
+    message: appStrings.wirelessDisplayInvite(hostName, formattedId),
+    confirmLabel: appStrings.connectAsDisplay,
+    cancelLabel: appStrings.deny,
   );
 }

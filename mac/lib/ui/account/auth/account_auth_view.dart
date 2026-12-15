@@ -31,11 +31,11 @@ class AccountAuthView extends ConsumerStatefulWidget {
 
 class _AccountAuthState extends ConsumerState<AccountAuthView> {
   static List<String> get _modeTitles => [
-    tr("登录现有账户"),
-    tr("扫码登录"),
-    tr("使用登录密钥登录"),
-    tr("注册新账户"),
-    tr("找回与重置密码"),
+    appStrings.signInLabel,
+    appStrings.qrCodeSignIn,
+    appStrings.signInWithLoginKey,
+    appStrings.createAccount,
+    appStrings.resetPassword,
   ];
   static const _fieldWidth = 260.0;
   final _email = TextEditingController();
@@ -141,7 +141,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
     } on FormatException catch (e) {
       if (mounted) _message = e.message;
     } catch (_) {
-      if (mounted) _message = tr("操作失败，请重试");
+      if (mounted) _message = appStrings.actionFailedTryAgain;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -149,9 +149,9 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
 
   String _failure(AccountApiResult<dynamic> result) =>
       result.httpStatusCode == 0
-      ? tr("无法连接账户服务")
+      ? appStrings.accountServiceUnavailable
       : result.message.isEmpty
-      ? tr("操作失败，请重试")
+      ? appStrings.actionFailedTryAgain
       : result.message;
 
   Future<Map<String, dynamic>?> _captcha(AccountChallengeInfo challenge) =>
@@ -189,7 +189,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
 
   String _validEmail() {
     final email = _email.text.trim();
-    if (!email.contains('@')) throw FormatException(tr("请输入有效的电子邮箱地址"));
+    if (!email.contains('@')) throw FormatException(appStrings.pleaseEnterAValidEmailAddress);
     return email;
   }
 
@@ -208,11 +208,11 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
       if (channel.isRecovery) {
         final address = await showOsmiumTextInput(
           context,
-          title: tr("确认保密邮箱"),
+          title: appStrings.confirmRecoveryEmail,
           placeholder: channel.masked,
         );
         if (!mounted || address == null) return false;
-        if (!address.contains('@')) throw FormatException(tr("请输入保密邮箱"));
+        if (!address.contains('@')) throw FormatException(appStrings.enterRecoveryEmail);
         _email.text = email = address;
       }
       _recoveryChannel = channel.channel;
@@ -226,7 +226,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
             confirmEmail: email,
           );
     if (!await _verified(result)) return false;
-    _message = tr("验证码已发送至{0}", [email]);
+    _message = appStrings.verificationCodeSentTo(email);
     return true;
   }
 
@@ -235,14 +235,14 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
     final mode = _mode;
     final code = _code.text.trim();
     if (_twoFa != null) {
-      if (code.isEmpty) throw FormatException(tr("请输入6位数字动态验证码"));
+      if (code.isEmpty) throw FormatException(appStrings.pleaseEnterThe6DigitAuthenticatorCode);
       await _finish(
         await _service.verifyTwoFaLogin(twoFaToken: _twoFa!, code: code),
       );
       return;
     }
     if (mode == _Mode.key) {
-      if (_password.text.trim().isEmpty) throw FormatException(tr("请输入登录密钥"));
+      if (_password.text.trim().isEmpty) throw FormatException(appStrings.enterYourLoginKey);
       await _finish(
         await _service.loginWithKey(
           loginKey: _password.text,
@@ -257,7 +257,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
         _step = 1;
         return;
       }
-      if (_password.text.isEmpty) throw FormatException(tr("请输入密码"));
+      if (_password.text.isEmpty) throw FormatException(appStrings.enterPassword);
       await _finish(
         await _service.startLogin(
           email: email,
@@ -273,7 +273,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
         _recoveryToken = '';
         if (mode == _Mode.register) {
           final config = await _service.registrationConfig();
-          if (!config.enabled) throw FormatException(tr("此服务器暂未开放注册"));
+          if (!config.enabled) throw FormatException(appStrings.thisServerDoesnTAcceptSignUpsYet);
           _registrationVerifyEmail = config.verifyEmail;
           if (!config.verifyEmail) {
             _step = 2;
@@ -283,12 +283,12 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
         if (await _sendCode()) _step = 1;
         return;
       case 1:
-        if (code.isEmpty) throw FormatException(tr("请输入6位邮箱验证码"));
+        if (code.isEmpty) throw FormatException(appStrings.enterThe6DigitEmailCode);
         _step = 2;
         return;
     }
     if (_password.text.isEmpty || _password.text != _confirm.text) {
-      throw FormatException(tr("两次输入的密码不一致"));
+      throw FormatException(appStrings.passwordsDoNotMatchLabel);
     }
     if (mode == _Mode.register) {
       await _finish(
@@ -311,7 +311,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
       if (await _verified(result)) {
         _select(_Mode.password);
         _step = 1;
-        _message = tr("密码重置成功，请使用新密码登录");
+        _message = appStrings.passwordResetSuccess;
       }
     }
   });
@@ -335,7 +335,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
       'qr_url',
       'poll_url',
     ].any((key) => data[key] is! String || (data[key] as String).isEmpty)) {
-      throw FormatException(tr("无法生成二维码"));
+      throw FormatException(appStrings.couldNotGenerateQrCode);
     }
     if (!mounted) {
       unawaited(
@@ -388,7 +388,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
         if (status == 'confirmed') {
           final session = data['session'];
           if (session is! Map<String, dynamic>) {
-            throw FormatException(tr("登录凭证缺失"));
+            throw FormatException(appStrings.missingLoginCredentials);
           }
           await _service.adoptDesktopQrSession(session);
           return;
@@ -396,7 +396,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
         if (status == 'expired' || status == 'cancelled') return;
       }
     } catch (_) {
-      if (mounted && _qr == qr) setState(() => _message = tr("扫码登录失败，请刷新二维码"));
+      if (mounted && _qr == qr) setState(() => _message = appStrings.qrSignInFailedRefreshTheCode);
     }
   }
 
@@ -418,7 +418,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
     setState(() => _oauth = oauth);
     try {
       if (!await bridge.openExternalUrl(oauth.authorizeUrl)) {
-        throw FormatException(tr("无法打开浏览器"));
+        throw FormatException(appStrings.couldNotOpenBrowser);
       }
       final until = DateTime.now().add(
         Duration(seconds: oauth.expiresIn.clamp(15, 600)),
@@ -446,7 +446,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
         }
         throw FormatException(_failure(result));
       }
-      if (mounted && _oauth == oauth) throw FormatException(tr("授权已过期"));
+      if (mounted && _oauth == oauth) throw FormatException(appStrings.authorizationExpired);
     } finally {
       if (_oauth == oauth) {
         if (_service.isLoggedIn || _twoFa != null) {
@@ -530,7 +530,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
         final oauth = [
           if (p?.google == true) ('google', 'Google'),
           if (p?.qq == true) ('qq', 'QQ'),
-          if (p?.wechat == true) ('wechat', tr("微信")),
+          if (p?.wechat == true) ('wechat', context.l10n.wechatLabel),
         ];
         return SettingsGroup(
           children: [
@@ -541,12 +541,12 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
                   size: 18,
                   color: OsmiumMacTheme.danger,
                 ),
-                title: upgradeRequired ? tr("需要更新客户端") : tr("暂时无法获取第三方登录方式"),
+                title: upgradeRequired ? context.l10n.clientUpdateRequired : context.l10n.thirdPartySignInIsTemporarilyUnavailable,
                 caption: upgradeRequired
                     ? result?.message
-                    : tr("可以继续使用邮箱、扫码或登录密钥。"),
+                    : context.l10n.alternateSignInHint,
                 trailing: _button(
-                  tr("重试"),
+                  context.l10n.actionRetry,
                   snapshot.connectionState == ConnectionState.done
                       ? () {
                           final probe = _service.fetchOAuthProviders();
@@ -581,7 +581,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
                   spacing: 12,
                   children: [
                     OsmiumText(
-                      tr("其他登录方式"),
+                      context.l10n.orContinueWith,
                       style: accountLabel(context)
                           .copyWith(fontWeight: FontWeight.w500),
                     ),
@@ -614,12 +614,12 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
             if (_oauth != null)
               AccountRow(
                 leading: const ProgressCircle(radius: 8),
-                title: tr("等待浏览器授权"),
+                title: context.l10n.waitingForBrowserAuthorization,
                 trailing: OsmiumButton(
                   controlSize: accountControlSize,
                   secondary: true,
                   onPressed: () => setState(_stopOAuth),
-                  child: OsmiumText(tr("取消")),
+                  child: OsmiumText(context.l10n.actionCancel),
                 ),
               ),
           ],
@@ -629,9 +629,9 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
   }
 
   List<String> _stepLabels(_Mode mode) => switch (mode) {
-    _Mode.password => [tr("账户邮箱"), tr("验证密码")],
-    _Mode.register => [tr("账户邮箱"), tr("邮箱验证"), tr("设置密码")],
-    _ => [tr("账户邮箱"), tr("邮箱验证"), tr("设置新密码")],
+    _Mode.password => [appStrings.accountEmail, appStrings.passwordLabel],
+    _Mode.register => [appStrings.accountEmail, appStrings.verification, appStrings.setPassword],
+    _ => [appStrings.accountEmail, appStrings.verification, appStrings.newPasswordLabel],
   };
 
   Widget _stepper(_Mode mode) {
@@ -689,7 +689,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
           ],
           const Spacer(),
           OsmiumText(
-            tr("步骤{0} / {1}", [_step + 1, labels.length]),
+            context.l10n.stepProgress(_step + 1, labels.length),
             style: accountLabel(context),
           ),
         ],
@@ -699,7 +699,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
 
   Widget _summary(IconData icon, String value, Widget action) => AccountRow(
     icon: icon,
-    title: tr("当前邮箱"),
+    title: context.l10n.currentEmail,
     trailing: AccountTrailing(spacing: 10, [AccountStatus(value), action]),
   );
 
@@ -713,45 +713,45 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
       rows = [
         AccountRow(
           icon: CupertinoIcons.lock_shield,
-          title: tr("动态验证码"),
-          trailing: _field(_code, placeholder: tr("请输入6位数字验证码")),
+          title: context.l10n.option6DigitCode,
+          trailing: _field(_code, placeholder: context.l10n.enter6DigitCode),
         ),
       ];
-      primary = tr("验证并登录");
+      primary = context.l10n.verifySignIn;
     } else if (mode == _Mode.key) {
       rows = [
         AccountRow(
           leading: const AccountGlyphIcon(AccountGlyph.key, size: 19),
-          title: tr("登录密钥"),
+          title: context.l10n.loginKey,
           trailing: _field(
             _password,
-            placeholder: tr("输入osmk_开头的登录密钥"),
+            placeholder: context.l10n.enterLoginKeyStartingWithOsmk,
             secret: true,
           ),
         ),
       ];
-      primary = tr("立即登录");
+      primary = context.l10n.signInNow;
     } else if (_step == 0) {
       rows = [
         AccountRow(
           icon: CupertinoIcons.envelope,
-          title: tr("电子邮箱"),
-          trailing: _field(_email, placeholder: tr("请输入邮箱地址")),
+          title: context.l10n.emailAddress,
+          trailing: _field(_email, placeholder: context.l10n.enterEmailAddress),
         ),
         if (mode == _Mode.register)
           AccountRow(
             indent: true,
-            title: tr("用户名称"),
+            title: context.l10n.username,
             trailing: AccountTrailing([
-              _field(_name, placeholder: tr("自动生成或手动输入名称"), width: 182),
+              _field(_name, placeholder: context.l10n.autoGeneratedOrCustomUsername, width: 182),
               _button(
-                tr("随机生成"),
+                context.l10n.generate,
                 () => setState(() => _name.text = randomAccountUsername()),
               ),
             ]),
           ),
       ];
-      primary = setting ? tr("发送验证码并继续") : tr("下一步");
+      primary = setting ? context.l10n.sendCodeAndContinue : context.l10n.continueLabel;
       last = false;
     } else if (setting && _step == 1) {
       rows = [
@@ -760,16 +760,16 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
           email,
           ConstrainedBox(
             constraints: const BoxConstraints(minWidth: 96),
-            child: _button(tr("重新发送"), () => _run(_sendCode)),
+            child: _button(context.l10n.resend, () => _run(_sendCode)),
           ),
         ),
         AccountRow(
           indent: true,
-          title: tr("邮箱验证码"),
-          trailing: _field(_code, placeholder: tr("6位数字验证码")),
+          title: context.l10n.emailVerificationCode,
+          trailing: _field(_code, placeholder: context.l10n.option6DigitVerificationCode),
         ),
       ];
-      primary = tr("下一步");
+      primary = context.l10n.continueLabel;
       last = false;
     } else {
       final name = _name.text.trim();
@@ -777,32 +777,32 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
         _summary(
           CupertinoIcons.person_crop_circle,
           mode == _Mode.register && name.isNotEmpty ? '$email · $name' : email,
-          _button(tr("修改"), () => setState(() => _step = 0)),
+          _button(context.l10n.change, () => setState(() => _step = 0)),
         ),
         AccountRow(
           indent: true,
-          title: mode == _Mode.reset ? tr("新密码") : tr("账户密码"),
+          title: mode == _Mode.reset ? context.l10n.newPassword : context.l10n.password,
           trailing: _field(
             _password,
-            placeholder: tr("请输入至少8位密码"),
+            placeholder: context.l10n.enterAtLeast8Characters,
             secret: true,
           ),
         ),
         if (setting)
           AccountRow(
             indent: true,
-            title: tr("确认密码"),
+            title: context.l10n.confirmPassword,
             trailing: _field(
               _confirm,
-              placeholder: tr("请再次输入密码"),
+              placeholder: context.l10n.reEnterPassword,
               secret: true,
             ),
           ),
       ];
       primary = switch (mode) {
-        _Mode.register => tr("完成注册并登录"),
-        _Mode.reset => tr("确认重置密码"),
-        _ => tr("立即登录"),
+        _Mode.register => context.l10n.registerSignIn,
+        _Mode.reset => context.l10n.resetPasswordLabel,
+        _ => context.l10n.signInNow,
       };
     }
     return SettingsGroup(
@@ -814,14 +814,14 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
             spacing: 8,
             children: [
               _button(
-                tr("上一步"),
+                context.l10n.navigationBack,
                 _back,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   spacing: 6,
                   children: [
                     MacosIcon(CupertinoIcons.chevron_left, size: 12),
-                    OsmiumText(tr("上一步")),
+                    OsmiumText(context.l10n.navigationBack),
                   ],
                 ),
               ),
@@ -862,13 +862,13 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
         ? 0
         : _qrDeadline!.difference(DateTime.now()).inSeconds.clamp(0, 600);
     final status = switch (state) {
-      'pending' => tr("请使用手机端Osmium扫码"),
-      'scanned' => tr("已扫码，请在手机端完成安全验证"),
-      'awaiting_confirm' => tr("请在手机端确认登录"),
-      'expired' => tr("二维码已失效"),
-      'cancelled' => tr("已取消本次扫码登录"),
+      'pending' => context.l10n.scanWithOsmiumMobileApp,
+      'scanned' => context.l10n.scannedCompleteVerificationOnPhone,
+      'awaiting_confirm' => context.l10n.confirmSignInOnYourPhone,
+      'expired' => context.l10n.qrCodeExpired,
+      'cancelled' => context.l10n.signInCancelled,
       '' => '',
-      _ => tr("正在登录…"),
+      _ => context.l10n.signingIn,
     };
     final ended = state == 'expired' || state == 'cancelled';
     final scanned = state == 'scanned' || state == 'awaiting_confirm';
@@ -907,7 +907,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
                                     onPressed: _busy
                                         ? null
                                         : () => _run(_beginQr),
-                                    child: OsmiumText(tr("刷新二维码")),
+                                    child: OsmiumText(context.l10n.refreshLabel),
                                   )
                                 : Container(
                                     width: 48,
@@ -959,19 +959,19 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
           child: Row(
             children: [
               _button(
-                tr("上一步"),
+                context.l10n.navigationBack,
                 () => _select(null),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   spacing: 6,
                   children: [
                     MacosIcon(CupertinoIcons.chevron_left, size: 12),
-                    OsmiumText(tr("上一步")),
+                    OsmiumText(context.l10n.navigationBack),
                   ],
                 ),
               ),
               const Spacer(),
-              _button(tr("刷新二维码"), () => _run(_beginQr)),
+              _button(context.l10n.refreshLabel, () => _run(_beginQr)),
             ],
           ),
         ),

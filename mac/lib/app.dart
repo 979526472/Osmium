@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart' show Material, MaterialType, ThemeMode;
 import 'package:flutter/widgets.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:macos_glass/macos_glass.dart';
 import 'package:macos_ui/macos_ui.dart';
@@ -56,14 +55,15 @@ class _OsmiumMacAppState extends ConsumerState<OsmiumMacApp>
             appControllerProvider.select((c) => c.settings.languagePreference),
           )
         : windowLanguage.value;
-    useEnglish =
-        language == AppLanguage.en ||
-        (language == AppLanguage.system &&
-            WidgetsBinding.instance.platformDispatcher.locale.languageCode !=
-                'zh');
-    if (sessionTheme == null && _nativeEnglish != useEnglish) {
-      _nativeEnglish = useEnglish;
-      ref.read(platformBridgeProvider).setEnglish(useEnglish);
+    final locale = language.resolve(
+      WidgetsBinding.instance.platformDispatcher.locales,
+    );
+    setAppLocale(locale);
+    // AppKit currently ships only Chinese and English menus.
+    final nativeEnglish = locale.languageCode != 'zh';
+    if (sessionTheme == null && _nativeEnglish != nativeEnglish) {
+      _nativeEnglish = nativeEnglish;
+      ref.read(platformBridgeProvider).setEnglish(nativeEnglish);
     }
 
     final pref =
@@ -81,13 +81,9 @@ class _OsmiumMacAppState extends ConsumerState<OsmiumMacApp>
         ThemePreference.dark => ThemeMode.dark,
         ThemePreference.system => ThemeMode.system,
       },
-      locale: useEnglish ? const Locale('en', 'US') : const Locale('zh', 'CN'),
-      supportedLocales: const [Locale('zh', 'CN'), Locale('en', 'US')],
-      localizationsDelegates: const [
-        GlobalMaterialLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-      ],
+      locale: locale,
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
       // Material ancestor so the few material primitives (selection areas,
       // tooltips) render without a Scaffold.
       builder: (context, child) => GlassTheme(

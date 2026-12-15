@@ -196,9 +196,9 @@ String formatAccountTime(Object? raw) {
 String formatAccountDuration(int totalSeconds) {
   final s = max(0, totalSeconds);
   final h = s ~/ 3600, m = (s % 3600) ~/ 60, sec = s % 60;
-  if (h > 0) return m > 0 ? tr("{0}小时{1}分钟", [h, m]) : tr("{0}小时", [h]);
-  if (m > 0) return sec > 0 ? tr("{0}分{1}秒", [m, sec]) : tr("{0}分钟", [m]);
-  return tr("{0}秒", [sec]);
+  if (h > 0) return m > 0 ? appStrings.durationHoursMinutes(h, m) : appStrings.durationHours(h);
+  if (m > 0) return sec > 0 ? appStrings.durationMinutesSeconds(m, sec) : appStrings.durationMinutes(m);
+  return appStrings.durationSeconds(sec);
 }
 
 /// Vector glyphs the Windows page draws as XAML paths (24×24 viewbox).

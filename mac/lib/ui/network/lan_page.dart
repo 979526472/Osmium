@@ -42,7 +42,7 @@ class _LanPageState extends State<LanPage> {
       }
     } catch (_) {
       if (mounted && _search == search) {
-        setState(() => _error = tr("搜索失败。请检查本地网络权限和网络连接。"));
+        setState(() => _error = appStrings.lanSearchFailed);
       }
     } finally {
       if (mounted && _search == search) setState(() => _search = null);
@@ -57,7 +57,7 @@ class _LanPageState extends State<LanPage> {
 
   @override
   Widget build(BuildContext context) => OsmiumPage(
-    title: tr("局域网设备"),
+    title: context.l10n.localNetworkDevices,
     actions: [
       OsmiumButton(
         onPressed: _search == null
@@ -66,7 +66,7 @@ class _LanPageState extends State<LanPage> {
                 _search?.cancel();
                 setState(() => _search = null);
               },
-        child: Text(_search == null ? tr("搜索设备") : tr("取消")),
+        child: Text(_search == null ? context.l10n.searchDevices : context.l10n.actionCancel),
       ),
     ],
     children: [
@@ -74,15 +74,13 @@ class _LanPageState extends State<LanPage> {
         children: [
           SettingsRow(
             icon: CupertinoIcons.desktopcomputer,
-            title: tr("添加与管理"),
-            caption: tr(
-              "搜索附近的 Osmium 设备。要配对或允许其他设备控制本机，请选择“局域网配对”。",
-            ),
+            title: context.l10n.addAndManage,
+            caption: context.l10n.lanDiscoveryHint,
             trailing: OsmiumButton(
               secondary: true,
               onPressed: () =>
                   ShellScope.of(context).navigate(ShellDestination.connect),
-              child: Text(tr("开始协助")),
+              child: Text(context.l10n.connectDevice),
             ),
           ),
         ],
@@ -92,7 +90,7 @@ class _LanPageState extends State<LanPage> {
       if (_error == null &&
           _search == null &&
           (_results ?? widget.peers)?.isEmpty == true)
-        EmptyState(icon: CupertinoIcons.wifi, title: tr("未发现局域网设备")),
+        EmptyState(icon: CupertinoIcons.wifi, title: context.l10n.noLanDevicesFound),
       if (_search == null && _error == null)
         for (final peer in _results ?? widget.peers ?? const <LanPeer>[])
           if (widget.selected == null || widget.selected == peer.fingerprint)
@@ -110,7 +108,7 @@ class _LanPageState extends State<LanPage> {
                   ),
                   Text('${peer.address}:${peer.port}'),
                   Text(
-                    tr("设备指纹  {0}", [peer.fingerprint]),
+                    context.l10n.deviceFingerprint(peer.fingerprint),
                     style: const TextStyle(fontSize: 12),
                   ),
                 ],

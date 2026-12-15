@@ -12,12 +12,12 @@ import '../widgets/osmium_dialogs.dart';
 
 const _noteLimit = 160;
 Map<String?, (String, int, int)> get _colors => {
-  null: (tr("默认颜色"), 0, 0),
-  'blue': (tr("蓝色"), 0xFF0059A8, 0xFF82BFFF),
-  'green': (tr("绿色"), 0xFF17663C, 0xFF7CDAA0),
-  'orange': (tr("橙色"), 0xFF974509, 0xFFFFC183),
-  'red': (tr("红色"), 0xFFA92932, 0xFFFF9DA4),
-  'purple': (tr("紫色"), 0xFF6943A5, 0xFFC6ADFF),
+  null: (appStrings.deviceTagNone, 0, 0),
+  'blue': (appStrings.deviceTagBlue, 0xFF0059A8, 0xFF82BFFF),
+  'green': (appStrings.deviceTagGreen, 0xFF17663C, 0xFF7CDAA0),
+  'orange': (appStrings.deviceTagOrange, 0xFF974509, 0xFFFFC183),
+  'red': (appStrings.deviceTagRed, 0xFFA92932, 0xFFFF9DA4),
+  'purple': (appStrings.deviceTagPurple, 0xFF6943A5, 0xFFC6ADFF),
 };
 
 Color? deviceAnnotationTint(String? key, bool dark) {
@@ -72,7 +72,7 @@ class _AnnotationSheetState extends State<_AnnotationSheet> {
   Future<void> _submit() async {
     final text = _note.text.trim();
     if (text.runes.length > _noteLimit) {
-      setState(() => _error = tr("备注最多{0}个字符", [_noteLimit]));
+      setState(() => _error = appStrings.noteCharacterLimit(_noteLimit));
       return;
     }
     setState(() {
@@ -89,7 +89,7 @@ class _AnnotationSheetState extends State<_AnnotationSheet> {
     } else {
       setState(() {
         _saving = false;
-        _error = tr("保存失败，请稍后重试");
+        _error = appStrings.deviceAnnotationsSaveFailed;
       });
     }
   }
@@ -98,34 +98,34 @@ class _AnnotationSheetState extends State<_AnnotationSheet> {
   Widget build(BuildContext context) {
     final dark = OsmiumMacTheme.isDark(context);
     return OsmiumSheet(
-      title: tr("备注和颜色标签"),
+      title: context.l10n.editDeviceAnnotations,
       width: 420,
       actions: [
         OsmiumButton(
           controlSize: ControlSize.large,
           secondary: true,
           onPressed: _saving ? null : () => Navigator.of(context).pop(),
-          child: OsmiumText(tr("取消")),
+          child: OsmiumText(context.l10n.actionCancel),
         ),
         OsmiumButton(
           controlSize: ControlSize.large,
           onPressed: _saving ? null : _submit,
-          child: OsmiumText(tr("保存")),
+          child: OsmiumText(context.l10n.actionSave),
         ),
       ],
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 8,
         children: [
-          OsmiumText(tr("设备备注")),
+          OsmiumText(context.l10n.deviceNote),
           MacosTextField(
             controller: _note,
-            placeholder: tr("最多{0}个字符", [_noteLimit]),
+            placeholder: context.l10n.characterLimit(_noteLimit),
             maxLength: _noteLimit,
             minLines: 2,
             maxLines: 4,
           ),
-          OsmiumText(tr("标签颜色")),
+          OsmiumText(context.l10n.deviceTagColor),
           Wrap(
             spacing: 8,
             children: [

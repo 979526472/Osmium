@@ -443,50 +443,83 @@ void main() {
     Directory(out).createSync(recursive: true);
   });
 
-  final pages = <(String, String?, bool)>[
+  final pages = <(String, List<String> Function()?, bool)>[
     ('1_local', null, true),
-    ('2_peer', 'Studio PC', true),
-    ('2b_peer_offline', 'Office Laptop', true),
-    ('2c_peer_controlled', 'Living Room', true),
-    ('3_connect', '开始协助', true),
-    ('4_quick_launch', '快速启动', true),
-    ('5_gamepad', '手柄映射', true),
-    ('6_account', 'Demo', true),
-    ('6b_account_devices', 'Demo>已登录设备', true),
-    ('6c_account_signed_out', '账户管理', false),
-    ('6d_account_register', '账户管理>注册新账户', false),
-    ('7_settings', '设置', true),
-    ('7b_settings_security', '设置>采集与安全', true),
-    ('7c_settings_power', '设置>远程开关机', true),
-    ('7d_settings_video', '设置>画面', true),
-    ('7e_settings_input', '设置>音频与输入', true),
-    ('7f_settings_network', '设置>网络', true),
-    ('7g_settings_devices', '设置>设备管理', true),
-    ('7h_settings_about', '设置>关于', true),
-    ('8_connect_dark', '开始协助', true),
-    ('8_quick_launch_dark', '快速启动', true),
-    ('8_gamepad_dark', '手柄映射', true),
-    ('8_account_dark', 'Demo', true),
-    ('8_settings_dark', '设置', true),
-    ('9_quick_launch_confirm', '快速启动>添加程序>Studio PC>steam.exe', true),
-    ('9_quick_launch_progress', '快速启动>Steam', true),
-    ('9_quick_launch_error', '快速启动>Steam', true),
-    ('11_messages', '消息中心', true),
-    ('11_messages_empty', '消息中心', true),
-    ('11_messages_error', '消息中心', true),
+    ('2_peer', () => ['Studio PC'], true),
+    ('2b_peer_offline', () => ['Office Laptop'], true),
+    ('2c_peer_controlled', () => ['Living Room'], true),
+    ('3_connect', () => [appStrings.connectDevice], true),
+    ('4_quick_launch', () => [appStrings.quickLaunch], true),
+    ('5_gamepad', () => [appStrings.gamepadMapper], true),
+    ('6_account', () => ['Demo'], true),
+    ('6b_account_devices', () => ['Demo', appStrings.loggedInDevices], true),
+    ('6c_account_signed_out', () => [appStrings.account], false),
+    (
+      '6d_account_register',
+      () => [appStrings.account, appStrings.createAccount],
+      false,
+    ),
+    ('7_settings', () => [appStrings.settings], true),
+    (
+      '7b_settings_security',
+      () => [appStrings.settings, appStrings.captureSecurity],
+      true,
+    ),
+    (
+      '7c_settings_power',
+      () => [appStrings.settings, appStrings.remotePower],
+      true,
+    ),
+    ('7d_settings_video', () => [appStrings.settings, appStrings.video], true),
+    (
+      '7e_settings_input',
+      () => [appStrings.settings, appStrings.audioInput],
+      true,
+    ),
+    (
+      '7f_settings_network',
+      () => [appStrings.settings, appStrings.network],
+      true,
+    ),
+    (
+      '7g_settings_devices',
+      () => [appStrings.settings, appStrings.devices],
+      true,
+    ),
+    ('7h_settings_about', () => [appStrings.settings, appStrings.about], true),
+    ('8_connect_dark', () => [appStrings.connectDevice], true),
+    ('8_quick_launch_dark', () => [appStrings.quickLaunch], true),
+    ('8_gamepad_dark', () => [appStrings.gamepadMapper], true),
+    ('8_account_dark', () => ['Demo'], true),
+    ('8_settings_dark', () => [appStrings.settings], true),
+    (
+      '9_quick_launch_confirm',
+      () => [
+        appStrings.quickLaunch,
+        appStrings.addApp,
+        'Studio PC',
+        'steam.exe',
+      ],
+      true,
+    ),
+    ('9_quick_launch_progress', () => [appStrings.quickLaunch, 'Steam'], true),
+    ('9_quick_launch_error', () => [appStrings.quickLaunch, 'Steam'], true),
+    ('11_messages', () => [appStrings.messageCenter], true),
+    ('11_messages_empty', () => [appStrings.messageCenter], true),
+    ('11_messages_error', () => [appStrings.messageCenter], true),
     ('16_files', null, true),
     ('16_files_dark', null, true),
     if (Platform.isMacOS) ...[
-      ('12_mapping', '端口映射', true),
-      ('13_lan', '添加与管理', true),
+      ('12_mapping', () => [appStrings.portMapping], true),
+      ('13_lan', () => [appStrings.addAndManage], true),
     ],
-    ('14_small_gamepad', '手柄映射', true),
-    ('14_small_account', 'Demo', true),
-    ('14_small_account_out', '账户管理', false),
-    ('14_small_connect', '开始协助', false),
-    ('14_small_settings', '设置', true),
-    ('14_small_quick_launch', '快速启动', true),
-    ('14_small_peer', 'Studio PC', true),
+    ('14_small_gamepad', () => [appStrings.gamepadMapper], true),
+    ('14_small_account', () => ['Demo'], true),
+    ('14_small_account_out', () => [appStrings.account], false),
+    ('14_small_connect', () => [appStrings.connectDevice], false),
+    ('14_small_settings', () => [appStrings.settings], true),
+    ('14_small_quick_launch', () => [appStrings.quickLaunch], true),
+    ('14_small_peer', () => ['Studio PC'], true),
     ('15_wide_dark', null, true),
     ('10_session', null, true),
     ('10_session_menu', null, true),
@@ -509,7 +542,9 @@ void main() {
         (call) async => {'hueComponent': 0.6085324903200698},
       );
       final english = name.startsWith('en_');
-      windowLanguage.value = english ? AppLanguage.en : AppLanguage.zh;
+      windowLanguage.value = english
+          ? AppLanguage.parse('en')
+          : AppLanguage.parse('zh');
       final service = AccountService(SecureStorageService());
       final signaling = _DemoSignaling();
       final app = _DemoApp(
@@ -537,7 +572,11 @@ void main() {
             color: app.dark ? const Color(0xFF252525) : const Color(0xFFF1F1F3),
             child: ProviderScope(
               overrides: [
-                messageRequestProvider.overrideWithValue((uri, token, deleteId) async {
+                messageRequestProvider.overrideWithValue((
+                  uri,
+                  token,
+                  deleteId,
+                ) async {
                   if (name.endsWith('11_messages_error')) {
                     throw const FormatException();
                   }
@@ -569,15 +608,7 @@ void main() {
         ),
       );
       await tester.pump(const Duration(milliseconds: 500));
-      final steps =
-          tab
-              ?.split('>')
-              .map(
-                (label) =>
-                    english && label == '消息中心' ? 'Message center' : tr(label),
-              )
-              .toList() ??
-          const <String>[];
+      final steps = tab?.call() ?? const <String>[];
       for (final (i, step) in steps.indexed) {
         final targets = name.endsWith('_confirm') && i == 2
             ? find.widgetWithText(SettingsRow, step)
@@ -612,7 +643,7 @@ void main() {
           final controller = TextEditingController(text: path);
           addTearDown(controller.dispose);
           return FilePane(
-            title: local ? tr('本机') : 'Studio PC',
+            title: local ? appStrings.local : 'Studio PC',
             path: path,
             controller: controller,
             onEdit: (_) {},
@@ -635,7 +666,7 @@ void main() {
             onOpen: (_) {},
             onPath: (_) {},
             onUp: () {},
-            transferLabel: local ? tr('上传') : tr('下载'),
+            transferLabel: local ? appStrings.upload : appStrings.download,
             transfer: null,
           );
         }
@@ -649,7 +680,7 @@ void main() {
                 sessionPage: FileTransferLayout(
                   local: pane(true),
                   remote: pane(false),
-                  status: tr('文件通道已连接'),
+                  status: appStrings.fileChannelConnected,
                 ),
               ),
             ),
@@ -674,19 +705,19 @@ void main() {
         );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
-        expect(find.text(tr('当前已锁屏')), findsOneWidget);
+        expect(find.text(appStrings.screenLocked), findsOneWidget);
         expect(find.text('2. LG HDR 4K'), findsOneWidget);
         if (name.endsWith('menu')) {
-          await tester.tap(find.text(tr('控制中心')));
+          await tester.tap(find.text(appStrings.controlCenter));
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 500));
-          expect(find.text(tr('画质')), findsOneWidget);
-          expect(find.text(tr('断开远程连接')), findsOneWidget);
+          expect(find.text(appStrings.quality), findsOneWidget);
+          expect(find.text(appStrings.disconnectLabel), findsOneWidget);
           if (name.endsWith('quality_menu')) {
-            await tester.tap(find.text(tr('画质')));
+            await tester.tap(find.text(appStrings.quality));
             await tester.pumpAndSettle();
-            expect(find.text(tr('分辨率')), findsOneWidget);
-            expect(find.text(tr('帧率上限')), findsOneWidget);
+            expect(find.text(appStrings.resolution), findsOneWidget);
+            expect(find.text(appStrings.frameRateLimit), findsOneWidget);
           }
         }
       }
@@ -694,34 +725,40 @@ void main() {
         expect(
           tester
               .widget<OsmiumButton>(
-                find.widgetWithText(OsmiumButton, tr('添加规则')),
+                find.widgetWithText(OsmiumButton, appStrings.addRule),
               )
               .onPressed,
           isNull,
         );
-        expect(find.text(tr('连接设备后可添加端口映射规则。')), findsOneWidget);
+        expect(
+          find.text(appStrings.connectADeviceToAddAMapping),
+          findsOneWidget,
+        );
       }
       if (name == '7_settings') {
         await tester.tap(find.text('简体中文'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('English').last);
         await tester.pumpAndSettle();
-        expect(app.language, AppLanguage.en);
+        expect(app.language, AppLanguage.parse('en'));
         expect(find.text('Language'), findsOneWidget);
         expect(find.text('Quick Launch'), findsOneWidget);
         await tester.tap(find.text('English'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('简体中文').last);
         await tester.pumpAndSettle();
-        expect(app.language, AppLanguage.zh);
+        expect(app.language, AppLanguage.parse('zh'));
         expect(find.text('界面语言'), findsOneWidget);
       }
       if (name.endsWith('_confirm')) {
-        expect(find.widgetWithText(OsmiumButton, tr('确认添加')), findsOneWidget);
+        expect(
+          find.widgetWithText(OsmiumButton, appStrings.confirm),
+          findsOneWidget,
+        );
         expect(find.text('3 / 3'), findsOneWidget);
       }
       if (name.endsWith('_progress')) {
-        expect(find.text(tr('取消连接')), findsOneWidget);
+        expect(find.text(appStrings.cancelLabel), findsOneWidget);
       }
       if (name.endsWith('11_messages_empty')) {
         expect(find.text(english ? 'No messages' : '暂无消息'), findsOneWidget);
@@ -735,7 +772,7 @@ void main() {
         );
       }
       if (name.endsWith('9_quick_launch_error')) {
-        expect(find.text(tr('连接失败')), findsOneWidget);
+        expect(find.text(appStrings.connectionFailed), findsOneWidget);
       }
       await tester.pump(const Duration(milliseconds: 800));
       await tester.runAsync(() async {

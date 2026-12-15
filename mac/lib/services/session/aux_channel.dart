@@ -8,7 +8,7 @@ import 'package:osmium_clipboard/clipboard_control.dart';
 import 'package:osmium_clipboard/clipboard_source.dart';
 import 'package:path_provider/path_provider.dart';
 
-import '../../core/strings.dart' as strings;
+import '../../core/strings.dart';
 import '../../core/models/osmium_settings.dart' show FileTransferDirection;
 import 'pinned_clipboard_file.dart';
 import 'received_file_folders.dart';
@@ -787,7 +787,7 @@ class AuxTransferChannel {
     Future<void> add(String path, String relative, int depth) async {
       if (!allowed()) return;
       if (entries.length >= 10000 || depth > 32) {
-        throw FileSystemException(strings.tr("文件夹包含的项目过多"));
+        throw FileSystemException(appStrings.tooManyItemsInFolder);
       }
       final type = await FileSystemEntity.type(path, followLinks: false);
       if (type != FileSystemEntityType.directory &&
@@ -795,11 +795,11 @@ class AuxTransferChannel {
         return;
       }
       if (!names.add(relative.toLowerCase())) {
-        throw FileSystemException(strings.tr("文件名重复"));
+        throw FileSystemException(appStrings.duplicateFilename);
       }
       final isDir = type == FileSystemEntityType.directory;
       final size = isDir ? 0 : await addFile(File(path), entries.length);
-      if (size > limit() - total) throw FileSystemException(strings.tr("文件过大"));
+      if (size > limit() - total) throw FileSystemException(appStrings.fileTooLarge);
       total += size;
       entries.add({'rel': relative, 'size': size, 'dir': isDir});
       if (isDir) {
@@ -836,7 +836,7 @@ class AuxTransferChannel {
     final (manifest, roots, total) = batch;
     final header = ByteData(4)..setUint32(0, manifest.length, Endian.little);
     if (4 + manifest.length + total > limit()) {
-      throw FileSystemException(strings.tr("文件过大"));
+      throw FileSystemException(appStrings.fileTooLarge);
     }
     final builder = BytesBuilder(copy: false)
       ..add(header.buffer.asUint8List())
@@ -846,12 +846,12 @@ class AuxTransferChannel {
       if (await FileSystemEntity.type(file.path, followLinks: false) !=
               FileSystemEntityType.file ||
           await file.length() != length) {
-        throw FileSystemException(strings.tr("文件在传输前发生变化"));
+        throw FileSystemException(appStrings.fileChangedBeforeTransfer);
       }
       final bytes = await file
           .openRead(0, length)
           .fold(BytesBuilder(copy: false), (b, chunk) => b..add(chunk));
-      if (bytes.length != length) throw FileSystemException(strings.tr("文件在传输前发生变化"));
+      if (bytes.length != length) throw FileSystemException(appStrings.fileChangedBeforeTransfer);
       builder.add(bytes.takeBytes());
     }
     if (_disposed || !canSendFile || builder.length > limit()) return;
@@ -859,7 +859,7 @@ class AuxTransferChannel {
       AuxTransferType.fileBatch,
       builder.takeBytes(),
       roots.length,
-      roots.length == 1 ? roots.single : strings.tr("{0} 个项目", [roots.length]),
+      roots.length == 1 ? roots.single : appStrings.itemCount(roots.length),
     );
   }
 
@@ -889,7 +889,7 @@ class AuxTransferChannel {
       }, onDirectory: selection.directories.add);
       if (batch == null) return false;
       final (manifest, _, _) = batch;
-      if (manifest.length > _maxFileManifest) throw FileSystemException(strings.tr("文件过大"));
+      if (manifest.length > _maxFileManifest) throw FileSystemException(appStrings.fileTooLarge);
       selection.manifest = ClipboardFileManifest.parse(manifest);
       if (selection.manifest == null) return false;
       if (!allowed() || !await ownsClipboard() || !allowed()) return false;
@@ -1281,7 +1281,7 @@ class AuxTransferChannel {
                 totalBytes: outgoing.payload.length,
                 completed: false,
                 failed: true,
-                message: strings.tr("接收端未能保存文件"),
+                message: appStrings.receiverFailedToSaveFile,
               ),
             );
           }
@@ -1416,7 +1416,7 @@ class AuxTransferChannel {
             totalBytes: tr.payload.length,
             completed: false,
             failed: true,
-            message: strings.tr("主机拒绝接收"),
+            message: appStrings.theHostRefusedTheTransfer,
           ),
         );
       }
@@ -1902,7 +1902,7 @@ class AuxTransferChannel {
           totalBytes: tr.payload.length,
           completed: false,
           failed: true,
-          message: strings.tr("传输超时"),
+          message: appStrings.transferTimedOut,
         ),
       );
     }

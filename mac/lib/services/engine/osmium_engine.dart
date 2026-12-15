@@ -551,7 +551,7 @@ class OsmiumEngine {
     int timeoutMs = 6000,
   }) {
     final b = _bindings;
-    if (b == null || transport == nullptr) return (0, tr("引擎未就绪"));
+    if (b == null || transport == nullptr) return (0, appStrings.engineIsnTReady);
     final tagPtr = calloc<Uint8>(32);
     final cfgPtr = _allocConfig(settings);
     final errBuf = calloc<Uint8>(512);

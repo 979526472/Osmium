@@ -4,6 +4,8 @@ import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 
+import '../../core/strings.dart';
+
 class WorkspacePartial {
   WorkspacePartial(this.target, this.temporary, this.handle, this.size, this.start);
 
@@ -27,7 +29,7 @@ class WorkspacePartial {
       return (start: 0, prefix: '');
     }
     final hash = await sha256.bind(stored.temporary.openRead(0, stored.start)).first;
-    if (_pending[key] != stored) throw const FileSystemException('临时文件已过期');
+    if (_pending[key] != stored) throw FileSystemException(appStrings.partialFileExpired);
     return (start: stored.start, prefix: hash.toString().toUpperCase());
   }
 
@@ -35,7 +37,7 @@ class WorkspacePartial {
     final partial = _pending[key];
     if (partial == null || partial.target != target || partial.size != size || partial.start != start) {
       if (start == 0) return null;
-      throw const FileSystemException('无法继续上次的传输');
+      throw FileSystemException(appStrings.resumeTransferFailed);
     }
     _pending.remove(key);
     partial._expiry?.cancel();
@@ -65,20 +67,20 @@ class WorkspacePartial {
       Object? prefix, bool Function() allowed) async {
     if (start == null || start == 0) return 0;
     if (start is! int || start < 0 || start >= size || prefix is! String || !_valid.hasMatch(prefix)) {
-      throw const FileSystemException('无效的续传请求');
+      throw FileSystemException(appStrings.invalidResumeRequest);
     }
     Stream<List<int>> read() async* {
       var left = start;
       while (left > 0) {
-        if (!allowed()) throw const FileSystemException('文件传输授权已撤销');
+        if (!allowed()) throw FileSystemException(appStrings.fileAccessRevoked);
         final bytes = await file.read(min(128 * 1024, left));
-        if (bytes.isEmpty) throw const FileSystemException('源文件已改变');
+        if (bytes.isEmpty) throw FileSystemException(appStrings.sourceFileChanged);
         left -= bytes.length;
         yield bytes;
       }
     }
     final hash = await sha256.bind(read()).first;
-    if (hash.toString() != prefix.toLowerCase()) throw const FileSystemException('源文件已改变');
+    if (hash.toString() != prefix.toLowerCase()) throw FileSystemException(appStrings.sourceFileChanged);
     return start;
   }
 }

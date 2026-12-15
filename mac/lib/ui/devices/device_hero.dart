@@ -33,10 +33,10 @@ class DeviceHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (label, color) = controlled
-        ? (tr("被控中"), OsmiumMacTheme.controlledStatusColor(context))
+        ? (context.l10n.inUse, OsmiumMacTheme.controlledStatusColor(context))
         : online
-        ? (tr("在线"), OsmiumMacTheme.success)
-        : (tr("离线"), OsmiumMacTheme.secondaryText(context));
+        ? (context.l10n.online, OsmiumMacTheme.success)
+        : (context.l10n.offline, OsmiumMacTheme.secondaryText(context));
     return ConstrainedBox(
       constraints: BoxConstraints(
         minHeight: MediaQuery.textScalerOf(context).scale(30),

@@ -6,7 +6,7 @@ shared="$platform/../mac"
 project="$platform/build/flutter-project"
 
 mkdir -p -- "$project/linux/flutter"
-for name in pubspec.yaml pubspec.lock analysis_options.yaml; do
+for name in pubspec.yaml pubspec.lock analysis_options.yaml l10n.yaml; do
   if ! cmp -s -- "$shared/$name" "$project/$name"; then
     cp -- "$shared/$name" "$project/$name"
   fi

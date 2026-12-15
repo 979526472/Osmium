@@ -363,10 +363,10 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     try {
       final approved = await showOsmiumConfirm(
         context,
-        title: tr("关闭远控窗口？"),
-        message: tr("关闭窗口会断开这条远程连接。"),
-        confirmLabel: tr("关闭并断开"),
-        cancelLabel: tr("取消"),
+        title: appStrings.closeTheRemoteWindow,
+        message: appStrings.closeRemoteWindowPrompt,
+        confirmLabel: appStrings.closeAndDisconnect,
+        cancelLabel: appStrings.actionCancel,
         destructive: true,
       );
       if (approved && mounted) await _close();
@@ -810,7 +810,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
             spacing: 6,
             children: [
               const Icon(CupertinoIcons.slider_horizontal_3, size: 14),
-              Text(tr("控制中心")),
+              Text(context.l10n.controlCenter),
             ],
           ),
         );
@@ -894,7 +894,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
         final data = await window.call<Map>('power', command);
         result = (
           data?['ok'] == true,
-          data?['message'] as String? ?? tr("设备当前不可用"),
+          data?['message'] as String? ?? appStrings.deviceUnavailable,
         );
       } else {
         final response = await app!.executeRemotePowerAction(peer, command);
@@ -903,7 +903,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       if (mounted && !_closing) {
         OsmiumToast.show(
           context,
-          result.$1 ? tr("已发送{0}指令", [label]) : result.$2,
+          result.$1 ? appStrings.remoteCommandSent(label) : result.$2,
         );
       }
     }
@@ -921,16 +921,16 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     final menu = <Widget>[
       if (streaming) ...[
         if (!isExtended && displays.isNotEmpty)
-          _submenu(tr("显示器"), CupertinoIcons.desktopcomputer, [
+          _submenu(context.l10n.displayMenu, CupertinoIcons.desktopcomputer, [
             for (final d in displays)
               _item(
-                '${displayName(d)}${d.isPrimary ? tr(" (主)") : ''}',
+                '${displayName(d)}${d.isPrimary ? context.l10n.primary : ''}',
                 () => _session.switchDisplay(d.index),
                 selected: status.activeDisplayIndex == d.index,
               ),
           ]),
-        _submenu(tr("画质"), CupertinoIcons.slider_horizontal_3, [
-          _submenu(tr("分辨率"), CupertinoIcons.rectangle_expand_vertical, [
+        _submenu(context.l10n.quality, CupertinoIcons.slider_horizontal_3, [
+          _submenu(context.l10n.resolution, CupertinoIcons.rectangle_expand_vertical, [
             for (final (w, h) in OsmiumConstants.resolutionPresets)
               _item(
                 '$w×$h',
@@ -938,7 +938,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                 selected: s.desiredHeight == h && s.desiredWidth == w,
               ),
           ]),
-          _submenu(tr("帧率上限"), CupertinoIcons.speedometer, [
+          _submenu(context.l10n.frameRateLimit, CupertinoIcons.speedometer, [
             for (final fps in OsmiumConstants.fpsPresets)
               _item(
                 '$fps FPS',
@@ -948,16 +948,16 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
           ]),
           if (!Platform.isLinux)
             _item(
-              'HDR${status.hdr ? tr(" (生效中)") : ''}',
+              'HDR${status.hdr ? context.l10n.active : ''}',
               () => _settings(s.copyWith(enableHdr: !s.enableHdr)),
               selected: s.enableHdr,
             ),
         ]),
-        _submenu(tr("鼠标与操控"), material.Icons.mouse_outlined, [
+        _submenu(context.l10n.mouseInput, material.Icons.mouse_outlined, [
           _item(
             _session.viewOnlyLocked
-                ? tr("仅观看（请求输入需重连）")
-                : (_session.viewOnly ? tr("启用输入") : tr("仅查看")),
+                ? context.l10n.viewOnlyReconnectForInput
+                : (_session.viewOnly ? context.l10n.enableInput : context.l10n.viewOnly),
             _session.viewOnlyLocked
                 ? null
                 : () {
@@ -969,7 +969,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                   },
           ),
           _item(
-            _session.pointerCaptureActive ? tr("释放鼠标") : tr("锁定鼠标"),
+            _session.pointerCaptureActive ? context.l10n.releaseMouse : context.l10n.lockMouse,
             _session.viewOnly
                 ? null
                 : () {
@@ -978,13 +978,13 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                   },
           ),
           _item(
-            tr("输入文本…"),
+            context.l10n.enterTextLabel,
             _session.viewOnly
                 ? null
                 : () async {
                     final text = await showOsmiumTextInput(
                       context,
-                      title: tr("输入文本"),
+                      title: appStrings.enterText,
                     );
                     if (text != null && mounted && !_closing) {
                       _session.sendUnicodeText(text);
@@ -993,14 +993,14 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
           ),
         ]),
         if (!isExtended) ...[
-          _submenu(tr("声音"), CupertinoIcons.speaker_2, [
+          _submenu(context.l10n.audio, CupertinoIcons.speaker_2, [
             _item(
-              _session.audioMuted ? tr("取消静音") : tr("静音"),
+              _session.audioMuted ? context.l10n.unmute : context.l10n.mutedLabel,
               _session.toggleMute,
             ),
             if (status.supportsSpeakerToggle)
               _item(
-                _session.virtualSpeaker ? tr("恢复被控端扬声器") : tr("静音被控端扬声器"),
+                _session.virtualSpeaker ? context.l10n.restoreHostSpeakers : context.l10n.muteHostSpeakers,
                 _session.canToggleVirtualSpeaker
                     ? _session.toggleVirtualSpeaker
                     : null,
@@ -1008,35 +1008,35 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
             if (status.supportsMic)
               _item(
                 _session.micEnabled
-                    ? tr("关闭麦克风")
+                    ? context.l10n.turnOffMicrophone
                     : status.supportsVirtualMic
-                    ? tr("麦克风直通")
+                    ? context.l10n.microphonePassthrough
                     : status.micMode == HostMicMode.playback
-                    ? tr("在被控端播放麦克风")
-                    : tr("开启麦克风（可能在被控端播放）"),
+                    ? context.l10n.playMicrophoneAudioOnHost
+                    : context.l10n.enableMicrophoneMayPlayOnHost,
                 _session.canUseMic ? _session.toggleMicPassthrough : null,
               ),
           ]),
         ],
-        _submenu(tr("剪贴板"), CupertinoIcons.doc_on_clipboard, [
+        _submenu(context.l10n.clipboard, CupertinoIcons.doc_on_clipboard, [
           if (_fullScreen && clipboardStatus != null) clipboardStatus,
           _item(
-            tr("{0}显示剪贴板同步状态", ['']),
+            context.l10n.clipboardSyncStatusLabel(''),
             () => setState(() => _showClipboardStatus = !_showClipboardStatus),
             selected: _showClipboardStatus,
           ),
           _item(
-            tr("发送剪贴板"),
+            context.l10n.sendClipboard,
             s.sharedClipboardEnabled && !_session.viewOnly
                 ? _session.pushLocalClipboard
                 : null,
           ),
         ]),
         if (!isExtended) ...[
-          _submenu(tr("工具"), CupertinoIcons.hammer, [
+          _submenu(context.l10n.tools, CupertinoIcons.hammer, [
             if (status.allowPrivacyScreen)
               _item(
-                status.privacyScreenActive ? tr("关闭隐私屏") : tr("开启隐私屏"),
+                status.privacyScreenActive ? context.l10n.disablePrivacyScreen : context.l10n.enablePrivacyScreen,
                 _session.canTogglePrivacyScreen
                     ? _session.togglePrivacyScreen
                     : null,
@@ -1047,27 +1047,27 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                 _session.viewOnly ? null : () => _session.sendSystemAction(1),
               ),
             _item(
-              macHost ? tr("活动监视器") : tr("任务管理器"),
+              macHost ? context.l10n.activityMonitor : context.l10n.taskManager,
               _session.viewOnly ? null : () => _session.sendSystemAction(2),
             ),
             if (macHost)
               _item(
-                tr("锁屏"),
+                context.l10n.lockLabel,
                 _session.viewOnly ? null : () => _session.sendSystemAction(3),
               ),
             _item(
-              tr("远程重启"),
-              canPower ? () => power('restart', tr("重启")) : null,
+              context.l10n.powerRestart,
+              canPower ? () => power('restart', context.l10n.restart) : null,
             ),
             _item(
-              tr("远程关机"),
-              canPower ? () => power('shutdown', tr("关机")) : null,
+              context.l10n.shutDownLabel,
+              canPower ? () => power('shutdown', context.l10n.shutDown) : null,
             ),
           ]),
         ],
-        _submenu(tr("更多"), CupertinoIcons.ellipsis_circle, [
+        _submenu(context.l10n.more, CupertinoIcons.ellipsis_circle, [
           _item(
-            s.osdLevel == OsdLevel.off ? tr("显示性能统计") : tr("隐藏性能统计"),
+            s.osdLevel == OsdLevel.off ? context.l10n.showPerformanceStats : context.l10n.hidePerformanceStats,
             () => _settings(
               s.copyWith(
                 osdLevel: s.osdLevel == OsdLevel.off
@@ -1087,12 +1087,12 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
               : null,
         ),
       _item(
-        _fullScreen ? tr("退出全屏") : tr("全屏视图"),
+        _fullScreen ? context.l10n.exitFullscreen : context.l10n.fullscreenLabel,
         () => _setFullScreen(!_fullScreen),
         icon: CupertinoIcons.fullscreen,
       ),
       _item(
-        tr("断开远程连接"),
+        context.l10n.disconnectLabel,
         _close,
         icon: CupertinoIcons.power,
         destructive: true,
@@ -1135,7 +1135,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                 borderRadius: BorderRadius.circular(6),
               ),
               child: OsmiumText(
-                tr("扩展显示器"),
+                context.l10n.extendedDisplay,
                 style: TextStyle(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w600,
@@ -1154,7 +1154,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                     _DisplayTab(
                       label: displayName(d),
                       tooltip:
-                          '${displayName(d)}${d.isPrimary ? tr(" (主)") : ''} - '
+                          '${displayName(d)}${d.isPrimary ? context.l10n.primary : ''} - '
                           '${d.width}×${d.height} @ ${d.refreshRate}Hz',
                       selected: status.activeDisplayIndex == d.index,
                       onTap: () => _session.switchDisplay(d.index),
@@ -1168,7 +1168,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
           if (streaming && !isExtended && status.privacyScreenActive)
             Padding(
               padding: EdgeInsets.only(right: 8),
-              child: OsmiumText(tr("隐私屏")),
+              child: OsmiumText(context.l10n.privacyScreen),
             ),
           if (streaming && status.screenLocked) ...[
             Container(
@@ -1178,7 +1178,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                 borderRadius: BorderRadius.circular(6),
               ),
               child: OsmiumText(
-                tr("当前已锁屏"),
+                context.l10n.screenLocked,
                 style: TextStyle(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w600,
@@ -1202,7 +1202,6 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     if (_weakNetworkDismissed || !_session.weakNetwork) {
       return const SizedBox.shrink();
     }
-    final isChinese = Localizations.localeOf(context).languageCode == 'zh';
     const foreground = Color(0xFFFFD890);
     return Center(
       child: Stack(
@@ -1219,9 +1218,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                 child: Semantics(
                   liveRegion: true,
                   child: OsmiumText(
-                    isChinese
-                        ? tr("网络不稳定，画面和操作可能延迟")
-                        : 'Unstable network. Video and input may be delayed.',
+                    context.l10n.weakNetworkNotice,
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       color: foreground,
@@ -1264,7 +1261,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       return const SizedBox.shrink();
     }
     return SessionConnectionPanel(
-      message: _session.statusText.isEmpty ? tr("正在连接…") : _session.statusText,
+      message: _session.statusText.isEmpty ? context.l10n.connectingLabel : _session.statusText,
       failed: failed,
       onRetry: _connect,
       onClose: _close,
@@ -1280,7 +1277,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (_session.pointerCaptureActive) OsmiumText(tr("Esc 释放鼠标")),
+        if (_session.pointerCaptureActive) OsmiumText(context.l10n.escReleasesTheMouse),
         if (showStats)
           OsmiumText(
             [
@@ -1288,10 +1285,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
               if (level.index >= OsdLevel.standard.index)
                 '${stats.codecLabel}${stats.isHdr ? ' HDR' : ''}  ·  ${(stats.bitrateKbps / 1000).toStringAsFixed(1)} Mbps  ·  ${stats.routeLabel}',
               if (level == OsdLevel.detailed)
-                tr("丢包 {0}%  ·  解码 {1} ms", [
-                  stats.packetLossPercent.toStringAsFixed(1),
-                  stats.decodeTimeMs.toStringAsFixed(1),
-                ]),
+                context.l10n.streamStats(stats.packetLossPercent.toStringAsFixed(1), stats.decodeTimeMs.toStringAsFixed(1)),
             ].join('  ·  '),
           ),
         if (transfer != null && !transfer.completed && !transfer.failed)
@@ -1313,7 +1307,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     child: !_windowAllowsControl
         ? ColoredBox(
             color: Color(0xFF000000),
-            child: Center(child: Text(tr("本机正在受控，远程操作已暂停"))),
+            child: Center(child: Text(context.l10n.sessionActionsPaused)),
           )
         : ColoredBox(
             color: const Color(0xFF000000),
@@ -1454,7 +1448,7 @@ class _FloatingControlButtonState extends State<_FloatingControlButton> {
               icon: Icon(
                 CupertinoIcons.gear_alt,
                 size: 22,
-                semanticLabel: tr("控制中心"),
+                semanticLabel: context.l10n.controlCenter,
               ),
             ),
           ),
@@ -1615,7 +1609,7 @@ class SessionConnectionPanel extends StatelessWidget {
               const ProgressCircle(),
             if (failed)
               Text(
-                tr("连接失败"),
+                context.l10n.connectionFailed,
                 style: TextStyle(
                   color: Color(0xFFFFFFFF),
                   fontSize: 18,
@@ -1635,11 +1629,11 @@ class SessionConnectionPanel extends StatelessWidget {
                 spacing: 8,
                 children: [
                   if (failed && onRetry != null)
-                    OsmiumButton(onPressed: onRetry, child: Text(tr("重试"))),
+                    OsmiumButton(onPressed: onRetry, child: Text(context.l10n.actionRetry)),
                   OsmiumButton(
                     secondary: true,
                     onPressed: onClose,
-                    child: Text(failed ? tr("关闭") : tr("取消")),
+                    child: Text(failed ? context.l10n.off : context.l10n.actionCancel),
                   ),
                 ],
               ),

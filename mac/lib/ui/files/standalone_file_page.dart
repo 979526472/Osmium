@@ -218,7 +218,7 @@ class _StandaloneFilePageState extends ConsumerState<StandaloneFilePage> {
     } on FileSystemException catch (error) {
       if (mounted && !_closing) setState(() => _message = error.message);
     } on TimeoutException {
-      if (mounted && !_closing) setState(() => _message = tr("等待文件操作超时"));
+      if (mounted && !_closing) setState(() => _message = appStrings.fileOperationTimedOut);
     } finally {
       if (mounted && !_closing) {
         // A failed or same-directory submission only resets its own field.
@@ -234,7 +234,7 @@ class _StandaloneFilePageState extends ConsumerState<StandaloneFilePage> {
 
   Future<void> _loadLocal(String path) async {
     if (!path.startsWith('/')) {
-      throw FileSystemException(tr("请输入本机绝对目录路径"));
+      throw FileSystemException(appStrings.enterAnAbsoluteLocalFolderPath);
     }
     final directory = Directory(await Directory(path).resolveSymbolicLinks());
     final entries = <WorkspaceEntry>[];
@@ -310,7 +310,7 @@ class _StandaloneFilePageState extends ConsumerState<StandaloneFilePage> {
       expectedSize: selected.size,
     ));
     if (!mounted || _workspace == null || _closing) return;
-    setState(() => _message = tr("上传完成"));
+    setState(() => _message = appStrings.uploadComplete);
     await _loadRemote(remote.path);
   }
 
@@ -330,7 +330,7 @@ class _StandaloneFilePageState extends ConsumerState<StandaloneFilePage> {
     final target = File(workspaceChildPath(local.path, selected.name));
     if (await FileSystemEntity.type(target.path, followLinks: false) !=
         FileSystemEntityType.notFound) {
-      throw FileSystemException(tr("本机已有同名文件，请先选择其它目录。"));
+      throw FileSystemException(appStrings.fileAlreadyExistsChooseAnotherLocalFolder);
     }
     await _transfer((active, ticket) => active.download(
       workspaceChildPath(remote.path, selected.name),
@@ -339,7 +339,7 @@ class _StandaloneFilePageState extends ConsumerState<StandaloneFilePage> {
       ticket: ticket,
     ));
     if (!mounted || _workspace == null || _closing) return;
-    setState(() => _message = tr("下载完成"));
+    setState(() => _message = appStrings.downloadComplete);
     await _loadLocal(local.path);
   }
 
@@ -371,7 +371,7 @@ class _StandaloneFilePageState extends ConsumerState<StandaloneFilePage> {
       status: _message ?? _connection.statusText,
       retry: available && !connected && canRetry ? () => _run(_start) : null,
       local: FilePane(
-        title: tr("本机"),
+        title: context.l10n.local,
         path: local?.path,
         controller: _localPath,
         onEdit: (_) => setState(() {}),
@@ -389,7 +389,7 @@ class _StandaloneFilePageState extends ConsumerState<StandaloneFilePage> {
         onUp: available && canGoUpLocally
             ? () => _run(() => _loadLocal(local.parent.path))
             : null,
-        transferLabel: tr("上传"),
+        transferLabel: context.l10n.upload,
         transfer:
             available &&
                 _pathsConfirmed &&
@@ -424,7 +424,7 @@ class _StandaloneFilePageState extends ConsumerState<StandaloneFilePage> {
         onUp: available && remote?.parent != null
             ? () => _run(() => _loadRemote(remote!.parent!))
             : null,
-        transferLabel: tr("下载"),
+        transferLabel: context.l10n.download,
         transfer:
             available &&
                 _pathsConfirmed &&
@@ -466,7 +466,7 @@ class FileTransferLayout extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    tr("文件传输"),
+                    context.l10n.fileTransfer,
                     style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600),
                   ),
                   Text(
@@ -481,7 +481,7 @@ class FileTransferLayout extends StatelessWidget {
             ),
             if (busy) const ProgressCircle(radius: 8),
             if (retry != null)
-              OsmiumButton(onPressed: retry, child: Text(tr("重试"))),
+              OsmiumButton(onPressed: retry, child: Text(context.l10n.actionRetry)),
           ],
         ),
         Expanded(
@@ -583,7 +583,7 @@ class _FilePaneState extends State<FilePane> {
                 onPressed: selected?.directory == true && widget.onOpen != null
                     ? () => widget.onOpen!(selected!)
                     : null,
-                child: Text(tr("进入")),
+                child: Text(context.l10n.openLabel),
               ),
               OsmiumButton(
                 onPressed: widget.transfer,
@@ -622,7 +622,7 @@ class _FilePaneState extends State<FilePane> {
             spacing: 6,
             children: [
               MacosTooltip(
-                message: tr("上一级目录"),
+                message: context.l10n.parentFolder,
                 child: MacosIconButton(
                   icon: const Icon(CupertinoIcons.arrow_up, size: 16),
                   onPressed: widget.onUp,
@@ -632,13 +632,13 @@ class _FilePaneState extends State<FilePane> {
                 child: OsmiumField(
                   controller: widget.controller,
                   onChanged: widget.onEdit,
-                  placeholder: tr("目录路径"),
+                  placeholder: context.l10n.folderPath,
                   enabled: widget.onPath != null,
                   onSubmitted: widget.onPath,
                 ),
               ),
               MacosTooltip(
-                message: tr("刷新目录"),
+                message: context.l10n.refreshFolder,
                 child: MacosIconButton(
                   icon: const Icon(CupertinoIcons.refresh, size: 16),
                   onPressed: widget.path == null || widget.onPath == null
@@ -677,12 +677,12 @@ class _FilePaneState extends State<FilePane> {
             ),
           ),
           if (widget.limited)
-            Text(tr("目录较大，最多显示 {0} 项", [workspaceEntryLimit])),
+            Text(context.l10n.largeFolderLimit(workspaceEntryLimit)),
           if (widget.hasMore)
             OsmiumButton(
               secondary: true,
               onPressed: widget.onMore,
-              child: Text(tr("加载更多（已显示 {0} 项）", [widget.entries.length])),
+              child: Text(context.l10n.loadMoreCount(widget.entries.length)),
             ),
         ],
       ),

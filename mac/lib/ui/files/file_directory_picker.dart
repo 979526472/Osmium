@@ -17,16 +17,16 @@ Future<bool> showFileDirectoryPicker(
       (initialDirectory) => Platform.isMacOS
           ? app.platformBridge.chooseStandaloneFileDirectory(initialDirectory)
           : FilePicker.platform.getDirectoryPath(
-              dialogTitle: tr("允许同账号设备访问此目录"),
+              dialogTitle: appStrings.allowMyDevicesToAccessThisFolder,
               initialDirectory: initialDirectory,
             ),
     );
   } on FileSystemException {
     if (context.mounted) {
-      OsmiumToast.show(context, tr("无法访问此目录，请再选择一个目录。"));
+      OsmiumToast.show(context, appStrings.cannotAccessThisFolderChooseAnotherFolder);
     }
   } on PlatformException {
-    if (context.mounted) OsmiumToast.show(context, tr("无法打开目录选择窗口。"));
+    if (context.mounted) OsmiumToast.show(context, appStrings.couldNotOpenTheFolderPicker);
   }
   return false;
 }

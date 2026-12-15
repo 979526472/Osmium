@@ -86,11 +86,10 @@ class _MacShellState extends ConsumerState<MacShell>
     },
     report: (state) {
       if (!mounted) return;
-      final zh = Localizations.localeOf(context).languageCode == 'zh';
       OsmiumToast.show(context, switch (state) {
-        'approved' => zh ? '头像已通过审核并更新。' : 'Avatar approved and updated.',
-        'rejected' => zh ? '头像未通过审核，请查看消息中心。' : 'Avatar not approved. See the message center.',
-        _ => zh ? '头像审核暂时不可用，请稍后重新上传。' : 'Avatar review is unavailable. Upload again later.',
+        'approved' => appStrings.avatarReviewApproved,
+        'rejected' => appStrings.avatarReviewRejected,
+        _ => appStrings.avatarReviewUnavailable,
       });
     },
   );
@@ -105,15 +104,10 @@ class _MacShellState extends ConsumerState<MacShell>
     language: () => Localizations.localeOf(context).languageCode,
     shareTitle: () => layoutShareTitle(context),
     rejection: (kind) {
-      final chinese = Localizations.localeOf(context).languageCode == 'zh';
       if (kind == 'layout_icon_rejected') {
-        return chinese
-            ? (title: '按键方案图标未通过审核', body: '你提交的按键方案图标未通过审核，本次更改未发布。请在发布记录中更换符合社区规范的图标后重新提交。')
-            : (title: 'Key mapping icon not approved', body: 'Your key mapping icon was not approved. The change is not public. Choose a different icon that meets the community guidelines and resubmit your preset.');
+        return (title: appStrings.layoutIconRejectedTitle, body: appStrings.layoutIconRejectedBody);
       }
-      return chinese
-          ? (title: '头像未通过审核', body: '你提交的头像未通过审核，原头像已保留。请选择符合社区规范的清晰静态图片，在账户设置中重新上传。')
-          : (title: 'Avatar not approved', body: 'Your previous avatar is unchanged. Choose a clear, still image that meets the community guidelines and upload it in your account settings.');
+      return (title: appStrings.avatarReviewRejectedTitle, body: appStrings.avatarReviewRejectedBody);
     },
     request: ref.read(messageRequestProvider),
     dismiss: (id) async {
@@ -303,8 +297,8 @@ class _MacShellState extends ConsumerState<MacShell>
     _unreachableShown = true;
     final retry = await showOsmiumConfirm(
       context,
-      title: tr("无法连接服务器"),
-      confirmLabel: tr("重试"),
+      title: appStrings.serverUnreachableTitle,
+      confirmLabel: appStrings.actionRetry,
     );
     _unreachableShown = false;
     if (retry && mounted) ref.read(appControllerProvider).retrySignaling();
@@ -320,20 +314,15 @@ class _MacShellState extends ConsumerState<MacShell>
     if (!mounted) return false;
     if (closed != null && _host.controllerRequest != request) return false;
     final ip = request.observedClientIp.isEmpty
-        ? tr("未知")
+        ? appStrings.unknown
         : request.observedClientIp;
     return showOsmiumConfirm(
       context,
-      title: viewOnly ? tr("收到观看请求") : tr("收到远程控制请求"),
+      title: viewOnly ? appStrings.viewRequest : appStrings.incomingRemoteControlRequest,
       dismissOn: closed,
-      message: tr("设备 \"{0}\" - {1}请求{2}。\n来源IP: {3}\n\n是否允许建立连接？", [
-        request.clientName,
-        DeviceIdentity.formatDeviceId(request.clientId),
-        viewOnly ? tr("观看本机屏幕") : tr("远程控制本机"),
-        ip,
-      ]),
-      confirmLabel: tr("允许接入"),
-      cancelLabel: tr("拒绝"),
+      message: appStrings.incomingConnectionPrompt(request.clientName, DeviceIdentity.formatDeviceId(request.clientId), viewOnly ? appStrings.viewThisScreen : appStrings.controlThisDevice, ip),
+      confirmLabel: appStrings.allowLabel,
+      cancelLabel: appStrings.deny,
     );
   }
 
@@ -365,10 +354,10 @@ class _MacShellState extends ConsumerState<MacShell>
         : '$address:$port';
     return showOsmiumConfirm(
       context,
-      title: tr("允许端口映射？"),
-      message: tr("设备「{0}」请求通过本机访问 {1}。", [device, target]),
-      confirmLabel: tr("允许映射"),
-      cancelLabel: tr("拒绝"),
+      title: appStrings.allowPortMapping,
+      message: appStrings.portAccessPrompt(device, target),
+      confirmLabel: appStrings.allowMapping,
+      cancelLabel: appStrings.deny,
     );
   }
 
@@ -380,10 +369,10 @@ class _MacShellState extends ConsumerState<MacShell>
         : DeviceIdentity.formatDeviceId(request.clientId);
     return showOsmiumConfirm(
       context,
-      title: tr("允许远程Shell协助？"),
-      message: tr("设备{0}请求打开本机终端。允许后，对方可使用本机用户的权限执行命令。", [device]),
-      confirmLabel: tr("允许"),
-      cancelLabel: tr("拒绝"),
+      title: appStrings.allowRemoteShellAssistance,
+      message: appStrings.terminalAccessPrompt(device),
+      confirmLabel: appStrings.allow,
+      cancelLabel: appStrings.deny,
     );
   }
 
@@ -395,7 +384,7 @@ class _MacShellState extends ConsumerState<MacShell>
       } on PlatformException {
         if (!mounted) return;
       }
-      OsmiumToast.show(context, tr("无法打开文件传输窗口"));
+      OsmiumToast.show(context, appStrings.couldNotOpenFileTransfer);
       return;
     }
     if (_sessionOpen || _host.windowLocked) return;
@@ -406,15 +395,15 @@ class _MacShellState extends ConsumerState<MacShell>
     final windows = _sessionWindows;
     if (windows != null && !request.extendedDisplay && request.lanPeer == null) {
       if (windows.contains(request.targetDeviceId)) {
-        OsmiumToast.show(context, tr("该设备的远控窗口已打开"));
+        OsmiumToast.show(context, appStrings.sessionWindowAlreadyOpen);
         return;
       }
       final opened = windows.open(request);
       setState(() {});
       try {
-        if (!await opened && mounted) OsmiumToast.show(context, tr("无法打开远控窗口"));
+        if (!await opened && mounted) OsmiumToast.show(context, appStrings.couldNotOpenSessionWindow);
       } on PlatformException {
-        if (mounted) OsmiumToast.show(context, tr("无法打开远控窗口"));
+        if (mounted) OsmiumToast.show(context, appStrings.couldNotOpenSessionWindow);
       } finally {
         if (mounted) {
           setState(() {});
@@ -487,13 +476,13 @@ class _MacShellState extends ConsumerState<MacShell>
       if (!mounted) return;
       final accepted = await showOsmiumConfirm(
         context,
-        title: tr("发现新版本 {0}", [update.version]),
+        title: appStrings.newVersionAvailable(update.version),
         message: update.notes,
-        confirmLabel: tr("下载"),
+        confirmLabel: appStrings.download,
       );
       if (!accepted || !mounted) return;
       final opened = await platform.openExternalUrl(download.toString());
-      if (!opened && mounted) OsmiumToast.show(context, tr("无法打开下载链接"));
+      if (!opened && mounted) OsmiumToast.show(context, appStrings.unableToOpenTheDownloadLink);
     } catch (_) {
       // Background check: stay silent; Settings offers a manual check.
     } finally {
@@ -620,8 +609,8 @@ class _MacShellState extends ConsumerState<MacShell>
                           Expanded(
                             child: OsmiumText(
                               host.streaming
-                                  ? tr("正在共享屏幕 · {0}", [peer])
-                                  : tr("正在连接 · {0}", [peer]),
+                                  ? context.l10n.screenSharingWith(peer)
+                                  : context.l10n.connectingTo(peer),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -629,16 +618,16 @@ class _MacShellState extends ConsumerState<MacShell>
                           if (transfer != null)
                             Text(
                               transfer.failed
-                                  ? tr("传输失败")
+                                  ? context.l10n.transferFailed
                                   : transfer.completed
                                   ? (transfer.isOutgoing
-                                        ? tr("已发送")
-                                        : tr("已接收"))
+                                        ? context.l10n.sent
+                                        : context.l10n.received)
                                   : '${(transfer.progress * 100).round()}%',
                             ),
                           if (host.canSendClipboard)
                             MacosTooltip(
-                              message: tr("发送剪贴板"),
+                              message: context.l10n.sendClipboard,
                               child: MacosIconButton(
                                 icon: const MacosIcon(
                                   CupertinoIcons.doc_on_clipboard,
@@ -648,7 +637,7 @@ class _MacShellState extends ConsumerState<MacShell>
                             ),
                           if (host.canSendFile)
                             MacosTooltip(
-                              message: tr("发送文件"),
+                              message: context.l10n.sendFile,
                               child: MacosIconButton(
                                 icon: const MacosIcon(CupertinoIcons.paperclip),
                                 onPressed: () async {
@@ -676,7 +665,7 @@ class _MacShellState extends ConsumerState<MacShell>
                             secondary: true,
                             onPressed: host.disconnect,
                             child: OsmiumText(
-                              host.streaming ? tr("断开远控") : tr("取消连接"),
+                              host.streaming ? context.l10n.disconnectRemoteControl : context.l10n.cancelLabel,
                             ),
                           ),
                         ],
@@ -708,10 +697,10 @@ class _MacShellState extends ConsumerState<MacShell>
           children: [
             const MacosIcon(CupertinoIcons.desktopcomputer, size: 28),
             Text(
-              tr("正在共享屏幕 · {0}", [host.controllerName]),
+              context.l10n.screenSharingWith(host.controllerName ?? ''),
               style: MacosTheme.of(context).typography.title2,
             ),
-            OsmiumButton(onPressed: host.disconnect, child: Text(tr("断开远控"))),
+            OsmiumButton(onPressed: host.disconnect, child: Text(context.l10n.disconnectRemoteControl)),
           ],
         ),
       ),
@@ -834,7 +823,7 @@ class _SidebarList extends ConsumerWidget {
       controller: scrollController,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       children: [
-        _SidebarHeader(showLocal ? tr("本机设备") : tr("我的设备")),
+        _SidebarHeader(showLocal ? context.l10n.myDevice : context.l10n.myDevices),
         if (showLocal)
           ListenableBuilder(
             listenable: host,
@@ -863,10 +852,10 @@ class _SidebarList extends ConsumerWidget {
             ),
           const SizedBox(height: 10),
         ],
-        _SidebarHeader(tr("远程协助")),
+        _SidebarHeader(context.l10n.remoteAssist),
         SidebarTile(
           icon: const IconData(0xeabb, fontFamily: 'OsmiumFluent'),
-          label: tr("开始协助"),
+          label: context.l10n.connectDevice,
           alignDeviceIcon: true,
           selected: destination == ShellDestination.connect,
           onTap: () => onSelect(ShellDestination.connect),
@@ -880,14 +869,14 @@ class _SidebarList extends ConsumerWidget {
         ),
         SidebarTile(
           icon: CupertinoIcons.square_grid_2x2,
-          label: tr("快速启动"),
+          label: context.l10n.quickLaunch,
           alignDeviceIcon: true,
           selected: destination == ShellDestination.quickLaunch,
           onTap: () => onSelect(ShellDestination.quickLaunch),
         ),
         SidebarTile(
           icon: const IconData(0xeeb9, fontFamily: 'OsmiumFluent'),
-          label: tr("手柄映射"),
+          label: context.l10n.gamepadMapper,
           alignDeviceIcon: true,
           selected: destination == ShellDestination.gamepad,
           onTap: () => onSelect(ShellDestination.gamepad),
@@ -895,21 +884,21 @@ class _SidebarList extends ConsumerWidget {
         if (Platform.isMacOS) ...[
           SidebarTile(
             icon: CupertinoIcons.arrow_right_arrow_left,
-            label: tr("端口映射"),
+            label: context.l10n.portMapping,
             alignDeviceIcon: true,
             selected: destination == ShellDestination.portMapping,
             onTap: () => onSelect(ShellDestination.portMapping),
           ),
-          _SidebarHeader(tr("局域网设备")),
+          _SidebarHeader(context.l10n.localNetworkDevices),
           SidebarTile(
             icon: CupertinoIcons.antenna_radiowaves_left_right,
-            label: tr("局域网配对"),
+            label: context.l10n.lanPairing,
             selected: destination == ShellDestination.lanPairing,
             onTap: () => onSelect(ShellDestination.lanPairing),
           ),
           SidebarTile(
             icon: CupertinoIcons.plus,
-            label: tr("添加与管理"),
+            label: context.l10n.addAndManage,
             selected: destination == ShellDestination.lan,
             onTap: () => onSelect(ShellDestination.lan),
           ),
@@ -978,7 +967,7 @@ class _SidebarFooter extends ConsumerWidget {
     );
     final label = loggedIn && account != null && account.username.isNotEmpty
         ? account.username
-        : tr("账户管理");
+        : context.l10n.account;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -1006,7 +995,7 @@ class _SidebarFooter extends ConsumerWidget {
         ),
         SidebarTile(
           icon: const IconData(0xf6aa, fontFamily: 'OsmiumFluent'),
-          label: tr("设置"),
+          label: context.l10n.settings,
           selected: destination.section == ShellSection.settings,
           onTap: () => onSelect(ShellDestination.settings),
         ),
@@ -1088,12 +1077,12 @@ class _SidebarTileState extends State<SidebarTile> {
     final fg = theme.typography.body.color;
     final taggedNameColor = deviceAnnotationTint(widget.tagColor, isDark);
     final badge = switch ((widget.local, widget.controlled)) {
-      (true, true) => tr("本机被控中"),
-      (true, false) => tr("本机"),
-      (false, true) => tr("被控中"),
+      (true, true) => context.l10n.sharingThisPc,
+      (true, false) => context.l10n.local,
+      (false, true) => context.l10n.inUse,
       _ => null,
     };
-    final status = widget.deviceOnline == true ? tr("在线") : tr("离线");
+    final status = widget.deviceOnline == true ? context.l10n.online : context.l10n.offline;
 
     Widget tile = MouseRegion(
       onEnter: (_) => setState(() => _hover = true),

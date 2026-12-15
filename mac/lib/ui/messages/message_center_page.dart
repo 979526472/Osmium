@@ -3,6 +3,7 @@ import 'package:macos_glass/macos_glass.dart';
 import 'package:macos_ui/macos_ui.dart';
 import 'package:osmium_message_center/osmium_message_center.dart';
 
+import '../../core/strings.dart';
 import '../theme/osmium_mac_theme.dart';
 import '../theme/osmium_typography.dart';
 import '../widgets/osmium_card.dart';
@@ -10,13 +11,10 @@ import '../widgets/osmium_page.dart';
 import '../widgets/osmium_dialogs.dart';
 
 String messageCenterLabel(BuildContext context) =>
-    _localized(context, '消息中心', 'Message center');
+    context.l10n.messageCenter;
 
 String layoutShareTitle(BuildContext context) =>
-    _localized(context, '收到新的键位方案', 'New key layout shared with you');
-
-String _localized(BuildContext context, String zh, String en) =>
-    Localizations.localeOf(context).languageCode == 'zh' ? zh : en;
+    context.l10n.layoutShareMessageTitle;
 
 class MacMessageCenterPage extends StatelessWidget {
   const MacMessageCenterPage({
@@ -29,14 +27,14 @@ class MacMessageCenterPage extends StatelessWidget {
   final Future<bool> Function(String) openLink;
 
   String _loadFailed(BuildContext context) =>
-      _localized(context, '消息加载失败，请重试。', 'Could not load messages. Try again.');
+      context.l10n.messageCenterLoadFailed;
 
   Future<void> _menu(
     BuildContext context,
     InboxMessage message,
     Offset at,
   ) async {
-    final label = _localized(context, '删除消息', 'Delete message');
+    final label = context.l10n.messageCenterDelete;
     final choice = await showGlassMenu<int>(
       context,
       anchor: Rect.fromLTWH(at.dx, at.dy, 0, 0),
@@ -47,24 +45,16 @@ class MacMessageCenterPage extends StatelessWidget {
     if (!center.signedIn) {
       OsmiumToast.show(
         context,
-        _localized(context, '请先登录再删除消息。', 'Sign in to delete messages.'),
+        context.l10n.messageCenterDeleteSignIn,
       );
       return;
     }
     final confirmed = await showOsmiumConfirm(
       context,
-      title: _localized(
-        context,
-        '永久删除这条消息？',
-        'Permanently delete this message?',
-      ),
-      message: _localized(
-        context,
-        '这条消息将从你的云端消息中心和所有已登录设备中移除，无法恢复。',
-        'This will remove the message from your cloud inbox and all signed-in devices. This cannot be undone.',
-      ),
+      title: context.l10n.messageCenterDeleteTitle,
+      message: context.l10n.messageCenterDeleteBody,
       confirmLabel: label,
-      cancelLabel: _localized(context, '取消', 'Cancel'),
+      cancelLabel: context.l10n.actionCancel,
       destructive: true,
     );
     if (!confirmed || !context.mounted || !center.owns(message)) return;
@@ -74,11 +64,7 @@ class MacMessageCenterPage extends StatelessWidget {
       if (context.mounted) {
         OsmiumToast.show(
           context,
-          _localized(
-            context,
-            '未能删除消息，请刷新后重试。',
-            'Could not delete the message. Refresh and try again.',
-          ),
+          context.l10n.messageCenterDeleteFailed,
         );
       }
     }
@@ -155,32 +141,12 @@ class MacMessageCenterPage extends StatelessWidget {
                               return SingleChildScrollView(
                                 child: LayoutShareView(
                                   sender: sender,
-                                  senderLabel: _localized(
-                                    context,
-                                    '分享者',
-                                    'Sender',
-                                  ),
-                                  noEmailLabel: _localized(
-                                    context,
-                                    '未绑定邮箱',
-                                    'No email linked',
-                                  ),
-                                  description: _localized(
-                                    context,
-                                    '对方向你分享了键位方案“${message.preview}”。',
-                                    'This user shared the key layout “${message.preview}” with you.',
-                                  ),
+                                  senderLabel: context.l10n.layoutShareSender,
+                                  noEmailLabel: context.l10n.messageNoEmail,
+                                  description: context.l10n.sharedLayoutDescription(message.preview),
                                   guide: snapshot.data!.accepted
-                                      ? _localized(
-                                          context,
-                                          '你已接收这份方案。',
-                                          'You accepted this layout.',
-                                        )
-                                      : _localized(
-                                          context,
-                                          '请在30天内用同一账户打开手机端的我的-键位工坊-收件箱，或Windows端的键位模板-管理模板-收件箱。检查按键后点击确认接收。',
-                                          'Sign in with the same account on mobile (Me - Key Layouts - Inbox) or Windows (Key layouts - Manage layouts - Inbox). Review and accept the layout within 30 days.',
-                                        ),
+                                      ? context.l10n.youAcceptedThisLayout
+                                      : context.l10n.signInWithTheSameAccountOnMobile,
                                   secondaryColor: OsmiumMacTheme.secondaryText(
                                     context,
                                   ),
@@ -202,11 +168,7 @@ class MacMessageCenterPage extends StatelessWidget {
                                       context.mounted) {
                                     OsmiumToast.show(
                                       context,
-                                      _localized(
-                                        context,
-                                        '无法打开链接',
-                                        'Could not open the link',
-                                      ),
+                                      context.l10n.couldNotOpenTheLink,
                                     );
                                   }
                                 },
@@ -238,12 +200,12 @@ class MacMessageCenterPage extends StatelessWidget {
           OsmiumButton(
             secondary: true,
             onPressed: center.canMarkAllRead ? center.markAllRead : null,
-            child: OsmiumText(_localized(context, '一键已读', 'Mark all as read')),
+            child: OsmiumText(context.l10n.messageCenterMarkAllRead),
           ),
           OsmiumButton(
             secondary: true,
             onPressed: center.loading ? null : center.refresh,
-            child: OsmiumText(_localized(context, '刷新', 'Refresh')),
+            child: OsmiumText(context.l10n.refresh),
           ),
         ],
         spacing: 4,
@@ -253,7 +215,7 @@ class MacMessageCenterPage extends StatelessWidget {
             OsmiumText(
               center.failed
                   ? _loadFailed(context)
-                  : _localized(context, '暂无消息', 'No messages'),
+                  : context.l10n.messageCenterEmpty,
             ),
           for (final message in messages)
             Padding(
@@ -323,7 +285,7 @@ class MacMessageCenterPage extends StatelessWidget {
                         }
                       }
                     },
-              child: Text(_localized(context, '加载更多', 'Load more')),
+              child: Text(context.l10n.messageCenterMore),
             ),
         ],
       );

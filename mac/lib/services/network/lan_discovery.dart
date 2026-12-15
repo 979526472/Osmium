@@ -83,7 +83,7 @@ class LanDiscovery {
       );
       if (socket.send(query, InternetAddress('255.255.255.255'), port) !=
           query.length) {
-        throw SocketException(tr("无法发送局域网发现请求"));
+        throw SocketException(appStrings.couldNotSendLanDiscoveryRequest);
       }
       await _done.future.timeout(
         const Duration(milliseconds: 1800),

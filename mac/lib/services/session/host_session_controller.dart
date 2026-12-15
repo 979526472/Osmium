@@ -257,29 +257,29 @@ class HostSessionController extends ChangeNotifier {
     if (!_settings().allowRemoteControl) return null;
     if (_usesSystemSettings) {
       if (_macInputMissing && _settings().hostAllowInputControl) {
-        return tr("授权键鼠控制");
+        return appStrings.allowKeyboardAndMouseControl;
       }
       return switch (_remainingMacPermissions) {
         0 => null,
-        2 => tr("授权远程连接（还需 2 项权限）"),
-        1 => tr("授权远程连接（还需 1 项权限）"),
-        _ => tr("授权远程连接"),
+        2 => appStrings.authorizeRemoteAccess2PermissionsNeeded,
+        1 => appStrings.authorizeRemoteAccess1PermissionNeeded,
+        _ => appStrings.authorizeRemoteAccess,
       };
     }
     if (!_usesWaylandPortal) {
       return _usesLinuxAuthorization && !_enabled && _error != null
-          ? tr("重新检查远程连接")
+          ? appStrings.checkRemoteAccessAgain
           : null;
     }
-    if (_requestingPortal) return tr("正在等待系统授权…");
+    if (_requestingPortal) return appStrings.waitingForSystemPermission;
     final permissions = _portalPermissions;
-    if (permissions == null) return _enabled ? null : tr("授权远程连接");
+    if (permissions == null) return _enabled ? null : appStrings.authorizeRemoteAccess;
     final missing = [
-      if (!permissions.screen) tr("屏幕共享"),
-      if (_settings().hostAllowInputControl && !permissions.input) tr("键鼠控制"),
+      if (!permissions.screen) appStrings.screenSharing,
+      if (_settings().hostAllowInputControl && !permissions.input) appStrings.keyboardAndMouse,
     ];
-    if (missing.isEmpty) return _enabled ? null : tr("授权远程连接");
-    return tr("授权远程连接（还需 {0} 项权限 · {1}）", [missing.length, missing.join('、')]);
+    if (missing.isEmpty) return _enabled ? null : appStrings.authorizeRemoteAccess;
+    return appStrings.remotePermissionsRequired(missing.length, missing.join('、'));
   }
   String get code => _enabled ? _code : '';
   String? get error => _error;
@@ -365,33 +365,33 @@ class HostSessionController extends ChangeNotifier {
   }) async {
     final normTarget = DeviceIdentity.normalizeDeviceId(targetDeviceId);
     if (normTarget.isEmpty) {
-      return (ok: false, code: 'INVALID_DEVICE_ID', message: tr("目标设备识别码无效"));
+      return (ok: false, code: 'INVALID_DEVICE_ID', message: appStrings.invalidDeviceId);
     }
     if (!isLoggedIn || !_signaling.isAccountAuthenticated) {
       return (
         ok: false,
         code: 'ACCOUNT_AUTH_REQUIRED',
-        message: tr("需要登录同一账号后才能使用无线扩展显示器"),
+        message: appStrings.signInToTheSameAccountToUse,
       );
     }
     if (!peerOnline) {
-      return (ok: false, code: 'DEVICE_OFFLINE', message: tr("目标设备当前不在线"));
+      return (ok: false, code: 'DEVICE_OFFLINE', message: appStrings.theTargetDeviceIsCurrentlyOffline);
     }
     if (!peerSupported) {
       return (
         ok: false,
         code: 'UNSUPPORTED_TARGET_PLATFORM',
-        message: tr("仅支持将同账号下的手机、平板或 macOS 设备作为无线扩展显示器"),
+        message: appStrings.wirelessDisplayEligibility,
       );
     }
     if (isDeviceExtendedDisplayActive(normTarget)) {
-      return (ok: true, code: 'ALREADY_CONNECTED', message: tr("该设备已作为扩展屏连接"));
+      return (ok: true, code: 'ALREADY_CONNECTED', message: appStrings.displayAlreadyConnected);
     }
     if (_extendedDisplays.length >= maxConcurrentExtendedDisplays) {
       return (
         ok: false,
         code: 'LIMIT_REACHED',
-        message: tr("已达到最多 {0} 块无线扩展屏的上限", [maxConcurrentExtendedDisplays]),
+        message: appStrings.wirelessDisplayLimit(maxConcurrentExtendedDisplays),
       );
     }
     final perms = await _queryHostPermissions();
@@ -400,8 +400,8 @@ class HostSessionController extends ChangeNotifier {
         ok: false,
         code: 'DRIVER_UNAVAILABLE',
         message: !_engine.isVirtualDisplaySupported
-            ? tr("当前 macOS 版本不支持虚拟扩展显示器（需要 macOS 12.3 及以上）")
-            : tr("请先在系统设置中授予 Osmium 屏幕录制权限"),
+            ? appStrings.virtualDisplaysRequireMacos123OrLater
+            : appStrings.screenRecordingPermissionHint,
       );
     }
 
@@ -424,7 +424,7 @@ class HostSessionController extends ChangeNotifier {
         hostDeviceName: localDeviceName,
       );
       if (!sent) {
-        return (ok: false, code: 'SIGNALING_OFFLINE', message: tr("信令连接不可用，请重试"));
+        return (ok: false, code: 'SIGNALING_OFFLINE', message: appStrings.signalingUnavailableTryAgain);
       }
       final reply = await replyComp.future.timeout(
         const Duration(seconds: 45),
@@ -441,11 +441,11 @@ class HostSessionController extends ChangeNotifier {
             ? reply.reason
             : (reply.code.isNotEmpty ? reply.code : 'DECLINED');
         final msg = switch (code.toUpperCase()) {
-          'TIMEOUT' => tr("等待目标设备确认超时"),
-          'USER_DECLINED' || 'DECLINED' => tr("对方已拒绝作为扩展屏连接"),
-          'BUSY' => tr("目标设备当前正忙，无法作为扩展屏"),
-          'DEVICE_OFFLINE' => tr("目标设备当前不在线"),
-          _ => tr("邀请失败：{0}", [code]),
+          'TIMEOUT' => appStrings.deviceConfirmationTimedOut,
+          'USER_DECLINED' || 'DECLINED' => appStrings.displayInvitationDeclined,
+          'BUSY' => appStrings.displayDeviceBusy,
+          'DEVICE_OFFLINE' => appStrings.theTargetDeviceIsCurrentlyOffline,
+          _ => appStrings.displayInviteFailed(code),
         };
         return (ok: false, code: code, message: msg);
       }
@@ -685,24 +685,24 @@ class HostSessionController extends ChangeNotifier {
       _updateEnabled(false);
       _macInputMissing = false;
       _remainingMacPermissions = null;
-      _error = tr("暂时无法读取受控权限，请重试。");
+      _error = appStrings.couldNotReadHostPermissionsTryAgain;
       _changed();
       return;
     }
     _error = switch (permission) {
       'ready' when _engine.isAvailable => null,
       'input' when _usesSystemSettings && _engine.isAvailable => null,
-      'screen' => tr("请在系统设置中允许 Osmium 屏幕录制。"),
-      'input' => tr("请在系统设置中允许 Osmium 使用辅助功能。"),
-      'wayland_cancelled' => tr("已取消共享授权。点击「授权远程连接」可以重新申请。"),
-      'wayland_screen' => tr("请在系统弹窗中选择要共享的屏幕。"),
-      'wayland_input' => tr("请在系统弹窗中同时允许键盘和鼠标控制。"),
-      'wayland_error' => tr("无法开启 Wayland 屏幕共享。请检查当前桌面的远程控制门户，再重试。"),
+      'screen' => appStrings.screenRecordingSettingsHint,
+      'input' => appStrings.accessibilityPermissionHint,
+      'wayland_cancelled' => appStrings.screenSharingCancelled,
+      'wayland_screen' => appStrings.systemScreenPickerHint,
+      'wayland_input' => appStrings.keyboardMousePermissionHint,
+      'wayland_error' => appStrings.waylandPortalHint,
       'unsupported' =>
         _usesSystemSettings
-            ? tr("受控需要 macOS 12.3 或更新版本。")
-            : tr("当前桌面缺少远程控制支持。请使用 X11 或支持远程控制门户的 Wayland 桌面。"),
-      _ => tr("受控引擎不可用。"),
+            ? appStrings.hostingRequiresMacos123OrLater
+            : appStrings.linuxDisplayRequirements,
+      _ => appStrings.hostEngineUnavailable,
     };
     if (_error != null && _usesLinuxAuthorization) {
       await _releaseRemotePermissions();
@@ -793,7 +793,7 @@ class HostSessionController extends ChangeNotifier {
     _lockGrace = null;
     _recoveringPeer = null;
     if (!restored && !_engine.requestScreenLock()) {
-      _error = tr("未能自动锁屏，请检查 Osmium 的辅助功能权限。");
+      _error = appStrings.screenLockFailed;
       if (!_disposed) _changed();
     }
   }
@@ -805,7 +805,7 @@ class HostSessionController extends ChangeNotifier {
       _recoveringPeer = _owner(attempt);
       _lockGrace = Timer(const Duration(seconds: 15), () => _finishLockGrace());
     } else if (!_engine.requestScreenLock()) {
-      _error = tr("未能自动锁屏，请检查 Osmium 的辅助功能权限。");
+      _error = appStrings.screenLockFailed;
     }
   }
 
@@ -1041,8 +1041,8 @@ class HostSessionController extends ChangeNotifier {
           _enabled = false;
           refreshHostAccess();
           _error = _authorization == _HostAuthorization.x11
-              ? tr("远程控制暂不可用，请重新检查。")
-              : tr("受控权限已失效，请点击「授权远程连接」。");
+              ? appStrings.remoteAccessUnavailableCheckAgain
+              : appStrings.hostPermissionsExpired;
           if (_usesLinuxAuthorization) unawaited(_releaseRemotePermissions());
           return _reject(
             request,
@@ -1516,8 +1516,8 @@ class HostSessionController extends ChangeNotifier {
             if (_usesSystemSettings) await refreshAuthorization();
             if (Platform.isMacOS) endReason = 'HOST_CAPTURE_INIT_FAILED';
             _error = Platform.isLinux
-                ? tr("屏幕共享已中止，请检查授权或重新开启「允许远程控制」。")
-                : tr("无法共享屏幕，请检查显示器连接、屏幕录制和辅助功能权限。");
+                ? appStrings.screenSharingStopped
+                : appStrings.screenSharingFailed;
           }
           break;
         }
@@ -1531,7 +1531,7 @@ class HostSessionController extends ChangeNotifier {
           lastConfirm = clock.elapsedMilliseconds;
         }
         if (!attempt.streaming && clock.elapsedMilliseconds >= 15000) {
-          _error = tr("屏幕采集超时。");
+          _error = appStrings.screenCaptureTimedOut;
           if (Platform.isMacOS) endReason = 'HOST_CAPTURE_INIT_FAILED';
           break;
         }
@@ -1543,7 +1543,7 @@ class HostSessionController extends ChangeNotifier {
       }
     } catch (_) {
       if (attempt.active) {
-        if (identical(_attempt, attempt)) _error = tr("无法建立远程控制连接。");
+        if (identical(_attempt, attempt)) _error = appStrings.couldNotConnectToTheRemoteDevice;
         if (!tunnelReady) {
           _reject(request, 'TRANSPORT_ERROR', fileOnly ? 'Cannot start file session' : 'Cannot start Mac host session');
         }

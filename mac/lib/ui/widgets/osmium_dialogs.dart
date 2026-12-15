@@ -17,7 +17,7 @@ Future<void> showOsmiumAlert(
   BuildContext context, {
   required String title,
   String message = '',
-  String okLabel = '好',
+  String? okLabel,
 }) {
   return showCupertinoDialog<void>(
     context: context,
@@ -27,7 +27,7 @@ Future<void> showOsmiumAlert(
       actions: [
         OsmiumButton(
           onPressed: () => Navigator.pop(ctx),
-          child: OsmiumText(tr(okLabel)),
+          child: OsmiumText(okLabel ?? ctx.l10n.actionOk),
         ),
       ],
       child: OsmiumText(message),
@@ -40,8 +40,8 @@ Future<bool> showOsmiumConfirm(
   BuildContext context, {
   required String title,
   String message = '',
-  String confirmLabel = '确定',
-  String cancelLabel = '取消',
+  String? confirmLabel,
+  String? cancelLabel,
   bool destructive = false,
   Future<void>? dismissOn,
 }) async {
@@ -55,12 +55,12 @@ Future<bool> showOsmiumConfirm(
         OsmiumButton(
           destructive: destructive,
           onPressed: () => Navigator.pop(ctx, true),
-          child: OsmiumText(tr(confirmLabel)),
+          child: OsmiumText(confirmLabel ?? ctx.l10n.actionConfirm),
         ),
         OsmiumButton(
           secondary: true,
           onPressed: () => Navigator.pop(ctx, false),
-          child: OsmiumText(tr(cancelLabel)),
+          child: OsmiumText(cancelLabel ?? ctx.l10n.actionCancel),
         ),
       ],
       child: OsmiumText(message),
@@ -104,7 +104,7 @@ Future<String?> showOsmiumTextInput(
   required String title,
   String initial = '',
   String placeholder = '',
-  String confirmLabel = '确定',
+  String? confirmLabel,
   int? maxLength,
   bool obscure = false,
   bool trim = true,
@@ -117,7 +117,7 @@ Future<String?> showOsmiumTextInput(
       title: title,
       initial: initial,
       placeholder: placeholder,
-      confirmLabel: tr(confirmLabel),
+      confirmLabel: confirmLabel ?? ctx.l10n.actionConfirm,
       maxLength: maxLength,
       obscure: obscure,
       trim: trim,
@@ -184,7 +184,7 @@ class _TextInputSheetState extends State<_TextInputSheet> {
           controlSize: ControlSize.large,
           secondary: true,
           onPressed: () => Navigator.of(context).pop(),
-          child: OsmiumText(tr("取消")),
+          child: OsmiumText(context.l10n.actionCancel),
         ),
         OsmiumButton(
           controlSize: ControlSize.large,

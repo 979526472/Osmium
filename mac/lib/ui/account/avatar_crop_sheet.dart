@@ -304,7 +304,7 @@ class _AvatarCropSheetState extends State<_AvatarCropSheet> {
     final accent = OsmiumMacTheme.brand(context);
 
     return OsmiumSheet(
-      title: tr("裁切头像"),
+      title: context.l10n.cropAvatar,
       width: 400,
       maxHeight: 580,
       actions: [
@@ -312,12 +312,12 @@ class _AvatarCropSheetState extends State<_AvatarCropSheet> {
           controlSize: ControlSize.large,
           secondary: true,
           onPressed: _exporting ? null : () => Navigator.of(context).pop(),
-          child: OsmiumText(tr("取消")),
+          child: OsmiumText(context.l10n.actionCancel),
         ),
         OsmiumButton(
           controlSize: ControlSize.large,
           onPressed: canInteract && !_exporting ? _confirmAndExport : null,
-          child: OsmiumText(_exporting ? tr("处理中…") : tr("确认并上传")),
+          child: OsmiumText(_exporting ? context.l10n.working : context.l10n.confirmUpload),
         ),
       ],
       child: Column(
@@ -341,7 +341,7 @@ class _AvatarCropSheetState extends State<_AvatarCropSheet> {
                       child: Padding(
                         padding: EdgeInsets.symmetric(horizontal: 24),
                         child: OsmiumText(
-                          tr("无法读取所选图片，请更换其他图片重试"),
+                          context.l10n.couldNotReadImageChooseADifferentImage,
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 13,
@@ -392,7 +392,7 @@ class _AvatarCropSheetState extends State<_AvatarCropSheet> {
                   min: _minZoom,
                   max: _maxZoom,
                   value: _zoom.clamp(_minZoom, _maxZoom),
-                  semanticLabel: tr("头像缩放"),
+                  semanticLabel: context.l10n.avatarZoom,
                   onChanged: (v) {
                     if (!canInteract || _exporting) return;
                     _zoomAroundViewportPoint(
@@ -411,7 +411,7 @@ class _AvatarCropSheetState extends State<_AvatarCropSheet> {
             children: [
               Expanded(
                 child: OsmiumText(
-                  tr("拖动调整位置，滚轮或滑块缩放"),
+                  context.l10n.dragToRepositionScrollOrSlideToZoom,
                   style: TextStyle(fontSize: 12, color: secondaryText),
                 ),
               ),
@@ -424,7 +424,7 @@ class _AvatarCropSheetState extends State<_AvatarCropSheet> {
                   children: [
                     Icon(CupertinoIcons.rotate_right, size: 13),
                     SizedBox(width: 4),
-                    OsmiumText(tr("旋转")),
+                    OsmiumText(context.l10n.cropAvatarRotate),
                   ],
                 ),
               ),
@@ -433,7 +433,7 @@ class _AvatarCropSheetState extends State<_AvatarCropSheet> {
                 controlSize: ControlSize.regular,
                 secondary: true,
                 onPressed: canInteract && !_exporting ? _reset : null,
-                child: OsmiumText(tr("重置")),
+                child: OsmiumText(context.l10n.cropAvatarReset),
               ),
             ],
           ),

@@ -52,8 +52,8 @@ class SessionWindows {
     for (final w in _windows.values) w.target: w.request.targetDeviceName,
   };
   String? route(String device) => switch (_windows[device]?.route) {
-    'direct' => tr("P2P直连"),
-    'relay' => tr("中继"),
+    'direct' => appStrings.p2PDirect,
+    'relay' => appStrings.relay,
     _ => null,
   };
   String? status(PortRule rule) => _windows[rule.device]?.states[rule.key];
@@ -188,7 +188,7 @@ class SessionWindows {
             'type': 'connect_reject',
             'sessionId': sid,
             'code': 'HOST_BUSY',
-            'reason': tr("本机当前无法发起远程控制"),
+            'reason': appStrings.sessionStartUnavailable,
           }),
         ]);
         return;
@@ -265,7 +265,7 @@ class SessionWindows {
       case 'power':
         final peer = _app.findAccountDevice(window.target);
         if (peer == null || !window.request.sameAccount) {
-          return {'ok': false, 'message': tr("设备当前不可用")};
+          return {'ok': false, 'message': appStrings.deviceUnavailable};
         }
         final res = await _app.executeRemotePowerAction(peer, value as String);
         return {'ok': res.ok, 'message': res.message};

@@ -39,8 +39,8 @@ class _PortMappingPageState extends ConsumerState<PortMappingPage> {
   Future<void> _delete(PortRule rule) async {
     if (!await showOsmiumConfirm(
           context,
-          title: tr("删除「{0}」？", [rule.name]),
-          confirmLabel: tr("删除"),
+          title: appStrings.deleteItemPrompt(rule.name),
+          confirmLabel: appStrings.actionDelete,
           destructive: true,
         ) ||
         !mounted) {
@@ -72,14 +72,14 @@ class _PortMappingPageState extends ConsumerState<PortMappingPage> {
         final route = device == null ? null : windows?.route(device);
         final visible = rules.where((r) => r.device == device);
         return OsmiumPage(
-          title: tr("端口映射"),
+          title: context.l10n.portMapping,
           children: [
             Row(
               spacing: 10,
               children: [
                 Expanded(
                   child: devices.isEmpty
-                      ? Text(tr("先连接设备，再启用映射。"))
+                      ? Text(context.l10n.connectToADeviceToEnableMappings)
                       : OsmiumDropdown<String>(
                           value: device,
                           options: devices,
@@ -92,24 +92,24 @@ class _PortMappingPageState extends ConsumerState<PortMappingPage> {
                     onPressed: () =>
                         ShellScope.of(context)
                             .navigate(ShellDestination.connect),
-                    child: Text(tr("开始协助")),
+                    child: Text(context.l10n.connectDevice),
                   ),
                 OsmiumButton(
                   onPressed: device == null ? null : () => _edit(device),
-                  child: Text(tr("添加规则")),
+                  child: Text(context.l10n.addRule),
                 ),
               ],
             ),
             if (device != null)
               Text(
                 route == null
-                    ? tr("需要已加密、可控制的远程会话才能启用映射。")
-                    : tr("已连接 · {0}", [route]),
+                    ? context.l10n.portMappingRequirements
+                    : context.l10n.sessionConnected(route),
               ),
             if (visible.isEmpty)
               OsmiumCard(
                 child: Text(
-                  device == null ? tr("连接设备后可添加端口映射规则。") : tr("这个设备还没有端口映射。"),
+                  device == null ? context.l10n.connectADeviceToAddAMapping : context.l10n.thisDeviceHasNoMappings,
                 ),
               )
             else
@@ -118,12 +118,17 @@ class _PortMappingPageState extends ConsumerState<PortMappingPage> {
                   for (final rule in visible)
                     Builder(
                       builder: (context) {
-                        final status = windows?.status(rule) ?? tr("已关闭");
+                        final status = windows?.status(rule) ?? context.l10n.offLabel;
+                        final statusLabel = switch (status) {
+                          '已启用' => context.l10n.portEnabled,
+                          '等待确认' => context.l10n.portPending,
+                          _ => status,
+                        };
                         final running = status == '已启用' || status == '等待确认';
                         return SettingsRow(
                           title: rule.name,
                           caption:
-                              '127.0.0.1:${rule.local} → ${rule.address}:${rule.target}\n${tr(status)}',
+                              '127.0.0.1:${rule.local} → ${rule.address}:${rule.target}\n$statusLabel',
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             spacing: 8,
@@ -131,19 +136,19 @@ class _PortMappingPageState extends ConsumerState<PortMappingPage> {
                               OsmiumButton(
                                 secondary: true,
                                 onPressed: () => _edit(rule.device, rule),
-                                child: Text(tr("编辑")),
+                                child: Text(context.l10n.edit),
                               ),
                               OsmiumButton(
                                 secondary: true,
                                 onPressed: () => _delete(rule),
-                                child: Text(tr("删除")),
+                                child: Text(context.l10n.actionDelete),
                               ),
                               GlassFocus(
                                 onActivate: route == null
                                     ? null
                                     : () => windows?.toggle(rule, !running),
                                 child: Semantics(
-                                  label: tr("启用映射{0}", [rule.name]),
+                                  label: context.l10n.enableGamepadMapping(rule.name),
                                   child: OsmiumSwitch(
                                     value: running,
                                     onChanged: route == null
@@ -199,7 +204,7 @@ class _EditorState extends ConsumerState<_Editor> {
       int.tryParse(fields[3].text) ?? 0,
     );
     if (!rule.valid) {
-      setState(() => error = tr("填写名称、有效的目标地址和 1～65535 范围内的端口。"));
+      setState(() => error = appStrings.enterANameAValidHostAndPorts);
       return;
     }
     if (ref
@@ -207,7 +212,7 @@ class _EditorState extends ConsumerState<_Editor> {
         .settings
         .portRules
         .any((r) => r != widget.old && r.key == rule.key)) {
-      setState(() => error = tr("此设备已有使用该本地端口的规则。"));
+      setState(() => error = appStrings.portRuleAlreadyExists);
       return;
     }
     Navigator.pop(context, rule);
@@ -215,25 +220,25 @@ class _EditorState extends ConsumerState<_Editor> {
 
   @override
   Widget build(BuildContext context) => OsmiumSheet(
-    title: widget.old == null ? tr("添加端口映射") : tr("编辑端口映射"),
+    title: widget.old == null ? context.l10n.addMapping : context.l10n.editMapping,
     width: 420,
     actions: [
       OsmiumButton(
         secondary: true,
         onPressed: () => Navigator.pop(context),
-        child: Text(tr("取消")),
+        child: Text(context.l10n.actionCancel),
       ),
-      OsmiumButton(onPressed: save, child: Text(tr("保存"))),
+      OsmiumButton(onPressed: save, child: Text(context.l10n.actionSave)),
     ],
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 6,
       children: [
         for (final (i, label) in [
-          tr("名称"),
-          tr("本地端口"),
-          tr("目标地址"),
-          tr("目标端口"),
+          context.l10n.name,
+          context.l10n.localPort,
+          context.l10n.targetAddress,
+          context.l10n.targetPort,
         ].indexed) ...[
           Text(label),
           OsmiumField(

@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:osmium_mac/core/strings.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:osmium_mac/app.dart';
 import 'package:osmium_mac/core/models/osmium_settings.dart';
@@ -22,20 +23,57 @@ import 'package:osmium_mac/ui/widgets/osmium_card.dart';
 void main() {
   test('language settings persist and placeholders preserve user text', () {
     expect(OsmiumSettings.fromJson({}).languagePreference, AppLanguage.system);
-    final saved = OsmiumSettings(languagePreference: AppLanguage.en).toJson();
-    expect(OsmiumSettings.fromJson(saved).languagePreference, AppLanguage.en);
-    for (final entry in englishStrings.entries) {
-      final pattern = RegExp(r'\{\d+\}');
-      expect(
-        pattern.allMatches(entry.key).map((m) => m[0]),
-        unorderedEquals(pattern.allMatches(entry.value).map((m) => m[0])),
-        reason: entry.key,
-      );
+    final saved = OsmiumSettings(languagePreference: AppLanguage.parse('en'))
+        .toJson();
+    expect(
+      OsmiumSettings.fromJson(saved).languagePreference,
+      AppLanguage.parse('en'),
+    );
+    expect(AppLanguage.parse('unknown'), AppLanguage.system);
+    expect(
+      AppLanguage.system.resolve(const [Locale('zh', 'TW')]),
+      const Locale('zh'),
+    );
+    expect(
+      AppLanguage.system.resolve(const [Locale('xx')]),
+      const Locale('en'),
+    );
+    for (final locale in AppLocalizations.supportedLocales) {
+      final tag = locale.toLanguageTag();
+      final preference = AppLanguage.parse(tag);
+      expect(preference.name, tag);
+      expect(preference.resolve(const []), locale);
+      expect(languageName(locale), isNotEmpty);
     }
-    useEnglish = true;
-    expect(tr('设置'), 'Settings');
-    expect(tr('删除「{0}」？', ['设置{0}']), 'Delete “设置{0}”?');
-    useEnglish = false;
+    addTearDown(() => setAppLocale(const Locale('zh')));
+    setAppLocale(const Locale('en'));
+    expect(appStrings.settings, 'Settings');
+    expect(appStrings.deleteItemPrompt('设置{0}'), 'Delete “设置{0}”?');
+    setAppLocale(const Locale('zh'));
+    expect(appStrings.deleteItemPrompt('Settings{0}'), '删除「Settings{0}」？');
+  });
+
+  test('desktop catalogs have matching messages and placeholders', () {
+    Map<String, dynamic> read(String tag) =>
+        jsonDecode(File('lib/l10n/app_$tag.arb').readAsStringSync())
+            as Map<String, dynamic>;
+    final template = read('en');
+    final keys = template.keys.where((key) => !key.startsWith('@'));
+    final pattern = RegExp(r'\{(\w+)\}');
+    for (final locale in AppLocalizations.supportedLocales) {
+      final catalog = read(locale.toString());
+      expect(
+        catalog.keys.where((k) => !k.startsWith('@')),
+        unorderedEquals(keys),
+      );
+      for (final key in keys) {
+        expect(
+          pattern.allMatches(catalog[key]).map((m) => m[1]),
+          unorderedEquals(pattern.allMatches(template[key]).map((m) => m[1])),
+          reason: '$locale / $key',
+        );
+      }
+    }
   });
 
   test('LAN results require an Osmium reply for this search', () {
@@ -159,12 +197,12 @@ void main() {
     tester,
   ) async {
     final previousLanguage = windowLanguage.value;
-    final previousEnglish = useEnglish;
+    final previousLocale = Locale(appStrings.localeName);
     addTearDown(() {
       windowLanguage.value = previousLanguage;
-      useEnglish = previousEnglish;
+      setAppLocale(previousLocale);
     });
-    windowLanguage.value = AppLanguage.en;
+    windowLanguage.value = AppLanguage.parse('en');
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       const MethodChannel('appkit_ui_element_colors'),
       (call) async => {'hueComponent': 0.6085324903200698},
@@ -197,16 +235,25 @@ void main() {
         ),
       ),
     );
+    updateWindowLanguage('zh');
+    await tester.pumpAndSettle();
+    expect(find.text('搜索设备'), findsOneWidget);
+    expect(appStrings.searchDevices, '搜索设备');
+    updateWindowLanguage('en');
+    await tester.pumpAndSettle();
+    expect(find.text('Search devices'), findsOneWidget);
     for (final expected in [
       'No LAN devices found',
       'Search failed',
       'Studio PC',
     ]) {
-      await tester.tap(find.widgetWithText(OsmiumButton, tr('搜索设备')));
+      await tester.tap(
+        find.widgetWithText(OsmiumButton, appStrings.searchDevices),
+      );
       await tester.pumpAndSettle();
       expect(find.textContaining(expected), findsOneWidget);
     }
-    await tester.tap(find.text(tr('开始协助')));
+    await tester.tap(find.text(appStrings.connectDevice));
     expect(selected, ShellDestination.connect);
   });
 }

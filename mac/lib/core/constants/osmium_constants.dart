@@ -144,7 +144,7 @@ class OsmiumErrorCode {
   static const int oauthNotConfigured = 5007;
 }
 
-String get reverseSessionMessage => tr("无法连接到本机当前的主控设备，请先断开该会话。");
+String get reverseSessionMessage => appStrings.reverseControlPrompt;
 
 class WinKeySpec {
   const WinKeySpec({

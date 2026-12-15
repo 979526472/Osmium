@@ -56,7 +56,7 @@ class FileTransferWindows {
     try {
       return await _native.invokeMethod<bool>('openFileTransferWindow', {
             'port': name,
-            'title': tr("文件传输 · {0}", [request.targetDeviceName]),
+            'title': appStrings.fileTransferTitle(request.targetDeviceName),
           }) ??
           false;
     } finally {

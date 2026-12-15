@@ -107,9 +107,9 @@ class _ClipboardSessionStatusState extends State<ClipboardSessionStatus> {
     final label = running && progress.total > 0
         ? _sizePair(progress.bytes, progress.total)
         : switch (phase) {
-            'synced' => tr("文件传输完成"),
-            'failed' => tr("文件传输失败"),
-            _ => tr("剪贴板同步状态"),
+            'synced' => context.l10n.fileTransferComplete,
+            'failed' => context.l10n.fileTransferFailed,
+            _ => context.l10n.clipboardSync,
           };
     return OverlayPortal(
       controller: _portal,
@@ -141,7 +141,7 @@ class _ClipboardSessionStatusState extends State<ClipboardSessionStatus> {
         child: TapRegion(
           groupId: _anchor,
           child: Semantics(
-            label: tr("剪贴板同步状态"),
+            label: context.l10n.clipboardSync,
             child: OsmiumToolbarButton(
               label: label,
               onPressed: _toggleDetails,
@@ -205,7 +205,7 @@ class _ClipboardSessionStatusState extends State<ClipboardSessionStatus> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 8,
         children: [
-          Text(tr("剪贴板同步状态"), style: TextStyle(fontWeight: FontWeight.w600)),
+          Text(context.l10n.clipboardSync, style: TextStyle(fontWeight: FontWeight.w600)),
           Text(_fileLabel() ?? _contentLabel()),
           if (entries.isNotEmpty)
             SizedBox(
@@ -272,7 +272,7 @@ class _ClipboardSessionStatusState extends State<ClipboardSessionStatus> {
               secondary: true,
               controlSize: ControlSize.small,
               onPressed: _choosing ? null : () => _pasteFiles(offer),
-              child: Text(tr("选择保存位置")),
+              child: Text(context.l10n.chooseSaveLocation),
             ),
         ],
       ),
@@ -284,26 +284,26 @@ class _ClipboardSessionStatusState extends State<ClipboardSessionStatus> {
     final name = clipboard.pendingFileOfferName?.replaceAll(_nameControls, ' ');
     return switch (clipboard.fileStatus) {
       (phase: 'offered', incoming: true, file: _) =>
-        name == null ? tr("文件已准备好粘贴") : tr("文件：{0} 已准备好粘贴", [name]),
-      (phase: 'offered', incoming: false, file: _) => tr("等待对方粘贴文件"),
-      (phase: 'transferring', incoming: _, file: _) => tr("正在传输剪贴板文件"),
-      (phase: 'synced', incoming: _, file: _) => tr("文件传输完成"),
-      (phase: 'failed', incoming: _, file: _) => tr("文件传输失败"),
+        name == null ? appStrings.fileReadyToPaste : appStrings.clipboardReadyToPaste(name),
+      (phase: 'offered', incoming: false, file: _) => appStrings.waitingForTheOtherDeviceToPaste,
+      (phase: 'transferring', incoming: _, file: _) => appStrings.transferringClipboardFiles,
+      (phase: 'synced', incoming: _, file: _) => appStrings.fileTransferComplete,
+      (phase: 'failed', incoming: _, file: _) => appStrings.fileTransferFailed,
       _ => null,
     };
   }
 
   String _contentLabel() {
-    if (widget.paused) return tr("剪贴板同步已暂停");
+    if (widget.paused) return appStrings.clipboardSyncPaused;
     return switch (widget.clipboard.contentStatus) {
-      (phase: 'tooLarge', incoming: _, file: _) => tr("剪贴板过大，无法粘贴"),
-      (phase: 'transferring', incoming: _, file: _) => tr("正在同步剪贴板"),
-      (phase: 'synced', incoming: true, file: _) => tr("剪贴板已从被控端同步"),
-      (phase: 'synced', incoming: false, file: _) => tr("剪贴板已同步至被控端"),
-      (phase: 'failed', incoming: _, file: _) => tr("剪贴板同步失败"),
-      (phase: 'paused', incoming: _, file: _) => tr("剪贴板同步已暂停"),
-      (phase: 'cancelled', incoming: _, file: _) => tr("剪贴板同步已取消"),
-      _ => tr("剪贴板未同步"),
+      (phase: 'tooLarge', incoming: _, file: _) => appStrings.clipboardTooLargeToPaste,
+      (phase: 'transferring', incoming: _, file: _) => appStrings.syncingClipboard,
+      (phase: 'synced', incoming: true, file: _) => appStrings.clipboardSyncedFromHost,
+      (phase: 'synced', incoming: false, file: _) => appStrings.clipboardSyncedToHost,
+      (phase: 'failed', incoming: _, file: _) => appStrings.clipboardSyncFailed,
+      (phase: 'paused', incoming: _, file: _) => appStrings.clipboardSyncPaused,
+      (phase: 'cancelled', incoming: _, file: _) => appStrings.clipboardSyncCanceled,
+      _ => appStrings.clipboardTransferFailed,
     };
   }
 

@@ -69,10 +69,7 @@ class _LocalAccessCardState extends State<LocalAccessCard> {
         Future<void> copy() async {
           await Clipboard.setData(
             ClipboardData(
-              text: tr("Osmium设备ID: {0} | 远控代码: {1}", [
-                DeviceIdentity.formatDeviceId(id),
-                code,
-              ]),
+              text: context.l10n.shareDeviceCredentials(DeviceIdentity.formatDeviceId(id), code),
             ),
           );
           final version = ++_copyVersion;
@@ -90,7 +87,7 @@ class _LocalAccessCardState extends State<LocalAccessCard> {
           spacing: 6,
           children: [
             OsmiumText(
-              tr("本设备ID"),
+              context.l10n.deviceId,
               style: TextStyle(fontSize: 12, color: secondary),
             ),
             OsmiumText(
@@ -113,7 +110,7 @@ class _LocalAccessCardState extends State<LocalAccessCard> {
               _Pill(
                 children: [
                   OsmiumText(
-                    tr("验证方式："),
+                    context.l10n.verificationLabel,
                     style: TextStyle(fontSize: 13, color: secondary),
                   ),
                   Expanded(
@@ -121,9 +118,9 @@ class _LocalAccessCardState extends State<LocalAccessCard> {
                       value: method,
                       onChanged: host.streaming ? null : setMethod,
                       options: {
-                        0: tr("临时验证码直连"),
-                        1: tr("验证码 + 本机确认"),
-                        2: tr("使用固定安全代码"),
+                        0: context.l10n.temporaryCode,
+                        1: context.l10n.codeConfirmation,
+                        2: context.l10n.fixedSecurityCode,
                       },
                     ),
                   ),
@@ -132,7 +129,7 @@ class _LocalAccessCardState extends State<LocalAccessCard> {
               _Pill(
                 children: [
                   OsmiumText(
-                    tr("验证码："),
+                    context.l10n.code,
                     style: TextStyle(fontSize: 13, color: secondary),
                   ),
                   Expanded(
@@ -149,7 +146,7 @@ class _LocalAccessCardState extends State<LocalAccessCard> {
                     icon: visible
                         ? CupertinoIcons.eye_slash
                         : CupertinoIcons.eye,
-                    tooltip: visible ? tr("隐藏验证码") : tr("显示验证码"),
+                    tooltip: visible ? context.l10n.hideCode : context.l10n.showCode,
                     onPressed: canShare
                         ? () => setState(() {
                             _visible = !visible;
@@ -159,7 +156,7 @@ class _LocalAccessCardState extends State<LocalAccessCard> {
                   ),
                   _PillIcon(
                     icon: CupertinoIcons.arrow_clockwise,
-                    tooltip: tr("刷新验证码"),
+                    tooltip: context.l10n.refreshCode,
                     onPressed: canShare && method != 2
                         ? host.refreshCode
                         : null,
@@ -173,7 +170,7 @@ class _LocalAccessCardState extends State<LocalAccessCard> {
           controlSize: ControlSize.large,
           secondary: true,
           onPressed: canShare ? copy : null,
-          child: OsmiumText(_copied ? tr("已复制 ✓") : tr("复制并分享")),
+          child: OsmiumText(_copied ? context.l10n.copied : context.l10n.copyShare),
         );
 
         return OsmiumCard(
@@ -185,18 +182,18 @@ class _LocalAccessCardState extends State<LocalAccessCard> {
               Row(
                 children: [
                   OsmiumText(
-                    tr("本设备"),
+                    context.l10n.thisDevice,
                     style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(width: 16),
-                  OsmiumText(tr("允许他人远程协助"), style: TextStyle(fontSize: 13)),
+                  OsmiumText(context.l10n.allowRemoteAssist, style: TextStyle(fontSize: 13)),
                   const SizedBox(width: 10),
                   GlassFocus(
                     onActivate: toggle == null
                         ? null
                         : () => toggle(!host.enabled),
                     child: Semantics(
-                      label: tr("允许他人远程协助"),
+                      label: context.l10n.allowRemoteAssist,
                       child: OsmiumSwitch(
                         value: host.enabled,
                         onChanged: toggle,

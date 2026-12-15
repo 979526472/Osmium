@@ -65,7 +65,7 @@ class PortMappingClient {
       final payload = Uint8List(2 + bytes.length)..setAll(2, bytes);
       ByteData.sublistView(payload).setUint16(0, rule.target, Endian.little);
       if (!await _send(_allow, listener.id, payload)) {
-        fail(tr("对端不支持端口映射，或当前传输通道不可用。"));
+        fail(appStrings.portMappingUnsupported);
         return;
       }
       final result = await listener.approved.future.timeout(
@@ -73,7 +73,7 @@ class PortMappingClient {
       );
       if (!current()) return;
       if (result != 0) {
-        fail(result == 1 ? tr("被控端拒绝了此映射。") : tr("被控端暂时无法启用此映射。"));
+        fail(result == 1 ? appStrings.theRemoteDeviceDeclinedThisMapping : appStrings.portMappingUnavailable);
         return;
       }
       final socket = await ServerSocket.bind(
@@ -94,14 +94,14 @@ class PortMappingClient {
           }
           unawaited(_forward(listener, client));
         },
-        onError: (Object e) => fail(tr("本地监听失败。")),
-        onDone: () => fail(tr("本地监听已关闭。")),
+        onError: (Object e) => fail(appStrings.localListenerFailed),
+        onDone: () => fail(appStrings.localListenerClosed),
       );
       changed();
     } on TimeoutException {
-      fail(tr("等待确认超时。"));
+      fail(appStrings.confirmationTimedOut);
     } on SocketException {
-      fail(tr("无法监听本地端口，请检查端口是否已被占用。"));
+      fail(appStrings.localPortListenFailed);
     }
   }
 

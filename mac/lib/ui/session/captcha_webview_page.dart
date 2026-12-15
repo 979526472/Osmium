@@ -89,7 +89,7 @@ class _CaptchaWebViewPageState extends State<CaptchaWebViewPage> {
       _captchaUri.toString(),
     );
     if (!opened && mounted && !_completed) {
-      setState(() => _error = tr("无法打开浏览器"));
+      setState(() => _error = appStrings.couldNotOpenBrowser);
     }
   }
 
@@ -141,7 +141,7 @@ class _CaptchaWebViewPageState extends State<CaptchaWebViewPage> {
   Future<void> _pollOnce() async {
     if (_polling || _completed || !mounted) return;
     if (DateTime.now().isAfter(_deadline)) {
-      _fail(tr("验证已失效，请重试"));
+      _fail(appStrings.verificationExpiredPleaseTryAgain);
       return;
     }
 
@@ -166,7 +166,7 @@ class _CaptchaWebViewPageState extends State<CaptchaWebViewPage> {
       } else if (res.isPending) {
         if (elapsed.elapsed >= _longPollThreshold) delay = Duration.zero;
       } else if (res.httpStatusCode != 0) {
-        _fail(res.message.isNotEmpty ? res.message : tr("验证已失效"));
+        _fail(res.message.isNotEmpty ? res.message : appStrings.verificationExpired);
       }
     } finally {
       _polling = false;
@@ -192,12 +192,12 @@ class _CaptchaWebViewPageState extends State<CaptchaWebViewPage> {
 
   @override
   Widget build(BuildContext context) => OsmiumPage(
-    title: tr("安全验证"),
+    title: context.l10n.securityVerification,
     actions: [
       OsmiumButton(
         secondary: true,
         onPressed: () => Navigator.of(context).pop(),
-        child: OsmiumText(tr("取消")),
+        child: OsmiumText(context.l10n.actionCancel),
       ),
     ],
     body: Stack(
@@ -210,12 +210,12 @@ class _CaptchaWebViewPageState extends State<CaptchaWebViewPage> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                OsmiumText(tr("在浏览器中完成验证后，Osmium 会继续登录。")),
+                OsmiumText(context.l10n.browserVerificationHint),
                 const SizedBox(height: 12),
                 OsmiumButton(
                   controlSize: ControlSize.regular,
                   onPressed: _openCaptchaInBrowser,
-                  child: OsmiumText(tr("打开验证页面")),
+                  child: OsmiumText(context.l10n.openVerificationPage),
                 ),
               ],
             ),

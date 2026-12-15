@@ -121,7 +121,7 @@ class MacUpdate {
       path: '/api/update',
       queryParameters: {
         'platform': linux ? 'linux' : 'macos',
-        'lang': useEnglish ? 'en-US' : 'zh-CN',
+        'lang': appStrings.localeName == 'zh' ? 'zh-CN' : 'en-US',
         if (architecture != null) 'arch': architecture,
       },
     );

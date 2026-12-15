@@ -6,6 +6,7 @@ import 'package:macos_ui/macos_ui.dart';
 import 'package:osmium_network/lan_client.dart';
 import 'package:osmium_network/lan_network.dart';
 
+import '../../core/strings.dart';
 import '../../services/network/lan_host_service.dart';
 import '../../services/network/lan_media.dart';
 import '../../services/session/remote_session_controller.dart';
@@ -29,7 +30,7 @@ Future<bool> showLanPairing(
     dismissOn: closed,
     builder: (ctx) => MacosAlertDialog(
       appIcon: const Image(image: AssetImage('assets/images/osmium_logo.png'), width: 48, height: 48),
-      title: OsmiumText(incoming ? '收到局域网配对请求' : '等待电脑确认配对'),
+      title: OsmiumText(incoming ? context.l10n.lanIncoming : context.l10n.lanVerify),
       message: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -43,7 +44,7 @@ Future<bool> showLanPairing(
             ),
           ),
           OsmiumText(
-            incoming ? '配对后，此设备可通过局域网访问本机。仅当主控端显示相同的配对码时才允许。' : '请在被控电脑上核对配对码并允许。配对码不一致时请取消。',
+            incoming ? context.l10n.lanIncomingHint : context.l10n.lanVerifyHint,
             textAlign: TextAlign.center,
           ),
         ],
@@ -51,14 +52,14 @@ Future<bool> showLanPairing(
       primaryButton: PushButton(
         controlSize: ControlSize.large,
         onPressed: () => Navigator.of(ctx).pop(incoming),
-        child: OsmiumText(incoming ? '配对码一致，允许配对' : '取消配对'),
+        child: OsmiumText(incoming ? context.l10n.lanAllow : context.l10n.lanReject),
       ),
       secondaryButton: incoming
           ? PushButton(
               controlSize: ControlSize.large,
               secondary: true,
               onPressed: () => Navigator.of(ctx).pop(false),
-              child: const OsmiumText('拒绝'),
+              child: OsmiumText(context.l10n.deny),
             )
           : null,
     ),
@@ -173,15 +174,15 @@ class _LanDevicesPageState extends State<LanDevicesPage> {
     if (!mounted) return;
     _paired[paired.fingerprint] = paired;
     _found[paired.fingerprint] = paired;
-    OsmiumToast.show(context, '配对成功');
+    OsmiumToast.show(context, context.l10n.lanSuccess);
   });
 
   Future<void> _forget(String name, Future<void> Function() remove) => _perform(() async {
     if (await showOsmiumConfirm(
           context,
-          title: '移除「$name」？',
-          message: '下次连接需要重新配对。',
-          confirmLabel: '移除',
+          title: context.l10n.removeItemPrompt(name),
+          message: context.l10n.lanForgetHint,
+          confirmLabel: context.l10n.actionRemove,
           destructive: true,
         ) &&
         mounted) {
@@ -223,10 +224,10 @@ class _LanDevicesPageState extends State<LanDevicesPage> {
     final shell = ShellScope.of(context);
     final disabled = _busy || shell.sessionOpen || widget.service.host.streaming;
     final state = saved == null
-        ? '未配对'
+        ? context.l10n.lanNotPaired
         : _found.containsKey(pin)
-        ? '已配对'
-        : '未发现，可尝试直连';
+        ? context.l10n.lanSaved
+        : context.l10n.lanDirectHint;
     return _device(target.name, '${target.endpoint} - $state', [
       if (saved != null)
         OsmiumButton(
@@ -237,7 +238,7 @@ class _LanDevicesPageState extends State<LanDevicesPage> {
                   await _client.forget(saved);
                   _paired.remove(pin);
                 }),
-          child: const OsmiumText('取消配对'),
+          child: OsmiumText(context.l10n.lanReject),
         ),
       const SizedBox(width: 8),
       OsmiumButton(
@@ -256,7 +257,7 @@ class _LanDevicesPageState extends State<LanDevicesPage> {
                   );
                 }
               },
-        child: OsmiumText(saved == null ? '配对' : '连接'),
+        child: OsmiumText(saved == null ? context.l10n.lanPair : context.l10n.connect),
       ),
     ]);
   }
@@ -272,7 +273,7 @@ class _LanDevicesPageState extends State<LanDevicesPage> {
           ..._found.values.where((p) => !_paired.containsKey(p.fingerprint)),
         ];
         return OsmiumPage(
-          title: '局域网设备',
+          title: context.l10n.localNetworkDevices,
           children: [
             OsmiumCard(
               child: Column(
@@ -281,19 +282,19 @@ class _LanDevicesPageState extends State<LanDevicesPage> {
                 children: [
                   Row(
                     children: [
-                      const Expanded(
-                        child: OsmiumText('附近和已配对的电脑', style: TextStyle(fontWeight: FontWeight.w600)),
+                      Expanded(
+                        child: OsmiumText(context.l10n.lanNearbyAndPaired, style: const TextStyle(fontWeight: FontWeight.w600)),
                       ),
                       OsmiumButton(
                         secondary: true,
                         onPressed: _busy || _scanning ? null : _refresh,
-                        child: OsmiumText(_scanning ? '正在探测' : '重新探测'),
+                        child: OsmiumText(_scanning ? context.l10n.lanScanning : context.l10n.lanSearch),
                       ),
                     ],
                   ),
                   if (_error != null) OsmiumText(_error!),
                   if (devices.isEmpty && !_scanning && _error == null)
-                    const OsmiumText('未发现电脑，请在对方电脑上开启局域网控制，或手动输入局域网地址。'),
+                    OsmiumText(context.l10n.lanNoPeers),
                   for (final device in devices) _peer(device),
                   Row(
                     spacing: 8,
@@ -301,7 +302,7 @@ class _LanDevicesPageState extends State<LanDevicesPage> {
                       Expanded(
                         child: OsmiumField(
                           controller: _address,
-                          placeholder: '电脑的局域网IPv4地址',
+                          placeholder: context.l10n.lanAddress,
                           inputFormatters: [LengthLimitingTextInputFormatter(15)],
                         ),
                       ),
@@ -309,7 +310,7 @@ class _LanDevicesPageState extends State<LanDevicesPage> {
                         width: 90,
                         child: OsmiumField(
                           controller: _port,
-                          placeholder: '端口',
+                          placeholder: context.l10n.lanPort,
                           inputFormatters: [
                             FilteringTextInputFormatter.digitsOnly,
                             LengthLimitingTextInputFormatter(5),
@@ -319,7 +320,7 @@ class _LanDevicesPageState extends State<LanDevicesPage> {
                       OsmiumButton(
                         secondary: true,
                         onPressed: _busy ? null : _probe,
-                        child: const OsmiumText('探测'),
+                        child: OsmiumText(context.l10n.lanProbe),
                       ),
                     ],
                   ),
@@ -332,24 +333,24 @@ class _LanDevicesPageState extends State<LanDevicesPage> {
                 spacing: 12,
                 children: [
                   SwitchRow(
-                    title: '允许局域网设备控制本机',
+                    title: context.l10n.lanAllowControl,
                     caption: service.enabled && !service.host.enabled
-                        ? '请先开启本机远程控制并完成系统授权。'
-                        : '开启后，附近设备可请求配对。核对配对码并允许后才能连接。',
+                        ? context.l10n.lanEnableHostFirst
+                        : context.l10n.lanControlHint,
                     value: service.enabled,
                     onChanged: service.busy || service.host.streaming ? null : service.setEnabled,
                   ),
                   if (service.error != null) OsmiumText(service.error!),
                   if (service.controllers.isNotEmpty)
-                    const OsmiumText('已授权的主控设备', style: TextStyle(fontWeight: FontWeight.w600)),
+                    OsmiumText(context.l10n.lanAuthorized, style: const TextStyle(fontWeight: FontWeight.w600)),
                   for (final entry in service.controllers.entries)
-                    _device(entry.value, '仅允许控制本机', [
+                    _device(entry.value, context.l10n.lanHostOnly, [
                       OsmiumButton(
                         secondary: true,
                         onPressed: _busy || service.busy || service.host.streaming
                             ? null
                             : () => _forget(entry.value, () => service.revoke(entry.key)),
-                        child: const OsmiumText('撤销授权'),
+                        child: OsmiumText(context.l10n.lanRevoke),
                       ),
                     ]),
                 ],

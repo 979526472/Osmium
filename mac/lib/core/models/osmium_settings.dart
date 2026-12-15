@@ -686,11 +686,7 @@ class OsmiumSettings {
       hostRememberAuthorization: json['hostRememberAuthorization'] == true,
       hostAllowRemotePower: json['hostAllowRemotePower'] == true,
       osdLevel: enumAt(OsdLevel.values, json['osdLevel'], OsdLevel.compact),
-      languagePreference:
-          AppLanguage.values
-              .where((l) => l.name == json['languagePreference'])
-              .firstOrNull ??
-          AppLanguage.system,
+      languagePreference: AppLanguage.parse(json['languagePreference']),
       themePreference: enumAt(
         ThemePreference.values,
         json['themePreference'],

@@ -63,12 +63,12 @@ void fileTransferWindowMain(List<String> args) {
                       children: [
                         if (waiting) const CupertinoActivityIndicator(),
                         Text(
-                          waiting ? tr("正在准备文件传输…") : tr("无法打开文件传输窗口，请关闭后重试。"),
+                          waiting ? appStrings.preparingFileTransfer : appStrings.closeTheFileTransferWindowAndTryAgain,
                         ),
                         OsmiumButton(
                           secondary: true,
                           onPressed: closeFileTransferWindow,
-                          child: Text(waiting ? tr("取消") : tr("关闭")),
+                          child: Text(waiting ? appStrings.actionCancel : appStrings.off),
                         ),
                       ],
                     ),
@@ -101,8 +101,8 @@ void sessionWindowMain(List<String> args) {
                     color: const Color(0xFF000000),
                     child: SessionConnectionPanel(
                       message: waiting
-                          ? tr("正在准备远程连接…")
-                          : tr("远控窗口未能取得连接资料，请关闭后重新连接。"),
+                          ? appStrings.preparingRemoteConnection
+                          : appStrings.sessionLoadFailed,
                       failed: !waiting,
                       onClose: closeSessionWindow,
                     ),

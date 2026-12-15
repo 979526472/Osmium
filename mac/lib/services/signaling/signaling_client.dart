@@ -282,7 +282,7 @@ class QuickLaunchStartResponseEvent {
 // The existing signaling protocol forwards the peer profile and challenge.
 const fileWorkspacePurpose = 'file-workspace-v1';
 const fileWorkspaceChallengePrefix = '$fileWorkspacePurpose:';
-String get fileWorkspaceP2pFailure => tr("无法建立 P2P 直连。文件传输仅支持 P2P。");
+String get fileWorkspaceP2pFailure => appStrings.fileDirectConnectionFailed;
 
 bool isFileWorkspaceRequest(Map<String, dynamic> message) {
   final profile = message['requestedProfile'];
@@ -295,7 +295,7 @@ class IncomingConnectEvent {
       clientId = DeviceIdentity.normalizeDeviceId(
         json['clientDeviceId'] as String? ?? '',
       ),
-      clientName = json['clientName'] as String? ?? tr("远程设备"),
+      clientName = json['clientName'] as String? ?? appStrings.remoteDevice,
       controllerUserId = json['controllerUserId'] as String?,
       controllerUserName = json['controllerUserName'] as String?,
       controllerDeviceName = json['controllerDeviceName'] as String?,
@@ -1541,7 +1541,7 @@ class SignalingClient {
           sid,
           root['peerOffline'] == true
               ? peerOfflineReason
-              : (root['reason'] ?? tr("会话已结束")).toString(),
+              : (root['reason'] ?? appStrings.sessionEnded).toString(),
         ));
         break;
 
