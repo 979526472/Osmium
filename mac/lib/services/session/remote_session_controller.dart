@@ -50,6 +50,7 @@ class SessionConnectRequest {
   const SessionConnectRequest({
     required this.targetDeviceId,
     required this.targetDeviceName,
+    this.quickLaunch,
     this.lanPeer,
     this.accessCode = '',
     this.sameAccount = false,
@@ -65,6 +66,7 @@ class SessionConnectRequest {
 
   final String targetDeviceId;
   final String targetDeviceName;
+  final QuickLaunchAppDto? quickLaunch;
   final LanPeer? lanPeer;
   final String accessCode;
   final bool sameAccount;
@@ -676,6 +678,12 @@ class RemoteSessionController extends ChangeNotifier {
     _emitToast(
       appStrings.windowsFrameRateLimit(limit.requested, limit.max),
     );
+  }
+
+  void showQuickLaunchProgress(String title, String stage, {bool failed = false}) {
+    if (_disposed) return;
+    _errorMessage = failed ? stage : null;
+    _setPhase(failed ? SessionPhase.failed : SessionPhase.idle, failed ? stage : '$title\n$stage');
   }
 
   void _setPhase(SessionPhase next, String label) {

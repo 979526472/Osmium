@@ -62,6 +62,7 @@ class SessionConnectRequest {
   const SessionConnectRequest({
     required this.targetDeviceId,
     required this.targetDeviceName,
+    this.quickLaunch,
     this.lanPeer,
     this.accessCode = '',
     this.sameAccount = false,
@@ -75,8 +76,20 @@ class SessionConnectRequest {
     this.extendedDisplayPhysicalHeightMm = 0,
   });
 
+  factory SessionConnectRequest.forQuickLaunch(
+    QuickLaunchAppDto item,
+    AccountDeviceDto? device,
+  ) => SessionConnectRequest(
+    targetDeviceId: item.deviceId,
+    targetDeviceName: device?.displayName ?? item.deviceName,
+    sameAccount: true,
+    viewOnly: device?.allowInput == false,
+    quickLaunch: item,
+  );
+
   final String targetDeviceId;
   final String targetDeviceName;
+  final QuickLaunchAppDto? quickLaunch;
   final LanPeer? lanPeer;
   final String accessCode;
   final bool sameAccount;
@@ -622,6 +635,13 @@ class RemoteSessionController extends ChangeNotifier {
   void _emitToast(String msg) {
     _toastMessage = msg;
     notifyListeners();
+  }
+
+  void showQuickLaunchProgress(String title, String stage, {bool failed = false}) {
+    if (_disposed) return;
+    _hostName = title;
+    _errorMessage = failed ? stage : null;
+    _setPhase(failed ? SessionPhase.failed : SessionPhase.idle, stage);
   }
 
   void _setPhase(SessionPhase next, String label) {

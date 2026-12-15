@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import '../../core/constants/osmium_constants.dart';
@@ -8,6 +9,17 @@ import '../network/wake_on_lan_service.dart';
 import '../signaling/signaling_client.dart';
 import 'host_session_controller.dart';
 
+class _HostedLaunch {
+  _HostedLaunch(this.id, this.peer, this.user);
+  final String id;
+  final String peer;
+  final String user;
+  final key = DeviceIdentity.generateDeviceSecret();
+  Timer? deadline;
+  String? sessionId;
+  bool ready = false;
+}
+
 class HostAccountActions {
   HostAccountActions(
     this._signaling,
@@ -16,7 +28,10 @@ class HostAccountActions {
     this._settings,
     this._userId,
     this._deviceId,
-  );
+  ) {
+    _host.onDesktopStarted = _desktopStarted;
+    _host.onDesktopEnded = _desktopEnded;
+  }
 
   final SignalingClient _signaling;
   final PlatformBridge _platform;
@@ -25,12 +40,49 @@ class HostAccountActions {
   final String? Function() _userId;
   final String Function() _deviceId;
   final _seen = <String, DateTime>{};
-  (String, String)? _launch;
+  _HostedLaunch? _launch;
   bool _disposed = false;
 
   void dispose() {
     _disposed = true;
+    _host.onDesktopStarted = null;
+    _host.onDesktopEnded = null;
+    cancelLaunch();
+  }
+
+  void cancelLaunch() {
+    final launch = _launch;
+    if (launch != null) _finishLaunch(launch);
+  }
+
+  void _finishLaunch(_HostedLaunch launch) {
+    if (!identical(_launch, launch)) return;
     _launch = null;
+    launch.deadline?.cancel();
+    unawaited(_platform.endQuickLaunch(launch.key));
+  }
+
+  void _desktopStarted(IncomingConnectEvent request) {
+    final launch = _launch;
+    if (launch == null) return;
+    if (!launch.ready || !request.sameAccountVerified || request.clientId != launch.peer ||
+        _userId()?.toLowerCase() != launch.user.toLowerCase()) {
+      _finishLaunch(launch);
+      return;
+    }
+    launch.deadline?.cancel();
+    launch.sessionId = request.sessionId;
+  }
+
+  void _desktopEnded(String sessionId, bool interrupted) {
+    final launch = _launch;
+    if (launch == null || launch.sessionId != sessionId) return;
+    launch.sessionId = null;
+    if (interrupted) {
+      launch.deadline = Timer(const Duration(seconds: 15), () => _finishLaunch(launch));
+    } else {
+      _finishLaunch(launch);
+    }
   }
 
   bool _authorized(String requester) =>
@@ -52,12 +104,20 @@ class HostAccountActions {
 
   Future<void> handle(Map<String, dynamic> command) async {
     final requester = (command['requesterUserId'] ?? '').toString();
-    if (!_authorized(requester)) return;
     final peer = DeviceIdentity.normalizeDeviceId(
       (command['requesterDeviceId'] ?? '').toString(),
     );
     final type = command['type'];
     if (type is! String) return;
+    if (type == 'quick_launch_cancel') {
+      final launch = _launch;
+      if (launch != null && launch.peer == peer && launch.id == command['requestId'] &&
+          _authorized(launch.user)) {
+        _finishLaunch(launch);
+      }
+      return;
+    }
+    if (!_authorized(requester)) return;
     final issued = command['issuedAt'];
     final stale =
         issued is int &&
@@ -116,13 +176,9 @@ class HostAccountActions {
     if (peer.length < 6 || peer.length > 12 || id.isEmpty || id.length > 128) {
       return;
     }
-    if (type == 'quick_launch_cancel') {
-      if (_launch == (id, peer)) _launch = null;
-      return;
-    }
-    void reply(Map<String, dynamic> payload) {
-      if (!_authorized(requester)) return;
-      _signaling.sendJson({
+    bool reply(Map<String, dynamic> payload) {
+      if (!_authorized(requester)) return false;
+      return _signaling.sendJson({
         'type': '${type.substring(0, type.length - 4)}_res',
         'requestId': id,
         'requesterDeviceId': peer,
@@ -159,10 +215,10 @@ class HostAccountActions {
             return fail(OsmiumErrorCode.concurrentOperation, 'HOST_BUSY');
           }
           if (!_first('launch:$peer:$id')) return;
-          _launch = (id, peer);
+          final launch = _launch = _HostedLaunch(id, peer, requester);
           try {
             final resolved = await _resolve(path, await _roots());
-            if (!_authorized(requester) || _launch != (id, peer)) return;
+            if (!_authorized(requester) || !identical(_launch, launch)) return;
             if (_host.isControllingDevice(peer)) {
               return fail(OsmiumErrorCode.reverseSession, '');
             }
@@ -173,13 +229,16 @@ class HostAccountActions {
             if (resolved == null || !resolved.toLowerCase().endsWith('.app')) {
               return fail(missing, 'BINARY_NOT_FOUND');
             }
-            reply({'status': 'launching', 'ok': true, 'code': 0});
-            final pid = await _platform.launchApplication(resolved);
-            if (_launch != (id, peer)) return;
+            if (!reply({'status': 'launching', 'ok': true, 'code': 0})) return;
+            final pid = await _platform.launchApplication(resolved, launchKey: launch.key)
+                .timeout(const Duration(seconds: 35), onTimeout: () => null);
+            if (!identical(_launch, launch)) return;
             if (pid == null || pid <= 0) return fail(missing, 'LAUNCH_FAILED');
-            reply({'status': 'ready', 'ok': true, 'code': 0, 'pid': pid});
+            if (!reply({'status': 'ready', 'ok': true, 'code': 0, 'pid': pid})) return;
+            launch.ready = true;
+            launch.deadline = Timer(const Duration(minutes: 1), () => _finishLaunch(launch));
           } finally {
-            if (_launch == (id, peer)) _launch = null;
+            if (!launch.ready) _finishLaunch(launch);
           }
       }
     } on FileSystemException {

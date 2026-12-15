@@ -257,7 +257,60 @@ private final class InputEvents: NSObject, FlutterStreamHandler {
   }
 }
 
+private final class QuickLaunchApplication {
+  let key: String
+  private var owned: NSRunningApplication?
+  private var stopped = false
+
+  init(_ key: String) {
+    self.key = key
+  }
+
+  func open(_ url: URL, result: @escaping FlutterResult) {
+    let workspace = NSWorkspace.shared
+    let existing = Set(workspace.runningApplications.map(\.processIdentifier))
+    let target = url.resolvingSymlinksInPath().standardizedFileURL.path
+    workspace.openApplication(at: url, configuration: .init()) { app, _ in
+      DispatchQueue.main.async {
+        guard let app, !app.isTerminated,
+              app.bundleURL?.resolvingSymlinksInPath().standardizedFileURL.path == target else {
+          result(nil)
+          return
+        }
+        if !existing.contains(app.processIdentifier) && app.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+          self.owned = app
+        }
+        self.waitForLaunch(app, result: result)
+      }
+    }
+  }
+
+  private func waitForLaunch(_ app: NSRunningApplication, result: @escaping FlutterResult) {
+    if stopped || app.isTerminated {
+      stop()
+      result(nil)
+    } else if app.isFinishedLaunching {
+      result(app.processIdentifier)
+    } else {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+        self.waitForLaunch(app, result: result)
+      }
+    }
+  }
+
+  func stop() {
+    stopped = true
+    guard let app = owned, !app.isTerminated else { return }
+    owned = nil
+    app.terminate()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+      if !app.isTerminated { app.forceTerminate() }
+    }
+  }
+}
+
 final class OsmiumNativePlugin: NSObject, FlutterPlugin {
+  private var quickLaunch: QuickLaunchApplication?
   private let registry: FlutterTextureRegistry
   private weak var window: NSWindow?
   private static weak var lastKeyWindow: NSWindow?
@@ -317,6 +370,13 @@ final class OsmiumNativePlugin: NSObject, FlutterPlugin {
       name: NSApplication.didBecomeActiveNotification, object: NSApp)
     NotificationCenter.default.addObserver(self, selector: #selector(bossKeyHiddenChanged(_:)),
       name: .osmiumBossKeyHiddenChanged, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(stopQuickLaunch),
+      name: NSApplication.willTerminateNotification, object: NSApp)
+  }
+
+  @objc private func stopQuickLaunch() {
+    quickLaunch?.stop()
+    quickLaunch = nil
   }
 
   func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -597,9 +657,20 @@ final class OsmiumNativePlugin: NSObject, FlutterPlugin {
     case "launchApplication":
       guard let path = args["path"] as? String, path.hasPrefix("/"),
             path.lowercased().hasSuffix(".app") else { result(nil); return }
-      NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: .init()) { app, _ in
-        DispatchQueue.main.async { result(app?.processIdentifier) }
+      let url = URL(fileURLWithPath: path, isDirectory: true)
+      if let key = args["launchKey"] as? String {
+        guard quickLaunch == nil, !key.isEmpty else { result(nil); return }
+        let launch = QuickLaunchApplication(key)
+        quickLaunch = launch
+        launch.open(url, result: result)
+      } else {
+        NSWorkspace.shared.openApplication(at: url, configuration: .init()) { app, _ in
+          DispatchQueue.main.async { result(app?.processIdentifier) }
+        }
       }
+    case "endQuickLaunch":
+      if let key = args["launchKey"] as? String, quickLaunch?.key == key { stopQuickLaunch() }
+      result(nil)
     case "ethernetWakeAddresses":
       guard let store = SCDynamicStoreCreate(nil, "Osmium" as CFString, nil, nil) else {
         result(nil)

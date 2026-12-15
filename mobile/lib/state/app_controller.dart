@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -784,6 +783,9 @@ class AppController extends ChangeNotifier {
     required void Function(String stage) onStage,
     required ValueNotifier<bool> cancelled,
   }) async {
+    if (cancelled.value) {
+      return (ok: false, message: '', deviceName: app.deviceName, cancelled: true);
+    }
     if (!accountService.isLoggedIn) {
       return (
         ok: false,
@@ -828,7 +830,7 @@ class AppController extends ChangeNotifier {
         cancelled: false,
       );
     }
-    if (!peer.allowRemote) {
+    if (!peer.canViewDesktop) {
       return (
         ok: false,
         message: OsmiumI18n.current.remoteControlIsnTAllowedOnTheTargetPc,
@@ -847,25 +849,26 @@ class AppController extends ChangeNotifier {
 
     onStage(OsmiumI18n.current.checkingTheTargetDeviceSStatusPermissionsAndAppF);
 
-    final rnd = Random.secure();
-    final reqId =
-        'ql_${DateTime.now().millisecondsSinceEpoch}_${rnd.nextInt(1 << 30).toRadixString(16)}';
-
+    final reqId = 'ql_${DeviceIdentity.generateDeviceSecret()}';
     final completer = Completer<QuickLaunchStartResponseEvent?>();
     late final StreamSubscription<QuickLaunchStartResponseEvent> sub;
     sub = signaling.quickLaunchStartResponseStream.listen((evt) {
-      if (evt.requestId != reqId) return;
+      if (evt.requestId != reqId || completer.isCompleted) return;
+      if ((evt.ok || evt.hostDeviceId.isNotEmpty) &&
+          DeviceIdentity.normalizeDeviceId(evt.hostDeviceId) != targetId) {
+        return;
+      }
       if (evt.status.toLowerCase() == 'launching') {
         onStage(OsmiumI18n.current.checksPassedLaunchingTheAppAndWaitingForItsWindo);
         return;
       }
-      if (!completer.isCompleted) {
-        completer.complete(evt);
-      }
+      completer.complete(evt);
     });
 
+    var ready = false;
     void onCancelChanged() {
       if (cancelled.value) {
+        cancelled.removeListener(onCancelChanged);
         signaling.sendQuickLaunchCancel(
           requestId: reqId,
           targetDeviceId: targetId,
@@ -923,6 +926,7 @@ class AppController extends ChangeNotifier {
         );
       }
       if (evt.ok && evt.status.toLowerCase() == 'ready') {
+        ready = true;
         onStage(
           findAccountDevice(targetId)?.allowInput == false
               ? OsmiumI18n.current.startViewing
@@ -943,7 +947,7 @@ class AppController extends ChangeNotifier {
       );
     } finally {
       timer.cancel();
-      cancelled.removeListener(onCancelChanged);
+      if (!ready) cancelled.removeListener(onCancelChanged);
       await sub.cancel();
     }
   }

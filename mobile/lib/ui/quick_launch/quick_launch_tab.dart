@@ -15,7 +15,6 @@ import 'package:osmium_mobile/ui/shared/home_widgets.dart';
 import 'package:osmium_mobile/ui/shared/miuix_dialogs.dart';
 import 'package:osmium_mobile/ui/shared/session_launcher.dart';
 import 'package:osmium_mobile/ui/shared/osmium_ui_kit.dart';
-import 'package:osmium_mobile/ui/widgets/osmium_dock_scope.dart';
 
 class QuickLaunchTab extends ConsumerStatefulWidget {
   const QuickLaunchTab({
@@ -34,32 +33,7 @@ class QuickLaunchTab extends ConsumerStatefulWidget {
 class _QuickLaunchTabState extends ConsumerState<QuickLaunchTab> {
   final Map<String, GlobalKey> _tileKeys = {};
 
-  bool _launchDialogVisible = false;
-  String _launchTitle = '';
-  String _launchStage = '';
-  bool _launchError = false;
-  ValueNotifier<bool>? _cancelToken;
-  ValueNotifier<bool>? _dockHidden;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _dockHidden = OsmiumDockScope.maybeOf(context);
-  }
-
-  @override
-  void dispose() {
-    _cancelToken?.value = true;
-    _cancelToken?.dispose();
-    _dockHidden?.value = false;
-    super.dispose();
-  }
-
   GlobalKey _tileKey(String id) => _tileKeys.putIfAbsent(id, GlobalKey.new);
-
-  void _syncDock() {
-    _dockHidden?.value = _launchDialogVisible;
-  }
 
   Future<void> _openLogin() async {
     await Navigator.of(context).push<bool>(
@@ -67,75 +41,12 @@ class _QuickLaunchTabState extends ConsumerState<QuickLaunchTab> {
     );
   }
 
-  void _dismissLaunchDialog() {
-    if (!_launchDialogVisible) return;
-    if (!_launchError) {
-      _cancelToken?.value = true;
-    }
-    setState(() => _launchDialogVisible = false);
-    _syncDock();
-  }
-
-  Future<void> _handleAppTap(QuickLaunchAppDto app) async {
-    if (_launchDialogVisible) return;
+  void _handleAppTap(QuickLaunchAppDto item) {
     OsmiumHaptics.selection();
-
-    _cancelToken?.dispose();
-    final cancel = ValueNotifier<bool>(false);
-    _cancelToken = cancel;
-
-    setState(() {
-      _launchTitle = context.l10n.launchingName(app.name);
-      _launchStage = context.l10n.checkingTheTargetDeviceSStatusPermissionsAndAppF;
-      _launchError = false;
-      _launchDialogVisible = true;
-    });
-    _syncDock();
-
-    final result = await ref
-        .read(appControllerProvider)
-        .launchQuickApp(
-          app,
-          onStage: (stage) {
-            if (mounted && _launchDialogVisible && !_launchError) {
-              setState(() => _launchStage = stage);
-            }
-          },
-          cancelled: cancel,
-        );
-
-    if (!mounted) return;
-    if (result.cancelled) {
-      setState(() => _launchDialogVisible = false);
-      _syncDock();
-      return;
-    }
-
-    if (!result.ok) {
-      setState(() {
-        _launchTitle = context.l10n.canTLaunch;
-        _launchStage = result.message;
-        _launchError = true;
-      });
-      return;
-    }
-
-    setState(() => _launchDialogVisible = false);
-    _syncDock();
-    final device = ref
-        .read(appControllerProvider)
-        .findAccountDevice(app.deviceId);
-    if (device == null || !device.canViewDesktop) return;
-    OsmiumHaptics.confirm();
-
+    final device = ref.read(appControllerProvider).findAccountDevice(item.deviceId);
     widget.onConnect(
-      SessionConnectRequest(
-        targetDeviceId: app.deviceId,
-        targetDeviceName: result.deviceName,
-        sameAccount: true,
-        viewOnly: !device.allowInput,
-      ),
-      sourceKey: _tileKey(app.id),
+      SessionConnectRequest.forQuickLaunch(item, device),
+      sourceKey: _tileKey(item.id),
     );
   }
 
@@ -314,48 +225,6 @@ class _QuickLaunchTabState extends ConsumerState<QuickLaunchTab> {
                   ],
                 );
               },
-            ),
-          ),
-          MiuixOverlayDialog(
-            show: _launchDialogVisible,
-            title: _launchTitle,
-            onDismissRequest: _dismissLaunchDialog,
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    if (!_launchError) ...[
-                      const MiuixCircularProgressIndicator(
-                        size: 20,
-                        strokeWidth: 2.3,
-                      ),
-                      const SizedBox(width: 12),
-                    ],
-                    Expanded(
-                      child: Text(
-                        _launchStage,
-                        style: TextStyle(
-                          fontFamily: OsmiumTheme.fontFamily,
-                          fontSize: 14,
-                          height: 1.45,
-                          color: OsmiumColors.textSecondary(isDark),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 18),
-                MiuixTextButton(
-                  _launchError ? context.l10n.gotIt : context.l10n.actionCancel,
-                  onPressed: _dismissLaunchDialog,
-                  colors: _launchError
-                      ? MiuixButtonDefaults.buttonColorsPrimary(context)
-                      : null,
-                ),
-              ],
             ),
           ),
         ],

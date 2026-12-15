@@ -139,6 +139,7 @@ class SessionWindows {
           'name': req.targetDeviceName,
           'code': req.accessCode,
           'sameAccount': req.sameAccount,
+          'quickLaunchName': req.quickLaunch?.name,
           'viewOnly': req.viewOnly,
           'settings': _app.settings.toJson(),
           'profile': _app.sessionProfileFor(window.target).toJson(),
@@ -224,6 +225,28 @@ class SessionWindows {
 
   Future<Object?> _call(_Window window, String action, Object? value) async {
     switch (action) {
+      case 'quickLaunch':
+        final entry = window.request.quickLaunch;
+        final owner = (_app.accountService.session?.userId, _app.accountService.apiBaseUrl);
+        if (entry == null || window.owner != owner || window.launchLifetime != null) {
+          return appStrings.quickLaunchFailed;
+        }
+        final lifetime = window.launchLifetime = ValueNotifier(false);
+        final result = await _app.launchQuickApp(
+          entry,
+          cancelled: lifetime,
+          onStage: (stage) {
+            if (_current(window) && !lifetime.value) window.client?.send(['launchStage', stage]);
+          },
+        );
+        if (lifetime.value || window.owner != (_app.accountService.session?.userId, _app.accountService.apiBaseUrl)) {
+          return appStrings.quickLaunchFailed;
+        }
+        if (result.cancelled) return appStrings.quickLaunchFailed;
+        return result.ok ? '' : result.message;
+      case 'cancelQuickLaunch':
+        window.releaseQuickLaunch();
+        return null;
       case 'ensure':
         return _app.signaling.ensureConnectedAndResponsive(
           timeout: Duration(milliseconds: value as int),
@@ -278,6 +301,7 @@ class SessionWindows {
 
   void _detach(_Window window) {
     if (!_current(window)) return;
+    window.releaseQuickLaunch();
     window.hint?.finish();
     _windows.remove(window.target);
     mappingChanges.value++;
@@ -314,6 +338,15 @@ class _Window {
   SessionHint? hint;
   final String target;
   final SessionConnectRequest request;
+  ValueNotifier<bool>? launchLifetime;
+
+  void releaseQuickLaunch() {
+    final lifetime = launchLifetime;
+    launchLifetime = null;
+    lifetime?.value = true;
+    lifetime?.dispose();
+  }
+
   final String portName;
   final ReceivePort port;
   SendPort? client;
@@ -338,6 +371,8 @@ class SessionWindowClient extends ChangeNotifier {
   final SendPort _main;
   late final SignalingClient signaling;
   final boot = Completer<Map<String, Object?>>();
+  String? quickLaunchName;
+  ValueChanged<String>? onLaunchStage;
   final closeRequests = StreamController<void>.broadcast();
   final fullScreenChanges = StreamController<bool>.broadcast();
   bool focused = false;
@@ -396,10 +431,13 @@ class SessionWindowClient extends ChangeNotifier {
       updateWindowLanguage(state['language']);
       _applyState(state);
       if (message case ['ready', _] when !boot.isCompleted) {
+        quickLaunchName = state['quickLaunchName'] as String?;
         boot.complete(state);
       } else {
         notifyListeners();
       }
+    } else if (message case ['launchStage', final String stage]) {
+      onLaunchStage?.call(stage);
     } else if (message case ['signal', final String raw]) {
       signaling.receiveSessionWindowMessage(raw);
     }
@@ -431,7 +469,8 @@ class SessionWindowClient extends ChangeNotifier {
         value is Map ? jsonDecode(jsonEncode(value)) : value,
         reply.sendPort,
       ]);
-      return switch (await reply.first.timeout(const Duration(seconds: 20))) {
+      final timeout = Duration(seconds: action == 'quickLaunch' ? 45 : 20);
+      return switch (await reply.first.timeout(timeout)) {
         [true, final T response] => response,
         _ => null,
       };

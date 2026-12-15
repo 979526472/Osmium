@@ -116,6 +116,8 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   bool _showClipboardStatus = true;
   bool _weakNetworkDismissed = false;
   bool _starting = false;
+  ValueNotifier<bool>? _launchLifetime;
+  Timer? _launchFailureExit;
   bool _hasStreamed = false;
   int _buttons = 0;
   Offset _scrollRemainder = Offset.zero;
@@ -276,6 +278,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     }
     _hasStreamed |= _session.hasReceivedFirstFrame;
     if (_session.phase == SessionPhase.ended || _session.phase == SessionPhase.failed) {
+      _releaseQuickLaunch();
       _hint?.finish();
       if (_hasStreamed) unawaited(widget.window?.call<void>('clearActive'));
     }
@@ -296,6 +299,27 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     });
   }
 
+  void _releaseQuickLaunch() {
+    final lifetime = _launchLifetime;
+    if (lifetime == null) return;
+    _launchLifetime = null;
+    lifetime.value = true;
+    lifetime.dispose();
+    final window = widget.window;
+    if (window != null) {
+      window.onLaunchStage = null;
+      unawaited(window.call<void>('cancelQuickLaunch'));
+    }
+  }
+
+  void _launchFailed(String error) {
+    if (!mounted || _closing) return;
+    _session.showQuickLaunchProgress(appStrings.quickLaunchFailed, error, failed: true);
+    _launchFailureExit = Timer(const Duration(seconds: 2), () {
+      if (mounted && !_closing) unawaited(_close());
+    });
+  }
+
   Future<void> _connect() async {
     if (_starting) return;
     _starting = true;
@@ -304,7 +328,36 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     final app = _app;
     final window = widget.window;
     final request = widget.request;
+    final name = window?.quickLaunchName ?? request.quickLaunch?.name;
     try {
+      if (name != null) {
+        _launchFailureExit?.cancel();
+        final lifetime = _launchLifetime = ValueNotifier(false);
+        final title = appStrings.launchingApp(name);
+        void progress(String stage) {
+          if (mounted && !_closing && !lifetime.value) {
+            _session.showQuickLaunchProgress(title, stage);
+          }
+        }
+
+        progress(appStrings.launchVerifying);
+        String? error;
+        if (window != null) {
+          window.onLaunchStage = progress;
+          final result = await window.call<String>('quickLaunch');
+          window.onLaunchStage = null;
+          if (result != '') error = result ?? appStrings.quickLaunchFailed;
+        } else {
+          final result = await app!.launchQuickApp(
+            request.quickLaunch!,
+            onStage: progress,
+            cancelled: lifetime,
+          );
+          if (!result.ok) error = result.message;
+        }
+        if (!mounted || _closing || lifetime.value) return;
+        if (error != null) return _launchFailed(error);
+      }
       final token = request.lanPeer != null ? '' : window != null
           ? await window.call<String>('token') ?? ''
           : await app!.refreshLtokenForRemoteConnect() ??
@@ -322,6 +375,9 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
           );
         }
       }
+    } catch (_) {
+      if (name == null) rethrow;
+      _launchFailed(appStrings.quickLaunchFailed);
     } finally {
       _starting = false;
     }
@@ -579,6 +635,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   Future<void> _close() async {
     if (_closing) return;
     _closing = true;
+    _releaseQuickLaunch();
     widget.window?.syncMappings(null);
     _syncInlineShellMapper(null);
     try {
@@ -607,6 +664,8 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
 
   @override
   void dispose() {
+    _launchFailureExit?.cancel();
+    _releaseQuickLaunch();
     _geometryRetry?.cancel();
     unawaited(_closeRequest?.cancel());
     unawaited(_fullscreenEvents?.cancel());

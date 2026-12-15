@@ -308,6 +308,8 @@ class HostSessionController extends ChangeNotifier {
       streaming && _attempt?.aux?.canSendClipboard == true;
   SessionClipboard? get clipboard => streaming ? _attempt?.clipboard : null;
   bool Function()? shouldWatchClipboard;
+  void Function(IncomingConnectEvent request)? onDesktopStarted;
+  void Function(String sessionId, bool interrupted)? onDesktopEnded;
 
   bool get clipboardSharingPaused => !_settings().hostAllowClipboard;
   bool get canSendFile => streaming && _attempt?.aux?.canSendFile == true;
@@ -1579,6 +1581,7 @@ class HostSessionController extends ChangeNotifier {
       attempt.audioRelay?.close();
       if (host != null) await _stopHost(host.address);
       if (attempt.streaming) {
+        onDesktopEnded?.call(request.sessionId, attempt.interrupted && _enabled && !_disposed);
         await _platform.hostSessionEnded();
         attempt.lockWindow = false;
         if (lockScreen) _lockAfterSession(attempt);
@@ -1797,6 +1800,7 @@ class HostSessionController extends ChangeNotifier {
     final request = attempt.request;
     attempt.streaming = true;
     attempt.streamingSince = DateTime.now();
+    onDesktopStarted?.call(request);
     final aux = attempt.aux;
     if (Platform.isMacOS &&
         aux != null &&

@@ -1798,6 +1798,11 @@ public sealed partial class P2PCoordinator : IDisposable
     public void StopHostSession(string reason) => StopHostSession(notifyPeer: true,
         notifyEndedReason: string.IsNullOrWhiteSpace(reason) ? "Host stopped session" : reason);
 
+    internal event Action<string, long?>? HostSessionReleased;
+
+    internal void StopQuickLaunchSession(string sessionId) =>
+        StopHostSession(true, "Quick launch app exited", expectedSessionId: sessionId);
+
     private void SendHostDesktopWallpaper(AuxTransferChannel channel)
     {
         _ = Task.Run(async () =>
@@ -1942,6 +1947,7 @@ public sealed partial class P2PCoordinator : IDisposable
         string? peerId;
         bool wasEstablished;
         bool lockScreen;
+        long? recoveryDeadline = null;
         bool deferred = false;
         if (expectedSessionId == null) EndHostGrace();
         lock (_hostLock)
@@ -1962,7 +1968,8 @@ public sealed partial class P2PCoordinator : IDisposable
                 NetworkInterruption(notifyEndedReason) && EffectiveAllowRemoteControl &&
                 (displaySlot == null || _displayLease?.Info.SlotId == displaySlot))
             {
-                HoldHostEnvironment(peerId, ActiveHostSessionInfo?.ControllerUserId, displaySlot, energySaverSession, lockScreen);
+                recoveryDeadline = HoldHostEnvironment(peerId, ActiveHostSessionInfo?.ControllerUserId,
+                    displaySlot, energySaverSession, lockScreen);
                 displaySlot = null;
                 energySaverSession = null;
                 lockScreen = false;
@@ -2040,6 +2047,7 @@ public sealed partial class P2PCoordinator : IDisposable
             stop.Released.TrySetResult();
             if (wasEstablished)
             {
+                if (sid != null) HostSessionReleased?.Invoke(sid, recoveryDeadline);
                 HostSessionEnded?.Invoke(notifyEndedReason);
                 RemoteSessionStateChanged?.Invoke();
             }

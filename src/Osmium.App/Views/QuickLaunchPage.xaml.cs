@@ -726,75 +726,31 @@ public sealed partial class QuickLaunchPage : Page
             return;
         }
 
-        if (App.Engine.Coordinator.IsControlledByDevice(targetId))
-        {
-            await ShowMessageDialogAsync(
-                LocalizationService.GetString("Assist_ErrorTitle"),
-                LocalizationService.GetString("Conn_ReverseSession"));
-            return;
-        }
-
-        if (App.Engine.Coordinator.IsControllingDevice(targetId))
-        {
-            await ShowMessageDialogAsync(
-                LocalizationService.GetString("Assist_ErrorTitle"),
-                LocalizationService.GetString("Conn_AlreadyControlling"));
-            return;
-        }
-
-        int cooldownMs = App.Engine.Coordinator.RemainingConnectCooldownMs;
-        if (cooldownMs > 0)
-        {
-            int secs = Math.Max(1, (int)Math.Ceiling(cooldownMs / 1000.0));
-            await ShowMessageDialogAsync(
-                LocalizationService.GetString("Assist_ErrorTitle"),
-                LocalizationService.Format("Assist_ConnectCooldownFmt", secs));
-            return;
-        }
-
         var peer = App.Engine.AccountService.FindPeerDevice(targetId);
-        if (peer == null)
-        {
-            await ShowMessageDialogAsync(
-                LocalizationService.GetString("Assist_ErrorTitle"),
-                LocalizationService.GetString("QL_ErrNotOwnDevice"));
-            return;
-        }
-
-        if (!peer.IsOnline)
-        {
-            await ShowMessageDialogAsync(
-                LocalizationService.GetString("Assist_ErrorTitle"),
-                LocalizationService.GetString("QL_ErrDeviceOffline"));
-            return;
-        }
-
-        if (!peer.AllowQuickLaunch)
-        {
-            await ShowMessageDialogAsync(
-                LocalizationService.GetString("Assist_ErrorTitle"),
-                LocalizationService.GetString("QL_ErrDisabled"));
-            return;
-        }
-
-        if (!peer.AllowRemote)
-        {
-            await ShowMessageDialogAsync(
-                LocalizationService.GetString("Assist_ErrorTitle"),
-                LocalizationService.GetString("QL_ErrRemoteDisabled"));
-            return;
-        }
-
+        string? requestId = null;
         _isLaunching = true;
         try
         {
             if (App.CurrentApp is not { } application) return;
 
-            await application.RunRemoteConnectionAsync(peer.DeviceName, async (ui, token) =>
+            await application.RunRemoteConnectionAsync(peer?.DeviceName ?? app.DeviceName, async (ui, token) =>
             {
                 if (ui.Recovering)
                     return await App.Engine.Coordinator.ConnectToSameAccountDeviceAsync(targetId,
                         viewOnly: false, ct: token, uiSink: ui);
+                if (App.Engine.Coordinator.IsControlledByDevice(targetId))
+                    return (false, LocalizationService.GetString("Conn_ReverseSession"));
+                if (App.Engine.Coordinator.IsControllingDevice(targetId))
+                    return (false, LocalizationService.GetString("Conn_AlreadyControlling"));
+                int cooldownMs = App.Engine.Coordinator.RemainingConnectCooldownMs;
+                if (cooldownMs > 0)
+                    return (false, LocalizationService.Format("Assist_ConnectCooldownFmt",
+                        Math.Max(1, (int)Math.Ceiling(cooldownMs / 1000.0))));
+                if (peer == null) return (false, LocalizationService.GetString("QL_ErrNotOwnDevice"));
+                if (!peer.IsOnline) return (false, LocalizationService.GetString("QL_ErrDeviceOffline"));
+                if (!peer.AllowQuickLaunch) return (false, LocalizationService.GetString("QL_ErrDisabled"));
+                if (!peer.AllowRemote) return (false, LocalizationService.GetString("QL_ErrRemoteDisabled"));
+
                 var startRes = await App.Engine.QuickLaunch.StartRemoteAppAsync(
                     targetId, app.Id, app.ExePath, app.Name,
                     status =>
@@ -806,11 +762,13 @@ public sealed partial class QuickLaunchPage : Page
                 if (!startRes.Ok || !string.Equals(startRes.Status, "ready", StringComparison.OrdinalIgnoreCase))
                     return (false, FormatQuickLaunchError(startRes.Code, startRes.Reason));
 
+                requestId = startRes.RequestId;
+                token.ThrowIfCancellationRequested();
                 ui.Stage?.Invoke(LocalizationService.GetString("QL_StageStartingRemote"));
                 return await App.Engine.Coordinator.ConnectToSameAccountDeviceAsync(targetId, viewOnly: false,
                     ct: token, uiSink: ui);
             }, heading: LocalizationService.Format("QL_LaunchingTitleFmt", app.Name),
-                initialStage: LocalizationService.GetString("QL_StageChecking"));
+                initialStage: LocalizationService.GetString("QL_StageChecking"), closeOnFailure: true);
         }
         catch (Exception ex)
         {
@@ -819,6 +777,7 @@ public sealed partial class QuickLaunchPage : Page
         finally
         {
             _isLaunching = false;
+            if (requestId != null) _ = App.Engine.Signaling.SendQuickLaunchCancelAsync(requestId, targetId);
         }
     }
 

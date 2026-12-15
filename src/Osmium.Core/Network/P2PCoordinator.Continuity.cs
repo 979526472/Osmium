@@ -29,7 +29,7 @@ public sealed partial class P2PCoordinator
         "NETWORK_PATH_LOST" or LanPathLost or SignalingClient.PeerOfflineReason or "Client connection timed out" or "Transport closed" or
         "Controller reconnected with a new session";
 
-    private void HoldHostEnvironment(string peer, string? account, uint? slot,
+    private long HoldHostEnvironment(string peer, string? account, uint? slot,
         WindowsEnergySaverSession? power, bool lockScreen)
     {
         var lease = _displayLease?.Info.SlotId == slot ? _displayLease : null;
@@ -40,6 +40,7 @@ public sealed partial class P2PCoordinator
             _hostGrace = grace;
         }
         _ = ExpireHostGraceAsync(grace);
+        return grace.Deadline;
     }
 
     private async Task ExpireHostGraceAsync(HostGrace grace)

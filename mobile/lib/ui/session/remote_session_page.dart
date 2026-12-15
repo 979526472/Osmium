@@ -46,6 +46,8 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   late SessionConnectRequest _connectRequest = widget.request;
   bool _panelOpen = false;
   bool _closing = false;
+  ValueNotifier<bool>? _launchLifetime;
+  Timer? _launchFailureExit;
   bool _changingExtendedDisplayResolution = false;
 
   /// Port mapping, a second-level page of the "操作" panel.
@@ -131,6 +133,50 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     if (!mounted || _closing) return;
     final app = ref.read(appControllerProvider);
     app.setRemoteSessionActive(true);
+    final item = _connectRequest.quickLaunch;
+    if (item == null) return _connectSession(app);
+    if (_launchLifetime != null) return;
+    _launchFailureExit?.cancel();
+    final lifetime = _launchLifetime = ValueNotifier(false);
+    final strings = context.l10n;
+    final title = strings.launchingName(item.name);
+    void progress(String stage) {
+      if (mounted && !_closing && !lifetime.value) {
+        _session.showQuickLaunchProgress(title, stage);
+      }
+    }
+
+    String error;
+    try {
+      final result = await app.launchQuickApp(item, onStage: progress, cancelled: lifetime);
+      if (!mounted || _closing || lifetime.value || result.cancelled) return;
+      if (result.ok && _touchAccountScope == app.accountService.requestScope) {
+        await _connectSession(app);
+        return;
+      }
+      error = result.message;
+    } catch (_) {
+      error = strings.launchFailedCheckYourNetworkAndTheTargetPcThenTr;
+    }
+    if (!mounted || _closing || lifetime.value) return;
+    _session.showQuickLaunchProgress(
+      strings.canTLaunch,
+      error.isEmpty ? strings.canTLaunch : error,
+      failed: true,
+    );
+    _launchFailureExit = Timer(const Duration(seconds: 2), () {
+      if (mounted && !_closing) unawaited(_exitSession());
+    });
+  }
+
+  void _releaseQuickLaunch() {
+    final lifetime = _launchLifetime;
+    _launchLifetime = null;
+    lifetime?.value = true;
+    lifetime?.dispose();
+  }
+
+  Future<void> _connectSession(AppController app) async {
     if (_connectRequest.lanPeer != null) {
       await _session.connect(_connectRequest, ltoken: '');
       return;
@@ -159,6 +205,10 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     }
     if (!mounted || _closing) return;
     final request = _connectRequest;
+    if (request.quickLaunch != null && _touchAccountScope != app.accountService.requestScope) {
+      await _exitSession();
+      return;
+    }
     if (request.extendedDisplayInviteId.isNotEmpty) {
       _connectRequest = SessionConnectRequest(
         targetDeviceId: request.targetDeviceId,
@@ -230,6 +280,8 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
 
   @override
   void dispose() {
+    _launchFailureExit?.cancel();
+    _releaseQuickLaunch();
     _session.removeListener(_onSessionEnded);
     _appController.setRemoteSessionActive(false);
     _sessionLifecycle.dispose();
@@ -245,6 +297,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       _hint = SessionHint(req.targetDeviceId, _hintScope, _session.viewOnly, req.lanPeer)..begin();
     }
     if (_session.phase == SessionPhase.ended || _session.phase == SessionPhase.failed) {
+      _releaseQuickLaunch();
       _hint?.finish();
       _appController.setRemoteSessionActive(false);
     }
@@ -262,6 +315,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   Future<void> _exitSession({bool closeDialogs = false}) async {
     if (_closing) return;
     _closing = true;
+    _releaseQuickLaunch();
     try {
       await _session.disconnect();
     } finally {

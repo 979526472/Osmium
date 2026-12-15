@@ -362,8 +362,14 @@ class PlatformBridge {
   Future<void> clearSessionClipboard(Uint8List sourceUuid) =>
       _invoke<void>('clearSessionClipboard', {'sourceUuid': sourceUuid});
 
-  Future<int?> launchApplication(String path) =>
-      _invoke<int>('launchApplication', {'path': path});
+  Future<int?> launchApplication(String path, {String? launchKey}) =>
+      _invoke<int>('launchApplication', {
+        'path': path,
+        'launchKey': ?launchKey,
+      });
+
+  Future<void> endQuickLaunch(String launchKey) =>
+      _invoke<void>('endQuickLaunch', {'launchKey': launchKey});
 
   Future<Map<Object?, Object?>?> desktopOptions() =>
       _invoke<Map<Object?, Object?>>('desktopOptions');

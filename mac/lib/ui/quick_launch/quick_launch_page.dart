@@ -142,13 +142,6 @@ class _QuickLaunchPageState extends ConsumerState<QuickLaunchPage> {
   bool _wizard = false;
   bool _launching = false;
   bool _refreshing = false;
-  ValueNotifier<bool>? _cancel;
-
-  @override
-  void dispose() {
-    _cancel?.value = true;
-    super.dispose();
-  }
 
   Future<void> _refresh(AppController app) async {
     if (_refreshing) return;
@@ -172,68 +165,19 @@ class _QuickLaunchPageState extends ConsumerState<QuickLaunchPage> {
       await _launchLocal(app, entry);
       return;
     }
-    final cooldown = app.signaling.remainingConnectCooldownMs;
-    if (cooldown > 0) {
-      await showOsmiumAlert(
-        context,
-        title: _errorTitle,
-        message: appStrings.waitSeconds((cooldown / 1000).ceil()),
-        okLabel: appStrings.actionConfirm,
-      );
-      return;
-    }
-
-    final scope = ShellScope.of(context);
-    final cancel = _cancel = ValueNotifier(false);
-    final status = ValueNotifier(_LaunchStatus(appStrings.launchVerifying));
-    BuildContext? dialogContext;
-    var dialogOpen = true;
+    final peer = app.findAccountDevice(entry.deviceId);
     setState(() => _launching = true);
-    unawaited(
-      showCupertinoDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (ctx) {
-          dialogContext = ctx;
-          return _LaunchDialog(
-            title: appStrings.launchingApp(entry.name),
-            status: status,
-            onClose: () {
-              if (!status.value.failed) cancel.value = true;
-              Navigator.of(ctx).pop();
-            },
-          );
-        },
-      ).whenComplete(() => dialogOpen = false),
-    );
     try {
-      final result = await app.launchQuickApp(
-        entry,
-        cancelled: cancel,
-        onStage: (stage) {
-          if (!status.value.failed) status.value = _LaunchStatus(stage);
-        },
+      await ShellScope.of(context).openSession(
+        SessionConnectRequest(
+          targetDeviceId: entry.deviceId,
+          targetDeviceName: peer?.displayName ?? entry.deviceName,
+          sameAccount: true,
+          viewOnly: peer?.requiresViewOnly ?? false,
+          quickLaunch: entry,
+        ),
       );
-      if (!mounted || result.cancelled || cancel.value) return;
-      if (result.ok) {
-        final ctx = dialogContext;
-        if (dialogOpen && ctx != null && ctx.mounted) Navigator.of(ctx).pop();
-        await scope.openSession(
-          SessionConnectRequest(
-            targetDeviceId: entry.deviceId,
-            targetDeviceName: result.deviceName,
-            sameAccount: true,
-            viewOnly:
-                app.findAccountDevice(entry.deviceId)?.requiresViewOnly ??
-                false,
-          ),
-        );
-      } else if (dialogOpen) {
-        status.value = _LaunchStatus(result.message, failed: true);
-      }
     } finally {
-      _cancel = null;
-      cancel.dispose();
       if (mounted) setState(() => _launching = false);
     }
   }
@@ -479,52 +423,6 @@ class _QuickLaunchPageState extends ConsumerState<QuickLaunchPage> {
       ),
     );
   }
-}
-
-class _LaunchStatus {
-  const _LaunchStatus(this.text, {this.failed = false});
-  final String text;
-  final bool failed;
-}
-
-/// Windows launch ContentDialog: spinner + stage, then the error in place.
-class _LaunchDialog extends StatelessWidget {
-  const _LaunchDialog({
-    required this.title,
-    required this.status,
-    required this.onClose,
-  });
-
-  final String title;
-  final ValueNotifier<_LaunchStatus> status;
-  final VoidCallback onClose;
-
-  @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: status,
-    builder: (context, s, _) => OsmiumSheet(
-      width: 440,
-      title: s.failed ? _errorTitle : title,
-      actions: [
-        OsmiumButton(
-          controlSize: ControlSize.large,
-          secondary: !s.failed,
-          onPressed: onClose,
-          child: OsmiumText(s.failed ? context.l10n.actionConfirm : context.l10n.cancelLabel),
-        ),
-      ],
-      child: s.failed
-          ? OsmiumText(s.text, textAlign: TextAlign.center)
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const GlassSpinner(radius: 9),
-                const SizedBox(width: 12),
-                Flexible(child: OsmiumText(s.text)),
-              ],
-            ),
-    ),
-  );
 }
 
 final _iconBytes = <String, Uint8List?>{};

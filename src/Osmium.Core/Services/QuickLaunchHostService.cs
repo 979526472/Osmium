@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text;
+using Microsoft.Win32.SafeHandles;
 using Osmium.Core.Models;
 using Osmium.Core.Network;
 using Windows.Graphics.Imaging;
@@ -10,7 +11,6 @@ using Windows.Storage.Streams;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Gdi;
-using Windows.Win32.System.Diagnostics.ToolHelp;
 using Windows.Win32.System.Threading;
 using Windows.Win32.UI.WindowsAndMessaging;
 using Windows.Win32.Storage.FileSystem;
@@ -53,7 +53,6 @@ public sealed class QuickLaunchHostService : IDisposable
     private const uint ShgfiLargeIcon = 0x000000000;
     private const uint DiNormal = 0x0003;
     private const uint DiMask = 0x0001;
-    private const uint Th32csSnapProcess = 0x00000002;
     private const uint ProcessQueryLimitedInformation = 0x1000;
     private const int SwRestore = 9;
     private const int GwlExStyle = -20;
@@ -74,13 +73,13 @@ public sealed class QuickLaunchHostService : IDisposable
     private readonly ConcurrentDictionary<string, PendingStartTracker> _pendingStarts = new(StringComparer.Ordinal);
 
     private readonly object _hostGuardLock = new();
-    private CancellationTokenSource? _inflightLaunchCts;
-    private string? _inflightLaunchRequestId;
     private ActiveProcessGuard? _activeGuard;
     private int _disposed;
 
     private sealed class PendingStartTracker
     {
+        public required string TargetDeviceId { get; init; }
+
         public required TaskCompletionSource<QuickLaunchStartResponse> Tcs
         {
             get;
@@ -94,55 +93,15 @@ public sealed class QuickLaunchHostService : IDisposable
         }
     }
 
-    private sealed class ActiveProcessGuard
+    private sealed class ActiveProcessGuard(string requestId, string peer, string userId)
     {
-        public required string RequestId
-        {
-            get;
-            init;
-        }
-
-        public required string RequesterDeviceId
-        {
-            get;
-            init;
-        }
-
-        public required string TargetDir
-        {
-            get;
-            init;
-        }
-
-        public required string TargetExeName
-        {
-            get;
-            init;
-        }
-
-        public required HashSet<int> TrackedPids
-        {
-            get;
-            init;
-        }
-
-        public required DateTime ArmedAtUtc
-        {
-            get;
-            init;
-        }
-
-        public required CancellationTokenSource MonitorCts
-        {
-            get;
-            init;
-        }
-
-        public bool SessionObserved
-        {
-            get;
-            set;
-        }
+        public string RequestId { get; } = requestId;
+        public string RequesterDeviceId { get; } = peer;
+        public string RequesterUserId { get; } = userId;
+        public CancellationTokenSource Lifetime { get; } = new();
+        public bool Ready { get; set; }
+        public long AttachDeadline { get; set; }
+        public string? SessionId { get; set; }
     }
 
     public bool HasActiveSessionGuard
@@ -151,7 +110,7 @@ public sealed class QuickLaunchHostService : IDisposable
         {
             lock (_hostGuardLock)
             {
-                return _activeGuard != null;
+                return _activeGuard?.SessionId != null;
             }
         }
     }
@@ -179,7 +138,7 @@ public sealed class QuickLaunchHostService : IDisposable
         _signaling.QuickLaunchValidateResponseReceived += OnValidateResponse;
         _signaling.QuickLaunchStartResponseReceived += OnStartResponse;
         _coordinator.HostSessionStarted += OnHostSessionStarted;
-        _coordinator.HostSessionEnded += OnHostSessionEnded;
+        _coordinator.HostSessionReleased += OnHostSessionReleased;
     }
 
     public async Task<QuickLaunchBrowseResult> BrowseAsync(string targetDeviceId, string path,
@@ -307,8 +266,10 @@ public sealed class QuickLaunchHostService : IDisposable
     {
         string normTarget = DeviceIdentity.NormalizeDeviceId(targetDeviceId);
         string reqId = Guid.NewGuid().ToString("N");
+        ct.ThrowIfCancellationRequested();
         var tracker = new PendingStartTracker
         {
+            TargetDeviceId = normTarget,
             Tcs =
                 new TaskCompletionSource<QuickLaunchStartResponse>(TaskCreationOptions.RunContinuationsAsynchronously),
             OnStatus = onStatus
@@ -409,6 +370,8 @@ public sealed class QuickLaunchHostService : IDisposable
     {
         if (string.IsNullOrEmpty(res.RequestId)) return;
         if (!_pendingStarts.TryGetValue(res.RequestId, out var tracker)) return;
+        if ((res.Ok || !string.IsNullOrEmpty(res.HostDeviceId)) &&
+            DeviceIdentity.NormalizeDeviceId(res.HostDeviceId) != tracker.TargetDeviceId) return;
         if (string.Equals(res.Status, "launching", StringComparison.OrdinalIgnoreCase))
         {
             tracker.OnStatus?.Invoke("launching");
@@ -495,26 +458,10 @@ public sealed class QuickLaunchHostService : IDisposable
     {
         lock (_hostGuardLock)
         {
-            if (_inflightLaunchCts != null &&
-                (string.IsNullOrEmpty(requestId) ||
-                 string.Equals(_inflightLaunchRequestId, requestId, StringComparison.Ordinal)))
-            {
-                try
-                {
-                    _inflightLaunchCts.Cancel();
-                }
-                catch
-                {
-                }
-            }
-
-            if (_activeGuard != null &&
-                string.Equals(_activeGuard.RequesterDeviceId, DeviceIdentity.NormalizeDeviceId(requesterDeviceId),
-                    StringComparison.Ordinal) &&
-                !_activeGuard.SessionObserved)
-            {
-                ClearActiveGuardLocked();
-            }
+            if (_activeGuard is { } guard && guard.RequestId == requestId &&
+                IsRequesterAuthorizedSameAccount(guard.RequesterUserId) &&
+                guard.RequesterDeviceId == DeviceIdentity.NormalizeDeviceId(requesterDeviceId))
+                guard.Lifetime.Cancel();
         }
     }
 
@@ -522,384 +469,254 @@ public sealed class QuickLaunchHostService : IDisposable
     {
         lock (_hostGuardLock)
         {
-            if (_activeGuard != null &&
-                string.Equals(_activeGuard.RequesterDeviceId, DeviceIdentity.NormalizeDeviceId(info.PeerDeviceId),
-                    StringComparison.Ordinal))
+            if (_activeGuard is not { Ready: true } guard || guard.Lifetime.IsCancellationRequested) return;
+            if (!info.IsSameAccount || guard.RequesterDeviceId != DeviceIdentity.NormalizeDeviceId(info.PeerDeviceId) ||
+                (!string.IsNullOrEmpty(info.ControllerUserId) &&
+                 !string.Equals(info.ControllerUserId, guard.RequesterUserId, StringComparison.OrdinalIgnoreCase)) ||
+                !IsRequesterAuthorizedSameAccount(guard.RequesterUserId))
             {
-                _activeGuard.SessionObserved = true;
+                guard.Lifetime.Cancel();
+                return;
             }
+            guard.SessionId = info.SessionId;
         }
     }
 
-    private void OnHostSessionEnded(string _)
+    private void OnHostSessionReleased(string sessionId, long? recoveryDeadline)
     {
         lock (_hostGuardLock)
         {
-            if (_activeGuard != null && _activeGuard.SessionObserved)
-            {
-                ClearActiveGuardLocked();
-            }
+            if (_activeGuard is not { } guard || guard.SessionId != sessionId) return;
+            guard.SessionId = null;
+            if (recoveryDeadline is long deadline) guard.AttachDeadline = deadline;
+            else guard.Lifetime.Cancel();
         }
     }
 
     private void OnStartRequest(QuickLaunchStartRequestEventArgs req)
     {
-        _ = Task.Run(() => HandleStartRequestAsync(req));
+        string peer = DeviceIdentity.NormalizeDeviceId(req.RequesterDeviceId);
+        if (string.IsNullOrWhiteSpace(req.RequestId) || string.IsNullOrEmpty(peer)) return;
+        ActiveProcessGuard? guard = null;
+        lock (_hostGuardLock)
+        {
+            if (_disposed != 0) return;
+            if (_activeGuard == null)
+            {
+                guard = new ActiveProcessGuard(req.RequestId, peer, req.RequesterUserId);
+                _activeGuard = guard;
+            }
+        }
+        if (guard == null)
+        {
+            _ = FailLaunchAsync(req, OsmiumErrorCode.ConcurrentOperation, "HOST_BUSY");
+            return;
+        }
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await HandleStartRequestAsync(req, guard);
+            }
+            catch (OperationCanceledException) when (guard.Lifetime.IsCancellationRequested)
+            {
+            }
+            catch (Exception ex)
+            {
+                _log.Error($"QuickLaunch error: {ex.Message}");
+                if (!guard.Ready && !guard.Lifetime.IsCancellationRequested)
+                    await FailLaunchAsync(req, OsmiumErrorCode.InternalError, "LAUNCH_ERROR");
+            }
+            finally
+            {
+                lock (_hostGuardLock)
+                {
+                    if (ReferenceEquals(_activeGuard, guard)) _activeGuard = null;
+                    guard.Lifetime.Dispose();
+                }
+            }
+        });
     }
 
-    private async Task HandleStartRequestAsync(QuickLaunchStartRequestEventArgs req)
+    private Task<bool> FailLaunchAsync(QuickLaunchStartRequestEventArgs req, int code, string reason) =>
+        _signaling.SendQuickLaunchStartResponseAsync(req.RequesterDeviceId, new QuickLaunchStartResponse
+        {
+            RequestId = req.RequestId,
+            Status = "failed",
+            Ok = false,
+            Code = code,
+            Reason = reason
+        });
+
+    private (int Code, string Reason)? LaunchBlock(QuickLaunchStartRequestEventArgs req)
     {
-        async Task FailAsync(int code, string reason)
-        {
-            await _signaling.SendQuickLaunchStartResponseAsync(req.RequesterDeviceId, new QuickLaunchStartResponse
-            {
-                RequestId = req.RequestId,
-                Status = "failed",
-                Ok = false,
-                Code = code,
-                Reason = reason
-            });
-        }
-
         if (!IsRequesterAuthorizedSameAccount(req.RequesterUserId))
-        {
-            await FailAsync(OsmiumErrorCode.Forbidden, "FORBIDDEN");
-            return;
-        }
-
+            return (OsmiumErrorCode.Forbidden, "FORBIDDEN");
         if (!_settings.Settings.HostAllowQuickLaunch)
-        {
-            await FailAsync(OsmiumErrorCode.QuickLaunchDisabled, "QUICK_LAUNCH_DISABLED");
-            return;
-        }
-
+            return (OsmiumErrorCode.QuickLaunchDisabled, "QUICK_LAUNCH_DISABLED");
         if (!_coordinator.EffectiveAllowRemoteControl)
-        {
-            await FailAsync(OsmiumErrorCode.RemoteDisabled, "REMOTE_DISABLED");
-            return;
-        }
-
+            return (OsmiumErrorCode.RemoteDisabled, "REMOTE_DISABLED");
         if (_coordinator.IsControllingDevice(req.RequesterDeviceId))
-        {
-            await FailAsync(OsmiumErrorCode.ReverseSession, string.Empty);
-            return;
-        }
-
+            return (OsmiumErrorCode.ReverseSession, string.Empty);
         if (_coordinator.HasActiveHostPipeline)
+            return (OsmiumErrorCode.ConcurrentOperation, "HOST_BUSY");
+        return null;
+    }
+
+    private async Task HandleStartRequestAsync(QuickLaunchStartRequestEventArgs req, ActiveProcessGuard guard)
+    {
+        var token = guard.Lifetime.Token;
+        token.ThrowIfCancellationRequested();
+        if (LaunchBlock(req) is { } blocked)
         {
-            await FailAsync(OsmiumErrorCode.ConcurrentOperation, "HOST_BUSY");
+            await FailLaunchAsync(req, blocked.Code, blocked.Reason);
             return;
         }
 
         if (!TryNormalizeLocalPath(req.ExePath, out string exePath))
         {
-            await FailAsync(OsmiumErrorCode.InvalidInput, "INVALID_PATH");
+            await FailLaunchAsync(req, OsmiumErrorCode.InvalidInput, "INVALID_PATH");
             return;
         }
 
         string? dirPath = Path.GetDirectoryName(exePath);
         if (string.IsNullOrWhiteSpace(dirPath) || !Directory.Exists(dirPath))
         {
-            await FailAsync(OsmiumErrorCode.QuickLaunchNotFound, "DIRECTORY_NOT_FOUND");
+            await FailLaunchAsync(req, OsmiumErrorCode.QuickLaunchNotFound, "DIRECTORY_NOT_FOUND");
             return;
         }
 
         if (!File.Exists(exePath) || !IsValidWindowsExecutable(exePath))
         {
-            await FailAsync(OsmiumErrorCode.QuickLaunchNotFound, "BINARY_NOT_FOUND");
+            await FailLaunchAsync(req, OsmiumErrorCode.QuickLaunchNotFound, "BINARY_NOT_FOUND");
             return;
         }
 
-        CancellationTokenSource launchCts;
-        lock (_hostGuardLock)
-        {
-            try
-            {
-                _inflightLaunchCts?.Cancel();
-            }
-            catch
-            {
-            }
-
-            _inflightLaunchCts?.Dispose();
-            ClearActiveGuardLocked();
-            launchCts = new CancellationTokenSource();
-            _inflightLaunchCts = launchCts;
-            _inflightLaunchRequestId = req.RequestId;
-        }
-
-        try
-        {
-            await _signaling.SendQuickLaunchStartResponseAsync(req.RequesterDeviceId, new QuickLaunchStartResponse
+        if (!await _signaling.SendQuickLaunchStartResponseAsync(req.RequesterDeviceId, new QuickLaunchStartResponse
             {
                 RequestId = req.RequestId,
                 Status = "launching",
                 Ok = true,
                 Code = OsmiumErrorCode.Ok
-            });
+            })) return;
 
-            string exeNameNoExt = Path.GetFileNameWithoutExtension(exePath);
-            string normalizedDir = EnsureTrailingSeparator(dirPath);
-            var preExistingSameExePids = SnapshotPidsMatchingExePath(exePath);
-            DateTime launchStartedUtc = DateTime.UtcNow;
+        token.ThrowIfCancellationRequested();
+        if (LaunchBlock(req) is { } changed)
+        {
+            await FailLaunchAsync(req, changed.Code, changed.Reason);
+            return;
+        }
 
-            if (launchCts.IsCancellationRequested) return;
-            if (_coordinator.IsControllingDevice(req.RequesterDeviceId))
-            {
-                await FailAsync(OsmiumErrorCode.ReverseSession, string.Empty);
-                return;
-            }
+        SafeFileHandle job;
+        try
+        {
+            job = WindowsProcessJob.Start(exePath, new StringBuilder($"\"{exePath}\""), dirPath);
+        }
+        catch (Exception ex)
+        {
+            _log.Warn($"QuickLaunch failed to start '{exePath}': {ex.Message}");
+            await FailLaunchAsync(req, OsmiumErrorCode.InternalError, "PROCESS_START_FAILED");
+            return;
+        }
 
-            Process? startedProc;
-            try
-            {
-                startedProc = Process.Start(new ProcessStartInfo
-                {
-                    FileName = exePath,
-                    WorkingDirectory = dirPath,
-                    UseShellExecute = true
-                });
-            }
-            catch (Exception ex)
-            {
-                _log.Warn($"QuickLaunch failed to start '{exePath}': {ex.Message}");
-                await FailAsync(OsmiumErrorCode.InternalError, "PROCESS_START_FAILED");
-                return;
-            }
+        using var ownedProcesses = job;
+        token.ThrowIfCancellationRequested();
+        AppLaunchedOnHost?.Invoke(new QuickLaunchHostStartedEventArgs
+        {
+            AppName = string.IsNullOrWhiteSpace(req.AppName) ? ExtractFriendlyExeName(exePath) : req.AppName.Trim(),
+            ExePath = exePath,
+            RequesterDeviceId = guard.RequesterDeviceId,
+            IsLocalLaunch = false
+        });
 
-            var trackedPids = new HashSet<int>();
-            if (startedProc != null)
-            {
-                trackedPids.Add(startedProc.Id);
-            }
+        var (pid, reused) = await WaitForForegroundAsync(job, exePath, token);
+        using var existing = reused;
+        token.ThrowIfCancellationRequested();
+        if (pid <= 0)
+        {
+            if (pid == 0) await FailLaunchAsync(req, OsmiumErrorCode.QuickLaunchNotFound, "PROCESS_EXITED_EARLY");
+            else await FailLaunchAsync(req, OsmiumErrorCode.InternalError, "FOREGROUND_TIMEOUT");
+            return;
+        }
+        if (LaunchBlock(req) is { } unavailable)
+        {
+            await FailLaunchAsync(req, unavailable.Code, unavailable.Reason);
+            return;
+        }
 
-            _log.Info(
-                $"QuickLaunch started '{exePath}' (rootPid={startedProc?.Id ?? 0}) for peer {req.RequesterDeviceId}");
+        lock (_hostGuardLock)
+        {
+            token.ThrowIfCancellationRequested();
+            guard.Ready = true;
+            guard.AttachDeadline = Environment.TickCount64 + 60000;
+        }
 
-            string displayName = !string.IsNullOrWhiteSpace(req.AppName)
-                ? req.AppName.Trim()
-                : ExtractFriendlyExeName(exePath);
-            AppLaunchedOnHost?.Invoke(new QuickLaunchHostStartedEventArgs
-            {
-                AppName = displayName,
-                ExePath = exePath,
-                RequesterDeviceId = DeviceIdentity.NormalizeDeviceId(req.RequesterDeviceId),
-                IsLocalLaunch = false
-            });
-
-            int foregroundPid = 0;
-            var sw = Stopwatch.StartNew();
-            const int maxWaitMs = 35000;
-            const int earlyExitGraceMs = 2500;
-            int promoteAttempts = 0;
-
-            while (sw.ElapsedMilliseconds < maxWaitMs && !launchCts.Token.IsCancellationRequested)
-            {
-                ExpandTrackedPids(trackedPids, normalizedDir, exeNameNoExt, launchStartedUtc);
-
-                IntPtr fgHwnd = GetForegroundWindow();
-                if (fgHwnd != IntPtr.Zero && IsWindowVisible(fgHwnd) && !IsIconic(fgHwnd))
-                {
-                    GetWindowThreadProcessId(fgHwnd, out uint fgPidRaw);
-                    int fgPid = (int)fgPidRaw;
-                    if (fgPid > 0)
-                    {
-                        if (trackedPids.Contains(fgPid))
-                        {
-                            foregroundPid = fgPid;
-                            break;
-                        }
-
-                        if (preExistingSameExePids.Contains(fgPid))
-                        {
-                            trackedPids.Add(fgPid);
-                            foregroundPid = fgPid;
-                            break;
-                        }
-
-                        string? fgPath = TryGetProcessImagePath(fgPid);
-                        if (!string.IsNullOrEmpty(fgPath) &&
-                            (string.Equals(fgPath, exePath, StringComparison.OrdinalIgnoreCase) ||
-                             fgPath.StartsWith(normalizedDir, StringComparison.OrdinalIgnoreCase)))
-                        {
-                            trackedPids.Add(fgPid);
-                            foregroundPid = fgPid;
-                            break;
-                        }
-                    }
-                }
-
-                if (promoteAttempts < 12)
-                {
-                    IntPtr candidateHwnd = FindVisibleTopLevelWindowForPids(trackedPids);
-                    if (candidateHwnd != IntPtr.Zero)
-                    {
-                        promoteAttempts++;
-                        if (IsIconic(candidateHwnd))
-                        {
-                            ShowWindow(candidateHwnd, SwRestore);
-                        }
-
-                        SetForegroundWindow(candidateHwnd);
-                    }
-                }
-
-                if (sw.ElapsedMilliseconds >= earlyExitGraceMs && !HasAnyAlivePid(trackedPids))
-                {
-                    await FailAsync(OsmiumErrorCode.QuickLaunchNotFound, "PROCESS_EXITED_EARLY");
-                    return;
-                }
-
-                await Task.Delay(120, launchCts.Token);
-            }
-
-            if (launchCts.Token.IsCancellationRequested)
-            {
-                return;
-            }
-
-            if (foregroundPid <= 0)
-            {
-                await FailAsync(OsmiumErrorCode.InternalError, "FOREGROUND_TIMEOUT");
-                return;
-            }
-
-            var monitorCts = new CancellationTokenSource();
-            var guard = new ActiveProcessGuard
-            {
-                RequestId = req.RequestId,
-                RequesterDeviceId = DeviceIdentity.NormalizeDeviceId(req.RequesterDeviceId),
-                TargetDir = normalizedDir,
-                TargetExeName = exeNameNoExt,
-                TrackedPids = new HashSet<int>(trackedPids),
-                ArmedAtUtc = DateTime.UtcNow,
-                MonitorCts = monitorCts
-            };
-
-            lock (_hostGuardLock)
-            {
-                ClearActiveGuardLocked();
-                _activeGuard = guard;
-            }
-
-            _log.Info($"QuickLaunch foreground ready (pid={foregroundPid}) for '{exePath}', arming process exit guard");
-
-            await _signaling.SendQuickLaunchStartResponseAsync(req.RequesterDeviceId, new QuickLaunchStartResponse
+        if (!await _signaling.SendQuickLaunchStartResponseAsync(req.RequesterDeviceId, new QuickLaunchStartResponse
             {
                 RequestId = req.RequestId,
                 Status = "ready",
                 Ok = true,
                 Code = OsmiumErrorCode.Ok,
-                Pid = foregroundPid
-            });
+                Pid = pid
+            })) return;
+        await MonitorProcessExitLoopAsync(guard, job, existing);
+    }
 
-            _ = Task.Run(() => MonitorProcessExitLoopAsync(guard));
-        }
-        catch (OperationCanceledException)
+    private static async Task<(int Pid, Process? Reused)> WaitForForegroundAsync(
+        SafeFileHandle job, string exePath, CancellationToken token)
+    {
+        var sw = Stopwatch.StartNew();
+        int promoteAttempts = 0;
+        while (sw.ElapsedMilliseconds < 35000)
         {
+            token.ThrowIfCancellationRequested();
+            var pids = WindowsProcessJob.ProcessIds(job);
+            IntPtr foreground = GetForegroundWindow();
+            if (foreground != IntPtr.Zero && IsWindowVisible(foreground) && !IsIconic(foreground))
+            {
+                GetWindowThreadProcessId(foreground, out uint rawPid);
+                int pid = (int)rawPid;
+                if (pids.Contains(pid)) return (pid, null);
+                if (pids.Count == 0 && pid > 0 &&
+                    string.Equals(TryGetProcessImagePath(pid), exePath, StringComparison.OrdinalIgnoreCase))
+                    return (pid, Process.GetProcessById(pid));
+            }
+
+            if (promoteAttempts < 12)
+            {
+                IntPtr window = FindVisibleTopLevelWindowForPids(pids);
+                if (window != IntPtr.Zero)
+                {
+                    promoteAttempts++;
+                    if (IsIconic(window)) ShowWindow(window, SwRestore);
+                    SetForegroundWindow(window);
+                }
+            }
+
+            if (pids.Count == 0 && sw.ElapsedMilliseconds >= 2500) return (0, null);
+            await Task.Delay(120, token);
         }
-        catch (Exception ex)
+        return (-1, null);
+    }
+
+    private async Task MonitorProcessExitLoopAsync(ActiveProcessGuard guard, SafeFileHandle job, Process? existing)
+    {
+        var token = guard.Lifetime.Token;
+        while (true)
         {
-            _log.Error($"QuickLaunch HandleStartRequestAsync error: {ex.Message}");
-            await FailAsync(OsmiumErrorCode.InternalError, "LAUNCH_ERROR");
-        }
-        finally
-        {
+            await Task.Delay(500, token);
+            string? sessionId;
             lock (_hostGuardLock)
             {
-                if (ReferenceEquals(_inflightLaunchCts, launchCts))
-                {
-                    _inflightLaunchCts = null;
-                    _inflightLaunchRequestId = null;
-                }
+                token.ThrowIfCancellationRequested();
+                sessionId = guard.SessionId;
+                if (sessionId == null && Environment.TickCount64 >= guard.AttachDeadline) return;
             }
-
-            launchCts.Dispose();
-        }
-    }
-
-    private async Task MonitorProcessExitLoopAsync(ActiveProcessGuard guard)
-    {
-        CancellationToken ct = guard.MonitorCts.Token;
-        int deadTicks = 0;
-        try
-        {
-            while (!ct.IsCancellationRequested)
-            {
-                await Task.Delay(500, ct);
-
-                ExpandTrackedPids(guard.TrackedPids, guard.TargetDir, guard.TargetExeName,
-                    guard.ArmedAtUtc.AddSeconds(-30));
-                bool anyAlive = HasAnyAlivePid(guard.TrackedPids);
-
-                if (!anyAlive)
-                {
-                    deadTicks++;
-                    if (deadTicks >= 2)
-                    {
-                        _log.Info(
-                            $"QuickLaunch tracked process exited for '{guard.TargetExeName}', disconnecting remote session");
-                        bool shouldDisconnect = false;
-                        lock (_hostGuardLock)
-                        {
-                            if (ReferenceEquals(_activeGuard, guard))
-                            {
-                                shouldDisconnect = true;
-                                _activeGuard = null;
-                            }
-                        }
-
-                        if (shouldDisconnect && _coordinator.HasActiveHostPipeline)
-                        {
-                            _coordinator.StopHostSession("Quick launch app exited");
-                        }
-
-                        return;
-                    }
-                }
-                else
-                {
-                    deadTicks = 0;
-                }
-
-                if (!guard.SessionObserved && !_coordinator.HasActiveHostPipeline &&
-                    (DateTime.UtcNow - guard.ArmedAtUtc).TotalSeconds > 60)
-                {
-                    lock (_hostGuardLock)
-                    {
-                        if (ReferenceEquals(_activeGuard, guard))
-                        {
-                            ClearActiveGuardLocked();
-                        }
-                    }
-
-                    return;
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (Exception ex)
-        {
-            _log.Warn($"QuickLaunch MonitorProcessExitLoopAsync error: {ex.Message}");
-        }
-    }
-
-    private void ClearActiveGuardLocked()
-    {
-        if (_activeGuard != null)
-        {
-            try
-            {
-                _activeGuard.MonitorCts.Cancel();
-            }
-            catch
-            {
-            }
-
-            _activeGuard.MonitorCts.Dispose();
-            _activeGuard = null;
+            if (sessionId == null) continue;
+            bool exited = existing?.HasExited ?? WindowsProcessJob.ProcessIds(job).Count == 0;
+            if (!exited) continue;
+            _coordinator.StopQuickLaunchSession(sessionId);
+            return;
         }
     }
 
@@ -1419,111 +1236,6 @@ public sealed class QuickLaunchHostService : IDisposable
         }
     }
 
-    private static string EnsureTrailingSeparator(string dir)
-        => dir.EndsWith('\\') ? dir : dir + "\\";
-
-    private static HashSet<int> SnapshotPidsMatchingExePath(string exePath)
-    {
-        var result = new HashSet<int>();
-        foreach (var (pid, _) in EnumerateProcessParents())
-        {
-            string? path = TryGetProcessImagePath(pid);
-            if (!string.IsNullOrEmpty(path) && string.Equals(path, exePath, StringComparison.OrdinalIgnoreCase))
-            {
-                result.Add(pid);
-            }
-        }
-
-        return result;
-    }
-
-    private static void ExpandTrackedPids(HashSet<int> trackedPids, string normalizedDir, string exeNameNoExt,
-        DateTime startedSinceUtc)
-    {
-        var snapshot = EnumerateProcessParents();
-        bool added;
-        do
-        {
-            added = false;
-            foreach (var (pid, parentPid) in snapshot)
-            {
-                if (pid <= 4 || trackedPids.Contains(pid)) continue;
-                if (trackedPids.Contains(parentPid))
-                {
-                    trackedPids.Add(pid);
-                    added = true;
-                }
-            }
-        } while (added);
-
-        foreach (var (pid, _) in snapshot)
-        {
-            if (pid <= 4 || trackedPids.Contains(pid)) continue;
-            string? imgPath = TryGetProcessImagePath(pid);
-            if (string.IsNullOrEmpty(imgPath)) continue;
-
-            bool pathMatches = imgPath.StartsWith(normalizedDir, StringComparison.OrdinalIgnoreCase) ||
-                               string.Equals(Path.GetFileNameWithoutExtension(imgPath), exeNameNoExt,
-                                   StringComparison.OrdinalIgnoreCase);
-            if (!pathMatches) continue;
-
-            try
-            {
-                using var proc = Process.GetProcessById(pid);
-                if (proc.StartTime.ToUniversalTime() >= startedSinceUtc.AddSeconds(-2))
-                {
-                    trackedPids.Add(pid);
-                }
-            }
-            catch
-            {
-            }
-        }
-    }
-
-    private static bool HasAnyAlivePid(HashSet<int> pids)
-    {
-        foreach (int pid in pids)
-        {
-            if (pid <= 0) continue;
-            try
-            {
-                using var p = Process.GetProcessById(pid);
-                if (!p.HasExited) return true;
-            }
-            catch
-            {
-            }
-        }
-
-        return false;
-    }
-
-    private static List<(int Pid, int ParentPid)> EnumerateProcessParents()
-    {
-        var list = new List<(int, int)>();
-        IntPtr snap = CreateToolhelp32Snapshot(Th32csSnapProcess, 0);
-        if (snap == IntPtr.Zero || snap == new IntPtr(-1)) return list;
-
-        try
-        {
-            var entry = new PROCESSENTRY32W { dwSize = (uint)Marshal.SizeOf<PROCESSENTRY32W>() };
-            if (Process32FirstW(snap, ref entry))
-            {
-                do
-                {
-                    list.Add(((int)entry.th32ProcessID, (int)entry.th32ParentProcessID));
-                } while (Process32NextW(snap, ref entry));
-            }
-        }
-        finally
-        {
-            CloseHandle(snap);
-        }
-
-        return list;
-    }
-
     private static string? TryGetProcessImagePath(int pid)
     {
         IntPtr hProc = OpenProcess(ProcessQueryLimitedInformation, false, (uint)pid);
@@ -1585,21 +1297,11 @@ public sealed class QuickLaunchHostService : IDisposable
         _signaling.QuickLaunchValidateResponseReceived -= OnValidateResponse;
         _signaling.QuickLaunchStartResponseReceived -= OnStartResponse;
         _coordinator.HostSessionStarted -= OnHostSessionStarted;
-        _coordinator.HostSessionEnded -= OnHostSessionEnded;
+        _coordinator.HostSessionReleased -= OnHostSessionReleased;
 
         lock (_hostGuardLock)
         {
-            try
-            {
-                _inflightLaunchCts?.Cancel();
-            }
-            catch
-            {
-            }
-
-            _inflightLaunchCts?.Dispose();
-            _inflightLaunchCts = null;
-            ClearActiveGuardLocked();
+            _activeGuard?.Lifetime.Cancel();
         }
     }
 
@@ -1745,25 +1447,6 @@ public sealed class QuickLaunchHostService : IDisposable
         fixed (Rect* pLpRect = &lpRect)
         {
             return PInvoke.GetWindowRect((HWND)hWnd, (RECT*)pLpRect);
-        }
-    }
-
-    private static IntPtr CreateToolhelp32Snapshot(uint dwFlags, uint th32ProcessID) =>
-        (IntPtr)PInvoke.CreateToolhelp32Snapshot((CREATE_TOOLHELP_SNAPSHOT_FLAGS)dwFlags, th32ProcessID);
-
-    private static unsafe bool Process32FirstW(IntPtr snapshot, ref PROCESSENTRY32W entry)
-    {
-        fixed (PROCESSENTRY32W* entryPointer = &entry)
-        {
-            return PInvoke.Process32FirstW((HANDLE)snapshot, entryPointer);
-        }
-    }
-
-    private static unsafe bool Process32NextW(IntPtr snapshot, ref PROCESSENTRY32W entry)
-    {
-        fixed (PROCESSENTRY32W* entryPointer = &entry)
-        {
-            return PInvoke.Process32NextW((HANDLE)snapshot, entryPointer);
         }
     }
 

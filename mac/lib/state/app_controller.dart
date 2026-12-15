@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math';
 import 'dart:io';
 import 'dart:ui' show Color;
 
@@ -1129,6 +1128,7 @@ class AppController extends ChangeNotifier {
   }
 
   void _resetAccountLists() {
+    _hostAccountActions.cancelLaunch();
     _accountGeneration++;
     _refreshingQuickLaunch = false;
     _applyAccountDevices(const []);
@@ -1244,6 +1244,9 @@ class AppController extends ChangeNotifier {
     required void Function(String stage) onStage,
     required ValueNotifier<bool> cancelled,
   }) async {
+    if (cancelled.value) {
+      return (ok: false, message: '', deviceName: app.deviceName, cancelled: true);
+    }
     if (!accountService.isLoggedIn) {
       return (
         ok: false,
@@ -1264,6 +1267,15 @@ class AppController extends ChangeNotifier {
     final targetId = DeviceIdentity.normalizeDeviceId(app.deviceId);
     final peer = findAccountDevice(targetId);
     final displayName = peer?.displayName ?? app.deviceName;
+    final cooldown = signaling.remainingConnectCooldownMs;
+    if (cooldown > 0) {
+      return (
+        ok: false,
+        message: appStrings.waitSeconds((cooldown / 1000).ceil()),
+        deviceName: displayName,
+        cancelled: false,
+      );
+    }
     if (host.isControlledByDevice(targetId)) {
       return (
         ok: false,
@@ -1315,25 +1327,26 @@ class AppController extends ChangeNotifier {
 
     onStage(appStrings.launchVerifying);
 
-    final rnd = Random.secure();
-    final reqId =
-        'ql_${DateTime.now().millisecondsSinceEpoch}_${rnd.nextInt(1 << 30).toRadixString(16)}';
-
+    final reqId = 'ql_${DeviceIdentity.generateDeviceSecret()}';
     final completer = Completer<QuickLaunchStartResponseEvent?>();
     late final StreamSubscription<QuickLaunchStartResponseEvent> sub;
     sub = signaling.quickLaunchStartResponseStream.listen((evt) {
-      if (evt.requestId != reqId) return;
+      if (evt.requestId != reqId || completer.isCompleted) return;
+      if ((evt.ok || evt.hostDeviceId.isNotEmpty) &&
+          DeviceIdentity.normalizeDeviceId(evt.hostDeviceId) != targetId) {
+        return;
+      }
       if (evt.status.toLowerCase() == 'launching') {
         onStage(appStrings.launchWaitingForWindow);
         return;
       }
-      if (!completer.isCompleted) {
-        completer.complete(evt);
-      }
+      completer.complete(evt);
     });
 
+    var ready = false;
     void onCancelChanged() {
       if (cancelled.value) {
+        cancelled.removeListener(onCancelChanged);
         signaling.sendQuickLaunchCancel(
           requestId: reqId,
           targetDeviceId: targetId,
@@ -1391,6 +1404,7 @@ class AppController extends ChangeNotifier {
         );
       }
       if (evt.ok && evt.status.toLowerCase() == 'ready') {
+        ready = true;
         onStage(appStrings.appReadyForRemoteControl);
         return (
           ok: true,
@@ -1407,7 +1421,7 @@ class AppController extends ChangeNotifier {
       );
     } finally {
       timer.cancel();
-      cancelled.removeListener(onCancelChanged);
+      if (!ready) cancelled.removeListener(onCancelChanged);
       await sub.cancel();
     }
   }

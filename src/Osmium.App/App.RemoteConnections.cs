@@ -10,7 +10,7 @@ public partial class App
     internal async Task RunRemoteConnectionAsync(string targetName,
         Func<ClientConnectUiSink, CancellationToken, Task<(bool Success, string Message)>> connect,
         string? heading = null, string? initialStage = null, CancellationToken cancellation = default,
-        bool pairedLan = false)
+        bool pairedLan = false, bool closeOnFailure = false)
     {
         var owner = (Engine.AccountService.IsLoggedIn, Engine.AccountService.CurrentUserId,
             Engine.SettingsService.Settings.SignalingServerUrl);
@@ -25,7 +25,7 @@ public partial class App
                 ? LocalizationService.GetString(pairedLan ? "Conn_WaitForPairedLan" : "Conn_ReconnectingNetwork")
                 : initialStage;
             if (!await RunConnectionWindowAsync(targetName, connect, heading, stage, cancellation,
-                    recovering, pairedLan, SameOwner, continuity)) return;
+                    recovering, pairedLan, SameOwner, continuity, closeOnFailure)) return;
             recovering = true;
         }
     }
@@ -33,7 +33,7 @@ public partial class App
     private async Task<bool> RunConnectionWindowAsync(string targetName,
         Func<ClientConnectUiSink, CancellationToken, Task<(bool Success, string Message)>> connect,
         string? heading, string? initialStage, CancellationToken cancellation, bool recovering,
-        bool pairedLan, Func<bool> sameOwner, RemoteSessionWindow.Continuity continuity)
+        bool pairedLan, Func<bool> sameOwner, RemoteSessionWindow.Continuity continuity, bool closeOnFailure)
     {
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         var token = lifetime.Token;
@@ -133,6 +133,11 @@ public partial class App
         finally
         {
             window.Closed -= CancelPendingConnection;
+            if (closeOnFailure && !token.IsCancellationRequested && !window.IsClosed && !window.HasAttachedSession)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(2));
+                if (!window.IsClosed && !window.HasAttachedSession) TryCloseRemoteWindow(window);
+            }
             if (token.IsCancellationRequested && !window.IsClosed && !window.HasAttachedSession)
                 TryCloseRemoteWindow(window);
         }

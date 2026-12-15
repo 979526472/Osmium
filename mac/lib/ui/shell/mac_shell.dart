@@ -385,7 +385,7 @@ class _MacShellState extends ConsumerState<MacShell>
       return;
     }
     if (_sessionOpen || _host.windowLocked) return;
-    if (_host.isControlledByDevice(request.targetDeviceId)) {
+    if (request.quickLaunch == null && _host.isControlledByDevice(request.targetDeviceId)) {
       OsmiumToast.show(context, reverseSessionMessage);
       return;
     }
