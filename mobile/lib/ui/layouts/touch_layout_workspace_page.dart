@@ -16,12 +16,10 @@ class TouchLayoutWorkspacePage extends StatefulWidget {
   const TouchLayoutWorkspacePage({
     super.key,
     required this.initial,
-    required this.lockLandscape,
     required this.onSave,
   });
 
   final TouchLayoutPreset initial;
-  final bool lockLandscape;
   final Future<String?> Function(TouchLayoutPreset) onSave;
 
   @override
@@ -39,12 +37,12 @@ class _TouchLayoutWorkspacePageState extends State<TouchLayoutWorkspacePage> {
   @override
   void initState() {
     super.initState();
-    if (widget.lockLandscape) unawaited(_platformBridge.setOrientationLock(2));
+    unawaited(_platformBridge.setOrientationLock(2));
   }
 
   @override
   void dispose() {
-    if (widget.lockLandscape) unawaited(_platformBridge.setOrientationLock(0));
+    unawaited(_platformBridge.setOrientationLock(0));
     super.dispose();
   }
 

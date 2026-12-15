@@ -145,7 +145,6 @@ class _LayoutSubmissionFormState extends State<LayoutSubmissionForm> {
       MaterialPageRoute(
         builder: (_) => TouchLayoutWorkspacePage(
           initial: _draft,
-          lockLandscape: true,
           onSave: (draft) async {
             if (mounted) setState(() => _draft = draft);
             return null;

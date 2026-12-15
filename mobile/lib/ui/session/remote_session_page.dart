@@ -694,13 +694,13 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   void _editNewTouchLayout() {
     _closeTouchEditor();
     _closeTouchSchemePicker();
-    _setTouchEditing(true, landscape: true);
+    _setTouchEditing(true, newPreset: true);
   }
 
-  void _setTouchEditing(bool editing, {bool landscape = false}) {
+  void _setTouchEditing(bool editing, {bool newPreset = false}) {
     if (!mounted ||
         _touchBusy ||
-        (_touchEditing == editing && !landscape) ||
+        (_touchEditing == editing && !newPreset) ||
         (editing &&
             !_touchPresets.any(
               (preset) => preset.id == _touchActiveId && !preset.builtIn,
@@ -712,7 +712,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       _touchOriginalButtons = editing ? _activeTouchButtons : null;
       _focusButtonId = null;
     });
-    unawaited(_session.setLayoutEditorLandscape(editing && landscape));
+    unawaited(_session.setLayoutEditorLandscape(editing));
   }
 
   void _updateTouchButtons(List<TouchButtonSpec> buttons) {
