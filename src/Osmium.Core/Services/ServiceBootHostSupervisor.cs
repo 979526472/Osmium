@@ -147,7 +147,9 @@ public sealed class ServiceBootHostSupervisor : IDisposable
         }
     }
 
-    public static bool TryRunHostConnectionNotification(string language, string controller, out int error)
+    public const string CleanupDeferredArgument = "--cleanup-deferred";
+
+    public static bool TryRunHostConnectionNotification(string language, string? controller, out int error)
     {
         error = 0;
         uint sessionId = PInvoke.WTSGetActiveConsoleSessionId();
@@ -176,7 +178,7 @@ public sealed class ServiceBootHostSupervisor : IDisposable
             try
             {
                 string selectedLanguage = language is "zh-CN" or "en-US" ? language : "auto";
-                string encodedController = Convert.ToBase64String(
+                string encodedController = controller == null ? CleanupDeferredArgument : Convert.ToBase64String(
                     Encoding.UTF8.GetBytes(controller.AsSpan(0, Math.Min(controller.Length, 255)).ToString()));
                 string commandLine = $"\"{executable}\" --host-connect-notification {selectedLanguage} {encodedController}";
                 if (!CreateProcessOnInteractiveDesktop(token, executable, commandLine,

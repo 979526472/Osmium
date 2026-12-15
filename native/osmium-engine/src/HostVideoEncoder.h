@@ -125,6 +125,7 @@ namespace osmium
         int GetOutHeight() const { return m_OutHeight; }
         bool IsHardwareEncoder() const { return m_IsHardware; }
         bool SupportsRuntimeBitrate() const { return m_RuntimeBitrate; }
+        bool IsUsingQsv() const { return m_UsingQsv.load(std::memory_order_relaxed); }
         bool RequiresImmediateRecovery() const;
         bool EnableQsvCompatibility();
 
@@ -204,6 +205,7 @@ namespace osmium
         int64_t m_PendingForcedPts = -1;
         bool m_RuntimeBitrate = false;
         bool m_QsvCompatibility = false;
+        std::atomic<bool> m_UsingQsv{false};
         std::atomic<bool> m_ForceIdr{true};
         std::vector<uint8_t> m_CachedParamSets;
         std::vector<std::string> m_ExcludedEncoders;

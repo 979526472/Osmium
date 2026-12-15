@@ -822,6 +822,8 @@
   <data name="Set_DeviceRenameCleared" xml:space="preserve"><value>已恢复设备默认名称</value></data>
   <data name="Host_AlertConnectedTitle" xml:space="preserve"><value>远程控制已连接</value></data>
   <data name="Host_AlertConnectedBodyFmt" xml:space="preserve"><value>{0}正在远程控制本计算机</value></data>
+  <data name="Host_CleanupDeferredTitle" xml:space="preserve"><value>远程会话已结束</value></data>
+  <data name="Host_CleanupDeferredBody" xml:space="preserve"><value>上次会话的部分资源仍在后台释放。现在可以重新连接，无需重启Osmium。</value></data>
   <data name="Session_ClipboardTransferTitle" xml:space="preserve"><value>剪贴板</value></data>
   <data name="Session_SharedClipboardHeader" xml:space="preserve"><value>共享剪贴板</value></data>
   <data name="Session_FileTransferHeader" xml:space="preserve"><value>剪贴板文件粘贴</value></data>

@@ -544,7 +544,7 @@ public sealed partial class P2PCoordinator : IDisposable
 
     private readonly object _hostLock = new();
     private IntPtr _activeHostHandle = IntPtr.Zero;
-    private volatile bool _stoppingHost;
+    private volatile HostStop? _stoppingHost;
     private IntPtr _activeHostTransport = IntPtr.Zero;
     private IntPtr _activeHostAudioTransport = IntPtr.Zero;
     private CloudRelayTransport? _activeHostRelay;
@@ -578,10 +578,7 @@ public sealed partial class P2PCoordinator : IDisposable
     private long _connectCooldownUntilTickMs;
     private readonly ReaderWriterLockSlim _hostNativeHandleLock = new(LockRecursionPolicy.NoRecursion);
 
-    private OsmiumHostStatsDelegate? _hostStatsDelegate;
-    private OsmiumHostEndedDelegate? _hostEndedDelegate;
-    private OsmiumHostDriverConfirmDelegate? _hostDriverConfirmDelegate;
-    private OsmiumAuxDataDelegate? _hostAuxDataDelegate;
+    private HostCallbacks? _hostCallbacks;
     private AuxTransferChannel? _hostAuxChannel;
     private CancellationTokenSource? _hostClipboardWatchCts;
     private volatile bool _hostViewOnlySession;
@@ -647,6 +644,7 @@ public sealed partial class P2PCoordinator : IDisposable
     public event Action<HostSessionActiveInfo>? HostSessionStarted;
     public event Action<OsmiumHostStats>? HostStatsUpdated;
     public event Action<string>? HostSessionEnded;
+    public event Action? HostCleanupDeferred;
 
     public event Action<string>? ClientStageUpdated;
     public event Action? ClientStreamStarted;
@@ -666,7 +664,7 @@ public sealed partial class P2PCoordinator : IDisposable
         }
     }
 
-    public bool HasActiveHostPipeline => _activeHostHandle != IntPtr.Zero || _stoppingHost;
+    public bool HasActiveHostPipeline => Volatile.Read(ref _activeHostHandle) != IntPtr.Zero || _stoppingHost != null;
     public bool IsHostStreaming => _activeHostHandle != IntPtr.Zero && _hostSessionEstablished;
     public bool IsHostViewOnly => _hostViewOnlySession;
 

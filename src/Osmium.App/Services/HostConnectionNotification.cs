@@ -32,6 +32,10 @@ internal static class HostConnectionNotification
         (LocalizationService.GetString("Host_AlertConnectedTitle"),
          LocalizationService.Format("Host_AlertConnectedBodyFmt", controller));
 
+    internal static (string Title, string Body) GetCleanupMessage() =>
+        (LocalizationService.GetString("Host_CleanupDeferredTitle"),
+         LocalizationService.GetString("Host_CleanupDeferredBody"));
+
     internal static bool IsHostConnection(AppNotificationActivatedEventArgs args) =>
         args.Arguments.TryGetValue(NotificationTypeKey, out string? type) && type == NotificationType;
 
@@ -54,15 +58,15 @@ internal static class HostConnectionNotification
         }
     }
 
-    internal static void ShowFromService(EngineService engine, HostSessionActiveInfo info)
+    internal static void ShowFromService(EngineService engine, HostSessionActiveInfo? info)
     {
         var settings = engine.SettingsService.Settings;
-        if (!settings.HostNotifyOnConnect) return;
+        if (info != null && !settings.HostNotifyOnConnect) return;
 
         try
         {
             if (!ServiceBootHostSupervisor.TryRunHostConnectionNotification(
-                    settings.Language, ResolveControllerName(engine, info), out int error) && error != 0)
+                    settings.Language, info == null ? null : ResolveControllerName(engine, info), out int error) && error != 0)
             {
                 engine.Logging.Warn($"Could not launch the Windows host connection notification (Windows error: {error}).");
             }
@@ -77,10 +81,11 @@ internal static class HostConnectionNotification
     {
         if (args.Length != 3 || args[2].Length > 1020) return 1;
 
-        string controller;
+        string? controller = null;
         try
         {
-            controller = Encoding.UTF8.GetString(Convert.FromBase64String(args[2]));
+            if (args[2] != ServiceBootHostSupervisor.CleanupDeferredArgument)
+                controller = Encoding.UTF8.GetString(Convert.FromBase64String(args[2]));
         }
         catch (FormatException)
         {
@@ -88,7 +93,7 @@ internal static class HostConnectionNotification
         }
 
         LocalizationService.Initialize(args[1]);
-        var (title, body) = GetMessage(controller);
+        var (title, body) = controller == null ? GetCleanupMessage() : GetMessage(controller);
         if (TryShowFromNotificationProcess(title, body) is bool sent) return sent ? 0 : 2;
 
         Action ignore = static () => { };

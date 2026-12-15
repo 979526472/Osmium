@@ -291,6 +291,17 @@ public sealed partial class P2PCoordinator : IDisposable
         _signaling.ForgetLiveSession(rt.Info.SessionId);
         if (rememberPlacement) RememberExtendedDisplayPlacement(rt);
 
+        TryFinishHostCleanup(rt.Info.SessionId, () => ReleaseExtendedDisplayResources(rt));
+        if (notifyPeer && !string.IsNullOrEmpty(rt.Info.SessionId) && !string.IsNullOrEmpty(rt.Info.ClientDeviceId))
+        {
+            _ = _signaling.SendSessionEndAsync(rt.Info.SessionId, rt.Info.ClientDeviceId, reason, role: "host", failed: false);
+        }
+
+        ExtendedDisplaysChanged?.Invoke();
+    }
+
+    private void ReleaseExtendedDisplayResources(ExtendedDisplayRuntime rt)
+    {
         if (rt.HostHandle != IntPtr.Zero)
         {
             try
@@ -337,13 +348,7 @@ public sealed partial class P2PCoordinator : IDisposable
             _log.Error($"Osmium_UnplugVirtualDisplay(slot={rt.Info.SlotId}) failed: {ex.Message}");
         }
 
-        if (notifyPeer && !string.IsNullOrEmpty(rt.Info.SessionId) && !string.IsNullOrEmpty(rt.Info.ClientDeviceId))
-        {
-            _ = _signaling.SendSessionEndAsync(rt.Info.SessionId, rt.Info.ClientDeviceId, reason, role: "host", failed: false);
-        }
-
         _log.Info($"Extended display session ended and virtual monitor unplugged: {rt.Info.ClientDeviceName} ({rt.Info.DeviceName}, slot={rt.Info.SlotId})");
-        ExtendedDisplaysChanged?.Invoke();
     }
 
     private bool HandleExtendedDisplaySignalingSessionEnded(string sessionId, string reason)

@@ -371,6 +371,8 @@ namespace
         VirtualInputStatus status = VirtualInputStatus::Off;
     };
 
+    std::atomic<unsigned> g_StalledQsvStops{0};
+
     struct HostSessionContext
     {
         OsmiumTransport* transport = nullptr;
@@ -2392,6 +2394,14 @@ namespace
         if (wakeDisplayEnabled) HostSystemAgent::WakeDisplay(false);
         ctx->injector.SetVirtualDevices(&ctx->virtualUsb);
         ctx->audio.SetVirtualDevices(&ctx->virtualUsb);
+        if (g_StalledQsvStops.load() != 0 && IsAutoGpuId(ctx->preferredEncoderGpuId) &&
+            ctx->config.encoderPreference != 2)
+        {
+            ctx->encoder.ExcludeEncoderForSession("h264_qsv");
+            ctx->encoder.ExcludeEncoderForSession("hevc_qsv");
+            ctx->encoder.ExcludeEncoderForSession("av1_qsv");
+            OSM_LOG_WARN("Previous QSV video thread is still stopping, skipping QSV for this session");
+        }
 
         int32_t activeFps = 60;
         int32_t requestedFps = 60;
@@ -2957,6 +2967,7 @@ namespace
         {
             HostVideoPipeline::Completion result;
             if (!pipeline.Take(result)) return true;
+            if (ctx->stopFlag.load()) return true;
             const uint64_t frameIntervalUs = 1000000ULL / static_cast<uint64_t>(activeFps);
             const uint64_t encStartUs = result.startedUs;
             const uint64_t encodeEndUs = result.encodedUs;
@@ -7912,7 +7923,15 @@ OSMIUM_API void Osmium_StopHostSession(void* hostHandle)
             }
         };
 
+        const bool videoStalled = ctx->videoThread.joinable() &&
+            ctx->videoThread.get_id() != std::this_thread::get_id() &&
+            WaitForSingleObject(ctx->videoThread.native_handle(), 3000) == WAIT_TIMEOUT;
+        const bool qsvStalled = videoStalled && ctx->encoder.IsUsingQsv();
+        if (qsvStalled) ++g_StalledQsvStops;
+        if (videoStalled)
+            OSM_LOG_WARN("Host video thread still stopping after 3000ms (QSV in use=%d)", qsvStalled ? 1 : 0);
         safeJoin(ctx->videoThread);
+        if (qsvStalled) --g_StalledQsvStops;
         safeJoin(ctx->recvThread);
         {
             std::lock_guard<std::mutex> lock(ctx->audioAttachMutex);
