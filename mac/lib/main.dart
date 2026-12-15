@@ -10,6 +10,7 @@ import 'core/models/osmium_settings.dart';
 import 'ui/session/remote_session_page.dart';
 import 'services/storage/crash_log.dart';
 import 'services/storage/secure_storage_service.dart';
+import 'services/storage/unattended_host_snapshot.dart';
 import 'state/app_controller.dart';
 import 'ui/session/session_windows.dart';
 import 'ui/files/file_transfer_windows.dart';
@@ -24,6 +25,35 @@ Future<void> main(List<String> args) async {
   }
   WidgetsFlutterBinding.ensureInitialized();
   await CrashLog.initialize();
+  final launchMode = UnattendedLaunchMode.fromArgs([
+    ...args,
+    ...Platform.executableArguments,
+  ]);
+
+  if (launchMode.isLoginWindow) {
+    final snapshotStore = UnattendedHostSnapshotStore();
+    final snapshot = await snapshotStore.load();
+    final ephemeralStorage = EphemeralSecureStorageService(
+      initialSession: snapshot?.accountSession,
+      fixedAccessCode: snapshot?.fixedAccessCode ?? '',
+      temporaryCode: snapshot?.temporaryCode ?? '',
+    );
+    runApp(
+      ProviderScope(
+        overrides: [
+          unattendedLaunchModeProvider.overrideWithValue(launchMode),
+          unattendedSnapshotStoreProvider.overrideWithValue(snapshotStore),
+          secureStorageProvider.overrideWithValue(ephemeralStorage),
+          savedAccountSessionProvider.overrideWithValue(
+            snapshot?.accountSession,
+          ),
+        ],
+        child: const OsmiumMacApp(disableWallpaperTinting: true),
+      ),
+    );
+    return;
+  }
+
   // Read the saved sign-in before the first frame, so a returning user opens
   // signed in while the token and device list refresh behind it.
   final session = await SecureStorageService().loadAccountSession().timeout(
@@ -32,7 +62,10 @@ Future<void> main(List<String> args) async {
   );
   runApp(
     ProviderScope(
-      overrides: [savedAccountSessionProvider.overrideWithValue(session)],
+      overrides: [
+        unattendedLaunchModeProvider.overrideWithValue(launchMode),
+        savedAccountSessionProvider.overrideWithValue(session),
+      ],
       child: OsmiumMacApp(disableWallpaperTinting: Platform.isLinux),
     ),
   );

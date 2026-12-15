@@ -24,9 +24,16 @@ import '../services/signaling/signaling_client.dart';
 import '../services/storage/device_wallpaper_store.dart';
 import '../services/storage/secure_storage_service.dart';
 import '../services/storage/settings_repository.dart';
+import '../services/storage/unattended_host_snapshot.dart';
 import '../services/storage/window_background_store.dart';
 import '../ui/theme/osmium_mac_theme.dart';
 
+final unattendedLaunchModeProvider = Provider<UnattendedLaunchMode>(
+  (ref) => UnattendedLaunchMode.normal,
+);
+final unattendedSnapshotStoreProvider = Provider<UnattendedHostSnapshotStore>(
+  (ref) => UnattendedHostSnapshotStore(),
+);
 final secureStorageProvider = Provider<SecureStorageService>(
   (ref) => SecureStorageService(),
 );
@@ -74,8 +81,12 @@ class AppController extends ChangeNotifier {
     PlatformBridge? platformBridge,
     OsmiumEngine? engine,
     SecureStorageService? secureStorage,
+    UnattendedHostSnapshotStore? unattendedSnapshotStore,
+    this.unattendedMode = UnattendedLaunchMode.normal,
   }) : platformBridge = platformBridge ?? PlatformBridge(),
        secureStorage = secureStorage ?? SecureStorageService(),
+       unattendedSnapshotStore =
+           unattendedSnapshotStore ?? UnattendedHostSnapshotStore(),
        engine = engine ?? OsmiumEngine(),
        wallpaperStore = wallpaperStore ?? DeviceWallpaperStore(),
        windowBackgroundStore = windowBackgroundStore ?? WindowBackgroundStore(),
@@ -89,6 +100,8 @@ class AppController extends ChangeNotifier {
   final DeviceWallpaperStore wallpaperStore;
   final WindowBackgroundStore windowBackgroundStore;
   final SecureStorageService secureStorage;
+  final UnattendedHostSnapshotStore unattendedSnapshotStore;
+  final UnattendedLaunchMode unattendedMode;
   final PlatformBridge platformBridge;
   final OsmiumEngine engine;
 
@@ -185,7 +198,12 @@ class AppController extends ChangeNotifier {
     engine,
     platformBridge,
     () => _settings,
-    persistCode: secureStorage.saveTemporaryCode,
+    persistCode: (code) async {
+      await secureStorage.saveTemporaryCode(code);
+      if (!unattendedMode.isLoginWindow) {
+        unawaited(syncUnattendedSnapshot());
+      }
+    },
     standaloneFileRoots: () => _accessibleStandaloneFileRoots,
   );
 
@@ -470,8 +488,132 @@ class AppController extends ChangeNotifier {
     }
   }
 
+  /// Builds a snapshot of the current host identity, settings, and credentials
+  /// for the pre-login `LoginWindow` agent.
+  UnattendedHostSnapshot buildUnattendedSnapshot({int? updatedAtMs}) =>
+      UnattendedHostSnapshot(
+        identity: _identity,
+        settings: _settings,
+        fixedAccessCode: host.fixedAccessCode,
+        temporaryCode: host.code,
+        accountSession: accountService.session,
+        updatedAtMs: updatedAtMs ?? DateTime.now().millisecondsSinceEpoch,
+      );
+
+  /// Synchronizes the shared unattended snapshot when running interactively.
+  ///
+  /// When [createDirectory] is false (the default for passive background sync),
+  /// this is a no-op until the system service directory has been created.
+  Future<bool> syncUnattendedSnapshot({bool createDirectory = false}) async {
+    if (unattendedMode.isLoginWindow || !_initialized) return false;
+    return unattendedSnapshotStore.save(
+      buildUnattendedSnapshot(),
+      createDirectory: createDirectory,
+    );
+  }
+
+  Future<void> _initializeLoginWindowAgent() async {
+    final snapshot = await unattendedSnapshotStore.load();
+    if (snapshot == null) {
+      _initialized = true;
+      notifyListeners();
+      return;
+    }
+
+    _identity = snapshot.identity;
+    _settings = snapshot.sanitizedForLoginWindow();
+    final normalizedOverride = SignalingClient.normalizeServerOverride(
+      _settings.signalingServerOverride,
+    );
+    if (normalizedOverride != _settings.signalingServerOverride) {
+      _settings = _settings.copyWith(
+        signalingServerOverride: normalizedOverride,
+      );
+    }
+    accountService.setApiBaseUrl(
+      SignalingClient.apiBaseUrlFromSignaling(_settings.signalingServerUrl),
+    );
+    host.fixedAccessCode = snapshot.fixedAccessCode;
+    host.initializeTemporaryCode(snapshot.temporaryCode);
+    await _applyProxyPolicy();
+    accountService.useProxyPolicy(signaling.proxy);
+    _account = await accountService.initialize();
+
+    _sigStateSub = signaling.stateStream.listen((state) {
+      _signalingState = state;
+      if (state == SignalingConnectionState.connected) {
+        _signalingEverConnected = true;
+      }
+      notifyListeners();
+    });
+
+    _sigAccountAuthSub = signaling.accountAuthStatusStream.listen((authed) {
+      if (!authed && accountService.isLoggedIn && !_rotatingWsAuth) {
+        final elapsed = DateTime.now()
+            .difference(_lastWsAuthRotateAt)
+            .inSeconds;
+        if (elapsed >= 15) {
+          unawaited(_ensureFreshLtokenForSignaling());
+        }
+      }
+    });
+
+    _sigAccountRevokedSub = signaling.accountRevokedStream.listen((userId) {
+      if (accountService.session?.userId == userId) {
+        unawaited(accountService.clearSession());
+      }
+    });
+
+    _acctSub = accountService.sessionStream.listen((session) {
+      final prevLtoken = _account?.ltoken;
+      _account = session;
+      final nextToken = accountService.currentLtoken;
+      if (session == null ||
+          nextToken != prevLtoken ||
+          !signaling.isAccountAuthenticated) {
+        signaling.updateAuthToken(nextToken);
+      }
+      notifyListeners();
+    });
+
+    _hostCommands = signaling.hostCommandStream.listen(
+      _hostAccountActions.handle,
+    );
+    await _publishAccountActions();
+    await host.refreshAuthorization();
+    signaling.start(
+      serverUrl: _settings.signalingServerUrl,
+      deviceId: _identity.deviceId,
+      deviceName: _identity.deviceName,
+      deviceSecret: _identity.deviceSecret,
+      ltoken: accountService.currentLtoken,
+    );
+
+    _ltokenRefreshTimer?.cancel();
+    _ltokenRefreshTimer = Timer.periodic(const Duration(minutes: 6), (_) {
+      if (!accountService.isLoggedIn) return;
+      final sess = accountService.session;
+      if (sess == null ||
+          sess.isLtokenExpiringSoon ||
+          !signaling.isAccountAuthenticated) {
+        unawaited(_ensureFreshLtokenForSignaling());
+      }
+    });
+
+    _initialized = true;
+    notifyListeners();
+
+    if (accountService.isLoggedIn) {
+      unawaited(_ensureFreshLtokenForSignaling());
+    }
+  }
+
   Future<void> initialize() async {
     if (_initialized) return;
+    if (unattendedMode.isLoginWindow) {
+      await _initializeLoginWindowAgent();
+      return;
+    }
 
     final macName = (await platformBridge.getComputerName())?.trim();
     _identity = await settingsRepo.loadOrCreateIdentity(
@@ -587,6 +729,7 @@ class AppController extends ChangeNotifier {
         host.disconnectAllExtendedDisplays();
         host.disconnectStandaloneFiles();
       }
+      unawaited(syncUnattendedSnapshot());
       notifyListeners();
     });
 
@@ -626,6 +769,7 @@ class AppController extends ChangeNotifier {
     });
 
     _initialized = true;
+    unawaited(syncUnattendedSnapshot());
     if (Platform.isMacOS) {
       unawaited(
         platformBridge.setBossKey(
@@ -1032,6 +1176,7 @@ class AppController extends ChangeNotifier {
     }
     notifyListeners();
     await settingsRepo.saveSettings(effective);
+    unawaited(syncUnattendedSnapshot());
     if (standaloneRootChanged || standaloneEnabledChanged) {
       await _refreshStandaloneFileDirectory();
     }
@@ -1082,6 +1227,7 @@ class AppController extends ChangeNotifier {
       notifyListeners();
     }
     await secureStorage.saveFixedAccessCode(trimmed);
+    unawaited(syncUnattendedSnapshot());
   }
 
   /// Windows `IsSameAccountController` for the session this Mac is hosting.
@@ -1108,6 +1254,7 @@ class AppController extends ChangeNotifier {
     _identity = _identity.copyWith(deviceName: trimmed);
     await settingsRepo.saveDeviceName(trimmed);
     signaling.updateDeviceName(trimmed);
+    unawaited(syncUnattendedSnapshot());
     notifyListeners();
     if (accountService.isLoggedIn && _identity.deviceId.isNotEmpty) {
       unawaited(accountService.renameDevice(_identity.deviceId, trimmed));
@@ -1661,6 +1808,7 @@ class AppController extends ChangeNotifier {
       deviceId: _identity.deviceId,
       deviceSecret: _identity.deviceSecret,
     );
+    unawaited(syncUnattendedSnapshot());
     notifyListeners();
   }
 
@@ -1697,5 +1845,7 @@ final appControllerProvider = ChangeNotifierProvider<AppController>((ref) {
     platformBridge: ref.read(platformBridgeProvider),
     engine: ref.read(osmiumEngineProvider),
     secureStorage: ref.read(secureStorageProvider),
+    unattendedSnapshotStore: ref.read(unattendedSnapshotStoreProvider),
+    unattendedMode: ref.read(unattendedLaunchModeProvider),
   );
 });

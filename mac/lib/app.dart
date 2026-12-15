@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart' show Material, MaterialType, ThemeMode;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -50,6 +52,10 @@ class _OsmiumMacAppState extends ConsumerState<OsmiumMacApp>
   @override
   Widget build(BuildContext context) {
     final sessionTheme = widget.sessionTheme;
+    final launchMode = ref.watch(unattendedLaunchModeProvider);
+    if (sessionTheme == null && launchMode.isLoginWindow) {
+      return const _LoginWindowAgentHost();
+    }
     final language = sessionTheme == null
         ? ref.watch(
             appControllerProvider.select((c) => c.settings.languagePreference),
@@ -124,4 +130,26 @@ class _OsmiumMacAppState extends ConsumerState<OsmiumMacApp>
           MacShell(disableWallpaperTinting: widget.disableWallpaperTinting),
     );
   }
+}
+
+class _LoginWindowAgentHost extends ConsumerStatefulWidget {
+  const _LoginWindowAgentHost();
+
+  @override
+  ConsumerState<_LoginWindowAgentHost> createState() =>
+      _LoginWindowAgentHostState();
+}
+
+class _LoginWindowAgentHostState extends ConsumerState<_LoginWindowAgentHost> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(ref.read(appControllerProvider).initialize());
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }
