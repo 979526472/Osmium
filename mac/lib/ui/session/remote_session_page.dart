@@ -87,6 +87,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   late final AppLifecycleListener _lifecycle;
   StreamSubscription<void>? _closeRequest;
   StreamSubscription<bool>? _fullscreenEvents;
+  StreamSubscription<bool>? _bossKeyEvents;
   AppController? get _app =>
       widget.window == null ? ref.read(appControllerProvider) : null;
   bool _windowActive = false;
@@ -218,6 +219,9 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       );
       _fullscreenEvents = window.fullScreenChanges.stream.listen(
         _updateFullScreen,
+      );
+      _bossKeyEvents = window.bossKeyHiddenChanges.stream.listen(
+        _session.setBossKeyHidden,
       );
       window.addListener(_windowChanged);
     }
@@ -540,6 +544,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     _geometryRetry?.cancel();
     unawaited(_closeRequest?.cancel());
     unawaited(_fullscreenEvents?.cancel());
+    unawaited(_bossKeyEvents?.cancel());
     _controlPosition.dispose();
     widget.window?.syncMappings(null);
     widget.window?.removeListener(_windowChanged);
@@ -562,6 +567,10 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
         _session.phase != SessionPhase.streaming ||
         _session.viewOnly) {
       return KeyEventResult.ignored;
+    }
+    final bossKey = widget.window?.bossKey ?? _session.settings.bossKey;
+    if (bossKey.matchesEvent(event, HardwareKeyboard.instance)) {
+      return KeyEventResult.handled;
     }
     final usage = event.physicalKey.usbHidUsage;
     if (usage >> 16 != 7) return KeyEventResult.ignored;

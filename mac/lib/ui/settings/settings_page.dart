@@ -12,6 +12,7 @@ import '../../core/strings.dart';
 import '../theme/osmium_typography.dart';
 import '../../core/constants/osmium_constants.dart';
 import '../../core/models/account_models.dart';
+import '../../core/models/boss_key.dart';
 import '../../core/models/device_identity.dart';
 import '../../core/models/osmium_settings.dart';
 import '../../services/engine/platform_bridge.dart';
@@ -111,6 +112,17 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       _desktopOptions = _platform.desktopOptions();
     });
     if (!ok) OsmiumToast.show(context, appStrings.couldNotChangeThisMacosSetting);
+  }
+
+  Future<void> _editBossKey(AppController app) async {
+    await showMacosSheet<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (ctx) => _BossKeyRecorderSheet(
+        initial: app.settings.bossKey,
+        onApply: app.setBossKey,
+      ),
+    );
   }
 
   Future<void> _choosePrivacyWallpaper(AppController app) async {
@@ -243,6 +255,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   onChanged: (v) => save(s.copyWith(keepAwake: v)),
                 ),
               ),
+              if (!Platform.isLinux)
+                _Row(
+                  icon: CupertinoIcons.eye_slash,
+                  title: context.l10n.bossKey,
+                  trailing: OsmiumButton(
+                    secondary: true,
+                    onPressed: () => _editBossKey(app),
+                    child: OsmiumText(s.bossKey.format()),
+                  ),
+                ),
               if (snapshot.data?['menuBar'] case final bool enabled)
                 _Row(
                   title: context.l10n.showMenuBarIcon,
@@ -2198,6 +2220,158 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 const double _kIconSlot = 28;
 const double _kIconGap = 14;
 const double _kTrailingWidth = 200;
+
+class _BossKeyRecorderSheet extends StatefulWidget {
+  const _BossKeyRecorderSheet({
+    required this.initial,
+    required this.onApply,
+  });
+
+  final BossKeyShortcut initial;
+  final Future<bool> Function(BossKeyShortcut shortcut) onApply;
+
+  @override
+  State<_BossKeyRecorderSheet> createState() => _BossKeyRecorderSheetState();
+}
+
+class _BossKeyRecorderSheetState extends State<_BossKeyRecorderSheet> {
+  late BossKeyShortcut _draft = widget.initial;
+  String? _error;
+  bool _busy = false;
+
+  KeyEventResult _handleKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.handled;
+    final mods = BossKeyShortcut.modifiersFromKeyboard(
+      HardwareKeyboard.instance,
+    );
+    if (event.logicalKey == LogicalKeyboardKey.escape && mods == 0) {
+      if (!_busy) Navigator.of(context).pop();
+      return KeyEventResult.handled;
+    }
+    if (BossKeyShortcut.isModifierKey(event.logicalKey)) {
+      return KeyEventResult.handled;
+    }
+    final keyCode =
+        BossKeyShortcut.keyCodeFromPhysicalKey(event.physicalKey) ??
+        BossKeyShortcut.keyCodeFromLogicalKey(event.logicalKey);
+    if (keyCode == null || mods == 0) {
+      setState(() => _error = context.l10n.bossKeyInvalid);
+      return KeyEventResult.handled;
+    }
+    final candidate = BossKeyShortcut(mods, keyCode);
+    if (!candidate.isValid) {
+      setState(() {
+        _error = mods == 7
+            ? context.l10n.bossKeyConflict
+            : context.l10n.bossKeyInvalid;
+      });
+      return KeyEventResult.handled;
+    }
+    setState(() {
+      _draft = candidate;
+      _error = null;
+    });
+    return KeyEventResult.handled;
+  }
+
+  Future<void> _confirm() async {
+    if (_busy || !_draft.isValid) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final ok = await widget.onApply(_draft);
+    if (!mounted) return;
+    if (ok) {
+      Navigator.of(context).pop();
+    } else {
+      setState(() {
+        _busy = false;
+        _error = context.l10n.bossKeyRegisterFailed;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = MacosTheme.of(context);
+    return OsmiumSheet(
+      title: context.l10n.bossKeyShortcutTitle,
+      width: 440,
+      actions: [
+        OsmiumButton(
+          secondary: true,
+          onPressed: _busy || _draft == BossKeyShortcut.defaultShortcut
+              ? null
+              : () => setState(() {
+                  _draft = BossKeyShortcut.defaultShortcut;
+                  _error = null;
+                }),
+          child: OsmiumText(context.l10n.bossKeyResetDefault),
+        ),
+        OsmiumButton(
+          secondary: true,
+          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+          child: OsmiumText(context.l10n.actionCancel),
+        ),
+        OsmiumButton(
+          onPressed: _busy || !_draft.isValid ? null : _confirm,
+          child: OsmiumText(context.l10n.actionConfirm),
+        ),
+      ],
+      child: Focus(
+        autofocus: true,
+        onKeyEvent: _handleKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+              decoration: BoxDecoration(
+                color: OsmiumMacTheme.isDark(context)
+                    ? const Color(0xFF1F1F1F)
+                    : const Color(0xFFF5F5F7),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: OsmiumMacTheme.cardStroke(context)),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  OsmiumText(
+                    _draft.format(),
+                    textAlign: TextAlign.center,
+                    style: theme.typography.title2.copyWith(
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: OsmiumMacTheme.tabular,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  OsmiumText(
+                    context.l10n.bossKeyCaptureHint,
+                    textAlign: TextAlign.center,
+                    style: theme.typography.footnote.copyWith(
+                      color: OsmiumMacTheme.secondaryText(context),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              OsmiumText(
+                _error!,
+                style: theme.typography.footnote.copyWith(
+                  color: OsmiumMacTheme.danger,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 /// Vertical stack with the Windows panel spacing (8).
 class _Panel extends StatelessWidget {

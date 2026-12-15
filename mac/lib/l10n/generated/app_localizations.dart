@@ -716,6 +716,48 @@ abstract class AppLocalizations {
   /// **'Blocklist is empty'**
   String get blocklistIsEmpty;
 
+  /// No description provided for @bossKey.
+  ///
+  /// In en, this message translates to:
+  /// **'Boss key'**
+  String get bossKey;
+
+  /// No description provided for @bossKeyCaptureHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Press a shortcut combination…'**
+  String get bossKeyCaptureHint;
+
+  /// No description provided for @bossKeyConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'Conflicts with a built-in session shortcut.'**
+  String get bossKeyConflict;
+
+  /// No description provided for @bossKeyInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Use a modifier with A-Z, 0-9, or F1-F24.'**
+  String get bossKeyInvalid;
+
+  /// No description provided for @bossKeyRegisterFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not register this shortcut. Try another combination.'**
+  String get bossKeyRegisterFailed;
+
+  /// No description provided for @bossKeyResetDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset to default'**
+  String get bossKeyResetDefault;
+
+  /// No description provided for @bossKeyShortcutTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Boss key shortcut'**
+  String get bossKeyShortcutTitle;
+
   /// No description provided for @bounceDockIconOnConnection.
   ///
   /// In en, this message translates to:

@@ -315,6 +315,8 @@ final class OsmiumNativePlugin: NSObject, FlutterPlugin {
       name: NSWindow.didBecomeKeyNotification, object: window)
     NotificationCenter.default.addObserver(self, selector: #selector(clearHostAttention),
       name: NSApplication.didBecomeActiveNotification, object: NSApp)
+    NotificationCenter.default.addObserver(self, selector: #selector(bossKeyHiddenChanged(_:)),
+      name: .osmiumBossKeyHiddenChanged, object: nil)
   }
 
   func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -766,6 +768,17 @@ final class OsmiumNativePlugin: NSObject, FlutterPlugin {
       Self.backgroundGamepad = args["background"] as? Bool ?? false
       GCController.shouldMonitorBackgroundEvents = Self.backgroundGamepad
       result(nil)
+    case "setBossKey":
+      guard let modifiers = args["modifiers"] as? Int,
+            let keyCode = args["keyCode"] as? Int,
+            let delegate = NSApp.delegate as? AppDelegate else {
+        result(false)
+        return
+      }
+      result(delegate.setBossKey(modifiers: modifiers, keyCode: keyCode))
+    case "toggleBossKey":
+      (NSApp.delegate as? AppDelegate)?.toggleBossKey()
+      result(nil)
     default: result(FlutterMethodNotImplemented)
     }
   }
@@ -1030,6 +1043,14 @@ final class OsmiumNativePlugin: NSObject, FlutterPlugin {
 
   @objc private func becameKey() {
     Self.lastKeyWindow = window
+  }
+
+  @objc private func bossKeyHiddenChanged(_ note: Notification) {
+    let hidden = note.userInfo?["hidden"] as? Bool ?? false
+    if hidden {
+      lostFocus()
+    }
+    events.sink?(["kind": "boss_key", "hidden": hidden])
   }
 
   @objc private func lostFocus() {

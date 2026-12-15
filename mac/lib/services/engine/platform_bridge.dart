@@ -63,6 +63,12 @@ class NativePointerCaptureLostEvent extends NativeInputEvent {
   const NativePointerCaptureLostEvent();
 }
 
+/// Native BossKey hid or restored the application windows.
+class NativeBossKeyEvent extends NativeInputEvent {
+  const NativeBossKeyEvent(this.hidden);
+  final bool hidden;
+}
+
 /// A key swallowed by the system-shortcut event tap (Cmd+Tab, Cmd+Space, ...).
 /// [usage] is the USB HID usage on page 0x07, the same space as
 /// `PhysicalKeyboardKey.usbHidUsage & 0xFFFF`.
@@ -417,6 +423,8 @@ class PlatformBridge {
         return NativePointerWheelEvent(i('dx'), i('dy'));
       case 'pointer_capture_lost':
         return const NativePointerCaptureLostEvent();
+      case 'boss_key':
+        return NativeBossKeyEvent(raw['hidden'] == true);
       case 'system_key':
         return NativeSystemKeyEvent(i('usage'), raw['isDown'] == true);
       case 'gamepad':
@@ -524,6 +532,15 @@ class PlatformBridge {
     'swapFaceButtons': swapFaceButtons,
     'background': background,
   });
+
+  Future<bool> setBossKey(int modifiers, int keyCode) async =>
+      await _invoke<bool>('setBossKey', {
+        'modifiers': modifiers,
+        'keyCode': keyCode,
+      }) ??
+      false;
+
+  Future<void> toggleBossKey() => _invoke<void>('toggleBossKey');
 
   /// Center-crops and compresses raw image bytes into a 128x128 JPEG data URI
   /// within the server's avatar size limit (<= 48 KiB target, <= 64 KiB max).

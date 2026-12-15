@@ -413,8 +413,27 @@ class RemoteSessionController extends ChangeNotifier {
   int _audioVolumePercent = 100;
   int _volumeBeforeMute = 100;
   bool _windowFocused = true;
+  bool _hiddenByBossKey = false;
   bool get audioMuted => _audioMuted;
+  bool get hiddenByBossKey => _hiddenByBossKey;
   int get audioVolumePercent => _audioMuted ? 0 : _audioVolumePercent;
+
+  void setBossKeyHidden(bool hidden) {
+    if (_hiddenByBossKey == hidden) return;
+    _hiddenByBossKey = hidden;
+    if (hidden) {
+      _resetGamepadMouse();
+      releaseHeldInput();
+      if (_pointerCaptureActive) {
+        _smartMouseCaptured = false;
+        _pointerCaptureActive = false;
+        unawaited(platformBridge.setPointerCapture(false));
+        _syncMouseMode();
+      }
+    }
+    _updateAudioMute();
+    notifyListeners();
+  }
 
   void setWindowFocused(bool focused) {
     if (_windowFocused == focused) return;
@@ -432,7 +451,10 @@ class RemoteSessionController extends ChangeNotifier {
   }
 
   void _updateAudioMute() {
-    final muted = _audioMuted || (_settings.muteOnFocusLoss && !_windowFocused);
+    final muted =
+        _audioMuted ||
+        _hiddenByBossKey ||
+        (_settings.muteOnFocusLoss && !_windowFocused);
     engine.setAudioMute(_sessionHandle, muted);
     engine.setAudioVolume(
       _sessionHandle,
@@ -2327,6 +2349,9 @@ class RemoteSessionController extends ChangeNotifier {
           _syncMouseMode();
           notifyListeners();
         }
+        break;
+      case NativeBossKeyEvent(:final hidden):
+        setBossKeyHidden(hidden);
         break;
       case NativeSystemKeyEvent(:final usage, :final isDown):
         sendHidKey(usage, isDown);

@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/strings.dart';
 import '../core/constants/osmium_constants.dart';
 import '../core/models/account_models.dart';
+import '../core/models/boss_key.dart';
 import '../core/models/device_identity.dart';
 import '../core/models/osmium_settings.dart';
 import '../core/models/remote_session_profile.dart';
@@ -527,6 +528,14 @@ class AppController extends ChangeNotifier {
     });
 
     _initialized = true;
+    if (Platform.isMacOS) {
+      unawaited(
+        platformBridge.setBossKey(
+          _settings.bossKey.modifiers,
+          _settings.bossKey.keyCode,
+        ),
+      );
+    }
     notifyListeners();
 
     if (accountService.isLoggedIn) {
@@ -928,6 +937,26 @@ class AppController extends ChangeNotifier {
     if (standaloneRootChanged || standaloneEnabledChanged) {
       await _refreshStandaloneFileDirectory();
     }
+  }
+
+  /// Registers and persists the global BossKey shortcut.
+  /// Returns `false` if the shortcut is invalid or could not be registered with the OS.
+  Future<bool> setBossKey(BossKeyShortcut shortcut) async {
+    if (!shortcut.isValid) return false;
+    if (Platform.isMacOS) {
+      final ok = await platformBridge.setBossKey(
+        shortcut.modifiers,
+        shortcut.keyCode,
+      );
+      if (!ok) return false;
+    }
+    await updateSettings(
+      _settings.copyWith(
+        bossKeyModifiers: shortcut.modifiers,
+        bossKeyKeyCode: shortcut.keyCode,
+      ),
+    );
+    return true;
   }
 
   Future<void> setAllowRemoteControl(bool allow, {bool viewOnly = false}) async {

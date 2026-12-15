@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../strings.dart';
+import 'boss_key.dart';
 import 'gamepad_mapping.dart';
 import 'port_rule.dart';
 
@@ -152,6 +153,8 @@ class OsmiumSettings {
     this.allowCaptureSettingsWhileControlled = false,
     this.hostLockWindowDuringRemote = false,
     this.hostLockScreenAfterSession = false,
+    this.bossKeyModifiers = BossKeyShortcut.defaultModifiers,
+    this.bossKeyKeyCode = BossKeyShortcut.defaultKeyCode,
   });
 
   final int desiredWidth;
@@ -346,6 +349,11 @@ class OsmiumSettings {
   final bool allowCaptureSettingsWhileControlled;
   final bool hostLockWindowDuringRemote;
   final bool hostLockScreenAfterSession;
+  final int bossKeyModifiers;
+  final int bossKeyKeyCode;
+
+  BossKeyShortcut get bossKey =>
+      BossKeyShortcut.sanitized(bossKeyModifiers, bossKeyKeyCode);
 
   OsmiumSettings copyWith({
     int? desiredWidth,
@@ -432,6 +440,8 @@ class OsmiumSettings {
     bool? allowCaptureSettingsWhileControlled,
     bool? hostLockWindowDuringRemote,
     bool? hostLockScreenAfterSession,
+    int? bossKeyModifiers,
+    int? bossKeyKeyCode,
   }) {
     return OsmiumSettings(
       desiredWidth: desiredWidth ?? this.desiredWidth,
@@ -546,6 +556,8 @@ class OsmiumSettings {
           hostLockWindowDuringRemote ?? this.hostLockWindowDuringRemote,
       hostLockScreenAfterSession:
           hostLockScreenAfterSession ?? this.hostLockScreenAfterSession,
+      bossKeyModifiers: bossKeyModifiers ?? this.bossKeyModifiers,
+      bossKeyKeyCode: bossKeyKeyCode ?? this.bossKeyKeyCode,
     );
   }
 
@@ -634,6 +646,8 @@ class OsmiumSettings {
     'allowCaptureSettingsWhileControlled': allowCaptureSettingsWhileControlled,
     'hostLockWindowDuringRemote': hostLockWindowDuringRemote,
     'hostLockScreenAfterSession': hostLockScreenAfterSession,
+    'bossKeyModifiers': bossKeyModifiers,
+    'bossKeyKeyCode': bossKeyKeyCode,
   };
 
   factory OsmiumSettings.fromJson(Map<String, dynamic> json) {
@@ -817,6 +831,14 @@ class OsmiumSettings {
           json['allowCaptureSettingsWhileControlled'] == true,
       hostLockWindowDuringRemote: json['hostLockWindowDuringRemote'] == true,
       hostLockScreenAfterSession: json['hostLockScreenAfterSession'] == true,
+      bossKeyModifiers: BossKeyShortcut.sanitized(
+        (json['bossKeyModifiers'] as num?)?.toInt(),
+        (json['bossKeyKeyCode'] as num?)?.toInt(),
+      ).modifiers,
+      bossKeyKeyCode: BossKeyShortcut.sanitized(
+        (json['bossKeyModifiers'] as num?)?.toInt(),
+        (json['bossKeyKeyCode'] as num?)?.toInt(),
+      ).keyCode,
     );
   }
 }

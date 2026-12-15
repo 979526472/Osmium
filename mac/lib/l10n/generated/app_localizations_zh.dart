@@ -331,6 +331,27 @@ class AppLocalizationsZh extends AppLocalizations {
   String get blocklistIsEmpty => '黑名单为空';
 
   @override
+  String get bossKey => '老板键';
+
+  @override
+  String get bossKeyCaptureHint => '请按下快捷键组合…';
+
+  @override
+  String get bossKeyConflict => '与内置会话快捷键冲突';
+
+  @override
+  String get bossKeyInvalid => '请使用修饰键配合 A-Z、0-9 或 F1-F24';
+
+  @override
+  String get bossKeyRegisterFailed => '无法注册该快捷键，请更换其他组合';
+
+  @override
+  String get bossKeyResetDefault => '恢复默认';
+
+  @override
+  String get bossKeyShortcutTitle => '设置老板键';
+
+  @override
   String get bounceDockIconOnConnection => '连接时在程序坞提醒';
 
   @override

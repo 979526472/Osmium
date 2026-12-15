@@ -357,6 +357,28 @@ class AppLocalizationsEn extends AppLocalizations {
   String get blocklistIsEmpty => 'Blocklist is empty';
 
   @override
+  String get bossKey => 'Boss key';
+
+  @override
+  String get bossKeyCaptureHint => 'Press a shortcut combination…';
+
+  @override
+  String get bossKeyConflict => 'Conflicts with a built-in session shortcut.';
+
+  @override
+  String get bossKeyInvalid => 'Use a modifier with A-Z, 0-9, or F1-F24.';
+
+  @override
+  String get bossKeyRegisterFailed =>
+      'Could not register this shortcut. Try another combination.';
+
+  @override
+  String get bossKeyResetDefault => 'Reset to default';
+
+  @override
+  String get bossKeyShortcutTitle => 'Boss key shortcut';
+
+  @override
   String get bounceDockIconOnConnection => 'Bounce Dock icon on connection';
 
   @override

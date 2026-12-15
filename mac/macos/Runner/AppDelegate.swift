@@ -1,6 +1,181 @@
+import Carbon.HIToolbox
 import Cocoa
 import FlutterMacOS
 import UserNotifications
+
+extension Notification.Name {
+  static let osmiumBossKeyHiddenChanged = Notification.Name("com.osmium.mac.bossKeyHiddenChanged")
+}
+
+private final class BossKeyHotKey {
+  private var hotKeyRef: EventHotKeyRef?
+  private var handlerRef: EventHandlerRef?
+  private var current: (modifiers: Int, keyCode: Int)?
+  private let onPressed: () -> Void
+
+  init(onPressed: @escaping () -> Void) {
+    self.onPressed = onPressed
+    var spec = EventTypeSpec(
+      eventClass: OSType(kEventClassKeyboard),
+      eventKind: UInt32(kEventHotKeyPressed)
+    )
+    let selfPtr = Unmanaged.passUnretained(self).toOpaque()
+    InstallEventHandler(
+      GetApplicationEventTarget(),
+      { _, event, userData in
+        guard let userData, let event else { return OSStatus(eventNotHandledErr) }
+        var hotKeyID = EventHotKeyID()
+        let status = GetEventParameter(
+          event,
+          EventParamName(kEventParamDirectObject),
+          EventParamType(typeEventHotKeyID),
+          nil,
+          MemoryLayout<EventHotKeyID>.size,
+          nil,
+          &hotKeyID
+        )
+        guard status == noErr, hotKeyID.signature == 0x4F534D42, hotKeyID.id == 1 else {
+          return OSStatus(eventNotHandledErr)
+        }
+        let target = Unmanaged<BossKeyHotKey>.fromOpaque(userData).takeUnretainedValue()
+        DispatchQueue.main.async { target.onPressed() }
+        return noErr
+      },
+      1,
+      &spec,
+      selfPtr,
+      &handlerRef
+    )
+  }
+
+  func register(modifiers: Int, keyCode: Int) -> Bool {
+    guard let carbonKey = Self.carbonKeyCode(for: keyCode),
+          let carbonMods = Self.carbonModifiers(for: modifiers) else {
+      return false
+    }
+    let previous = current
+    unregisterCurrent()
+    let hotKeyID = EventHotKeyID(signature: 0x4F534D42, id: 1)
+    var ref: EventHotKeyRef?
+    let status = RegisterEventHotKey(
+      carbonKey,
+      carbonMods,
+      hotKeyID,
+      GetApplicationEventTarget(),
+      0,
+      &ref
+    )
+    if status == noErr, let ref {
+      hotKeyRef = ref
+      current = (modifiers, keyCode)
+      return true
+    }
+    if let previous,
+       let prevKey = Self.carbonKeyCode(for: previous.keyCode),
+       let prevMods = Self.carbonModifiers(for: previous.modifiers) {
+      var prevRef: EventHotKeyRef?
+      if RegisterEventHotKey(prevKey, prevMods, hotKeyID, GetApplicationEventTarget(), 0, &prevRef) == noErr {
+        hotKeyRef = prevRef
+        current = previous
+      }
+    }
+    return false
+  }
+
+  private func unregisterCurrent() {
+    if let ref = hotKeyRef {
+      UnregisterEventHotKey(ref)
+      hotKeyRef = nil
+    }
+  }
+
+  func dispose() {
+    unregisterCurrent()
+    if let handler = handlerRef {
+      RemoveEventHandler(handler)
+      handlerRef = nil
+    }
+    current = nil
+  }
+
+  deinit {
+    dispose()
+  }
+
+  private static func carbonModifiers(for mask: Int) -> UInt32? {
+    guard mask > 0, mask <= 15 else { return nil }
+    var mods: UInt32 = 0
+    if (mask & 1) != 0 { mods |= UInt32(optionKey) }
+    if (mask & 2) != 0 { mods |= UInt32(controlKey) }
+    if (mask & 4) != 0 { mods |= UInt32(shiftKey) }
+    if (mask & 8) != 0 { mods |= UInt32(cmdKey) }
+    return mods
+  }
+
+  private static func carbonKeyCode(for vk: Int) -> UInt32? {
+    let code: Int?
+    switch vk {
+    case 0x30: code = kVK_ANSI_0
+    case 0x31: code = kVK_ANSI_1
+    case 0x32: code = kVK_ANSI_2
+    case 0x33: code = kVK_ANSI_3
+    case 0x34: code = kVK_ANSI_4
+    case 0x35: code = kVK_ANSI_5
+    case 0x36: code = kVK_ANSI_6
+    case 0x37: code = kVK_ANSI_7
+    case 0x38: code = kVK_ANSI_8
+    case 0x39: code = kVK_ANSI_9
+    case 0x41: code = kVK_ANSI_A
+    case 0x42: code = kVK_ANSI_B
+    case 0x43: code = kVK_ANSI_C
+    case 0x44: code = kVK_ANSI_D
+    case 0x45: code = kVK_ANSI_E
+    case 0x46: code = kVK_ANSI_F
+    case 0x47: code = kVK_ANSI_G
+    case 0x48: code = kVK_ANSI_H
+    case 0x49: code = kVK_ANSI_I
+    case 0x4A: code = kVK_ANSI_J
+    case 0x4B: code = kVK_ANSI_K
+    case 0x4C: code = kVK_ANSI_L
+    case 0x4D: code = kVK_ANSI_M
+    case 0x4E: code = kVK_ANSI_N
+    case 0x4F: code = kVK_ANSI_O
+    case 0x50: code = kVK_ANSI_P
+    case 0x51: code = kVK_ANSI_Q
+    case 0x52: code = kVK_ANSI_R
+    case 0x53: code = kVK_ANSI_S
+    case 0x54: code = kVK_ANSI_T
+    case 0x55: code = kVK_ANSI_U
+    case 0x56: code = kVK_ANSI_V
+    case 0x57: code = kVK_ANSI_W
+    case 0x58: code = kVK_ANSI_X
+    case 0x59: code = kVK_ANSI_Y
+    case 0x5A: code = kVK_ANSI_Z
+    case 0x70: code = kVK_F1
+    case 0x71: code = kVK_F2
+    case 0x72: code = kVK_F3
+    case 0x73: code = kVK_F4
+    case 0x74: code = kVK_F5
+    case 0x75: code = kVK_F6
+    case 0x76: code = kVK_F7
+    case 0x77: code = kVK_F8
+    case 0x78: code = kVK_F9
+    case 0x79: code = kVK_F10
+    case 0x7A: code = kVK_F11
+    case 0x7B: code = kVK_F12
+    case 0x7C: code = kVK_F13
+    case 0x7D: code = kVK_F14
+    case 0x7E: code = kVK_F15
+    case 0x7F: code = kVK_F16
+    case 0x80: code = kVK_F17
+    case 0x81: code = kVK_F18
+    case 0x82: code = kVK_F19
+    case 0x83: code = kVK_F20
+    default: code = nil
+    }
+    return code.map(UInt32.init)
+  }
+}
 
 @main
 class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate {
@@ -10,6 +185,10 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate {
   private var retainedWindow: NSWindow?
   private weak var lockedWindow: NSWindow?
   private var lockedWindowControls: NSWindow.StyleMask = []
+  private var bossKeyHotKey: BossKeyHotKey?
+  private var bossKeyHidden = false
+  private var bossKeyHiddenWindows: [NSWindow] = []
+  private weak var bossKeyPreviousKeyWindow: NSWindow?
   var keepsMenuBarItem: Bool { UserDefaults.standard.bool(forKey: "keepInMenuBar") }
 
   override func applicationWillFinishLaunching(_ notification: Notification) {
@@ -17,6 +196,21 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate {
     UNUserNotificationCenter.current().delegate = self
     retainedWindow = mainFlutterWindow
     updateMenuBar(keepsMenuBarItem)
+    bossKeyHotKey = BossKeyHotKey { [weak self] in
+      self?.toggleBossKey()
+    }
+  }
+
+  override func applicationWillTerminate(_ notification: Notification) {
+    bossKeyHotKey?.dispose()
+    bossKeyHotKey = nil
+    super.applicationWillTerminate(notification)
+  }
+
+  override func applicationDidUnhide(_ notification: Notification) {
+    if bossKeyHidden {
+      restoreFromBossKey()
+    }
   }
 
   func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
@@ -29,7 +223,9 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate {
   }
 
   override func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-    if mainFlutterWindow?.isVisible == false {
+    if bossKeyHidden {
+      restoreFromBossKey()
+    } else if mainFlutterWindow?.isVisible == false {
       showWindow()
     }
     return true
@@ -99,7 +295,91 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate {
     }
   }
 
+  func setBossKey(modifiers: Int, keyCode: Int) -> Bool {
+    if bossKeyHotKey == nil {
+      bossKeyHotKey = BossKeyHotKey { [weak self] in
+        self?.toggleBossKey()
+      }
+    }
+    return bossKeyHotKey?.register(modifiers: modifiers, keyCode: keyCode) ?? false
+  }
+
+  func toggleBossKey() {
+    if bossKeyHidden {
+      restoreFromBossKey()
+    } else {
+      hideForBossKey()
+    }
+  }
+
+  private func allManagedWindows() -> [NSWindow] {
+    var result: [NSWindow] = []
+    if let main = retainedWindow ?? mainFlutterWindow {
+      result.append(main)
+    }
+    result.append(contentsOf: sessionWindows.values.map(\.windowRef))
+    result.append(contentsOf: fileTransferWindows.values.map(\.windowRef))
+    return result
+  }
+
+  private func notifyBossKeyHidden(_ hidden: Bool) {
+    for session in sessionWindows.values {
+      session.setBossKeyHidden(hidden)
+    }
+    NotificationCenter.default.post(
+      name: .osmiumBossKeyHiddenChanged,
+      object: nil,
+      userInfo: ["hidden": hidden]
+    )
+  }
+
+  private func hideForBossKey() {
+    guard !bossKeyHidden else { return }
+    let visible = allManagedWindows().filter { $0.isVisible || $0.isMiniaturized }
+    guard !visible.isEmpty else { return }
+    bossKeyHidden = true
+    bossKeyPreviousKeyWindow = NSApp.keyWindow
+    bossKeyHiddenWindows = visible
+    notifyBossKeyHidden(true)
+    for window in visible {
+      window.orderOut(nil)
+    }
+    NSApp.hide(nil)
+  }
+
+  private func restoreFromBossKey() {
+    guard bossKeyHidden else { return }
+    bossKeyHidden = false
+    let toRestore = bossKeyHiddenWindows
+    let previousKey = bossKeyPreviousKeyWindow
+    bossKeyHiddenWindows = []
+    bossKeyPreviousKeyWindow = nil
+
+    NSApp.unhide(nil)
+    if toRestore.isEmpty {
+      let window = retainedWindow ?? mainFlutterWindow
+      if window?.isMiniaturized == true { window?.deminiaturize(nil) }
+      window?.makeKeyAndOrderFront(nil)
+    } else {
+      for window in toRestore {
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.orderFront(nil)
+      }
+      if let previousKey, toRestore.contains(previousKey) {
+        previousKey.makeKeyAndOrderFront(nil)
+      } else {
+        toRestore.first?.makeKeyAndOrderFront(nil)
+      }
+    }
+    NSApp.activate(ignoringOtherApps: true)
+    notifyBossKeyHidden(false)
+  }
+
   @objc func showWindow() {
+    if bossKeyHidden {
+      restoreFromBossKey()
+      return
+    }
     let window = retainedWindow ?? mainFlutterWindow
     if window?.isMiniaturized == true { window?.deminiaturize(nil) }
     window?.makeKeyAndOrderFront(nil)
@@ -159,6 +439,12 @@ private final class SessionWindow: NSObject, NSWindowDelegate {
       return nil
     }
     window.contentViewController = controller
+  }
+
+  var windowRef: NSWindow { window }
+
+  func setBossKeyHidden(_ hidden: Bool) {
+    if ready { channel.invokeMethod("bossKeyHidden", arguments: hidden) }
   }
 
   func show() {
@@ -267,6 +553,8 @@ final class FileTransferWindow: NSObject, NSWindowDelegate {
     }
     window.contentViewController = controller
   }
+
+  var windowRef: NSWindow { window }
 
   static func mountedVolumes() -> [[String: String]] {
     let keys: Set<URLResourceKey> = [.volumeNameKey, .volumeIsBrowsableKey]

@@ -10,6 +10,7 @@ import 'package:flutter/widgets.dart';
 import '../../core/strings.dart';
 import '../shell/window_language.dart';
 import '../../core/models/account_models.dart';
+import '../../core/models/boss_key.dart';
 import '../../core/models/device_identity.dart';
 import '../../core/models/osmium_settings.dart';
 import '../../core/models/remote_session_profile.dart';
@@ -99,6 +100,8 @@ class SessionWindows {
     'hostLocked': _app.host.windowLocked,
     'confirmClose': _app.settings.confirmCloseSessionWindow,
     'clipboardLimitMiB': _app.settings.clipboardInlineLimitMiB,
+    'bossKeyModifiers': _app.settings.bossKey.modifiers,
+    'bossKeyKeyCode': _app.settings.bossKey.keyCode,
     'systemProxy': _app.signaling.proxy.systemProxy,
     'bypassProxy': _app.signaling.proxy.bypass,
   };
@@ -341,6 +344,8 @@ class SessionWindowClient extends ChangeNotifier {
   bool hostLocked = false;
   bool confirmClose = true;
   int clipboardLimitMiB = OsmiumSettings.defaultClipboardInlineLimitMiB;
+  BossKeyShortcut bossKey = BossKeyShortcut.defaultShortcut;
+  final bossKeyHiddenChanges = StreamController<bool>.broadcast();
   bool _watchingClipboard = false;
 
   PortMappingClient? _mapper;
@@ -407,6 +412,10 @@ class SessionWindowClient extends ChangeNotifier {
     hostLocked = state['hostLocked'] == true;
     confirmClose = state['confirmClose'] != false;
     clipboardLimitMiB = state['clipboardLimitMiB'] as int;
+    bossKey = BossKeyShortcut.sanitized(
+      (state['bossKeyModifiers'] as num?)?.toInt(),
+      (state['bossKeyKeyCode'] as num?)?.toInt(),
+    );
   }
 
   Future<T?> call<T>(String action, [Object? value]) async {
@@ -468,6 +477,9 @@ Future<(Widget, ThemePreference)?> startSessionWindow(List<String> args) async {
     }
     if (call.method == 'focus') {
       client.setFocused(call.arguments == true);
+    }
+    if (call.method == 'bossKeyHidden') {
+      client.bossKeyHiddenChanges.add(call.arguments == true);
     }
   });
   main.send(['hello', receive.sendPort]);
