@@ -1182,7 +1182,7 @@ class _AccountManagePageState extends ConsumerState<AccountManagePage> {
       );
     }
 
-    final avatarBytes = decodeAvatarDataUri(acct.avatarData);
+    final avatar = ref.watch(accountAvatarProvider);
     final profileComplete = acct.isProfileComplete;
     final canManageEmail = !acct.hasEmail || profileComplete;
     final canSetPassword = acct.hasEmail && !acct.hasPassword;
@@ -1298,9 +1298,11 @@ class _AccountManagePageState extends ConsumerState<AccountManagePage> {
                                         child: SizedBox.square(
                                           dimension: acct.avatarReview.pending ? 52 : 32,
                                           child: ClipOval(
-                                            child: avatarBytes != null
+                                            child: avatar != null
                                                 ? Image.memory(
-                                                    avatarBytes,
+                                                    avatar.bytes,
+                                                    key: ValueKey(avatar.scope),
+                                                    gaplessPlayback: true,
                                                     fit: BoxFit.cover,
                                                     errorBuilder: (_, _, _) =>
                                                         const Icon(Icons.person_outline_rounded),
@@ -1311,7 +1313,7 @@ class _AccountManagePageState extends ConsumerState<AccountManagePage> {
                                       ),
                                 onTap: () => showAvatarPreview(context, app),
                               ),
-                              if (avatarBytes != null) ...[
+                              if (avatar != null) ...[
                                 const MobileDivider(indent: 52),
                                 MobileListTile(
                                   icon: Icons.hide_image_outlined,

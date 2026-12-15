@@ -1181,3 +1181,22 @@ final appControllerProvider = ChangeNotifierProvider<AppController>((ref) {
     wallpaperStore: ref.read(deviceWallpaperStoreProvider),
   );
 });
+
+typedef AccountAvatar = ({
+  AccountRequestScope scope,
+  String data,
+  Uint8List bytes,
+});
+
+final accountAvatarProvider = Provider.autoDispose<AccountAvatar?>((ref) {
+  final (:scope, :userId, :data) = ref.watch(
+    appControllerProvider.select((app) => (
+      scope: app.accountService.requestScope,
+      userId: app.account?.userId,
+      data: app.account?.avatarData,
+    )),
+  );
+  if (scope == null || scope.userId != userId || data == null) return null;
+  final bytes = decodeAvatarDataUri(data);
+  return bytes == null ? null : (scope: scope, data: data, bytes: bytes);
+});

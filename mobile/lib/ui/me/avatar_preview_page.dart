@@ -34,8 +34,6 @@ class _AvatarPreviewPage extends ConsumerStatefulWidget {
 
 class _AvatarPreviewPageState extends ConsumerState<_AvatarPreviewPage> {
   bool _busy = false;
-  String? _avatarData;
-  Uint8List? _bytes;
 
   AccountSessionData? _currentAccount(AppController app) =>
       app.accountService.requestScope == widget.scope &&
@@ -115,12 +113,9 @@ class _AvatarPreviewPageState extends ConsumerState<_AvatarPreviewPage> {
     }
   }
 
-  Future<void> _downloadAvatar() async {
-    final data = _avatarData;
-    final bytes = _bytes;
+  Future<void> _downloadAvatar(AccountAvatar avatar) async {
+    final data = avatar.data;
     if (_busy ||
-        bytes == null ||
-        data == null ||
         _currentAccount(ref.read(appControllerProvider))?.avatarData != data) {
       return;
     }
@@ -145,7 +140,7 @@ class _AvatarPreviewPageState extends ConsumerState<_AvatarPreviewPage> {
         fileName: 'Osmium-avatar-$stamp.$extension',
         type: FileType.custom,
         allowedExtensions: [extension],
-        bytes: bytes,
+        bytes: avatar.bytes,
       );
       if (mounted && path != null) {
         showMiuixToast(context, context.l10n.avatarSaved);
@@ -160,11 +155,7 @@ class _AvatarPreviewPageState extends ConsumerState<_AvatarPreviewPage> {
   @override
   Widget build(BuildContext context) {
     final account = ref.watch(appControllerProvider.select(_currentAccount));
-    if (_avatarData != account?.avatarData) {
-      _avatarData = account?.avatarData;
-      _bytes = decodeAvatarDataUri(_avatarData);
-    }
-    final bytes = _bytes;
+    final avatar = account == null ? null : ref.watch(accountAvatarProvider);
     final l10n = context.l10n;
     final hint = switch (account) {
       null => null,
@@ -195,20 +186,20 @@ class _AvatarPreviewPageState extends ConsumerState<_AvatarPreviewPage> {
                       ),
                     ),
                   ),
-                  if (bytes != null)
+                  if (avatar != null)
                     IconButton(
                       tooltip: l10n.downloadAvatar,
                       color: Colors.white,
                       disabledColor: Colors.white38,
                       icon: const Icon(Icons.file_download_outlined),
-                      onPressed: _busy ? null : _downloadAvatar,
+                      onPressed: _busy ? null : () => _downloadAvatar(avatar),
                     )
                   else
                     const SizedBox(width: 48),
                 ],
               ),
               Expanded(
-                child: bytes == null
+                child: avatar == null
                     ? Center(
                         child: Text(
                           account == null ? l10n.notSignedIn : l10n.noAvatar,
@@ -216,11 +207,11 @@ class _AvatarPreviewPageState extends ConsumerState<_AvatarPreviewPage> {
                         ),
                       )
                     : InteractiveViewer(
-                        key: ValueKey(_avatarData),
+                        key: ObjectKey(avatar.bytes),
                         maxScale: 5,
                         child: SizedBox.expand(
                           child: Image.memory(
-                            bytes,
+                            avatar.bytes,
                             fit: BoxFit.contain,
                             filterQuality: FilterQuality.high,
                             errorBuilder: (_, _, _) => Center(

@@ -7,7 +7,6 @@ import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
-import 'package:osmium_mobile/core/models/account_models.dart';
 import 'package:osmium_mobile/core/theme/osmium_motion.dart';
 import 'package:osmium_mobile/core/theme/osmium_theme.dart';
 import 'package:osmium_mobile/services/update/mobile_update_service.dart';
@@ -146,9 +145,7 @@ class _MeTabState extends ConsumerState<MeTab> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final topPad = MediaQuery.paddingOf(context).top;
-    final avatarBytes = app.isLoggedIn
-        ? decodeAvatarDataUri(acct?.avatarData)
-        : null;
+    final avatar = ref.watch(accountAvatarProvider);
 
     final displayName = app.isLoggedIn && acct != null
         ? (acct.username.isNotEmpty
@@ -196,16 +193,18 @@ class _MeTabState extends ConsumerState<MeTab> {
                         child: AvatarReviewOverlay(
                           review: acct?.avatarReview ?? AvatarReview.none,
                           label: context.l10n.avatarReviewPending,
-                          child: avatarBytes != null
-                            ? Image.memory(
-                                avatarBytes,
-                                width: 64,
-                                height: 64,
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, _, _) =>
-                                    const _DefaultAvatarSilhouette(),
-                              )
-                            : const _DefaultAvatarSilhouette(),
+                          child: avatar != null
+                              ? Image.memory(
+                                  avatar.bytes,
+                                  key: ValueKey(avatar.scope),
+                                  gaplessPlayback: true,
+                                  width: 64,
+                                  height: 64,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, _, _) =>
+                                      const _DefaultAvatarSilhouette(),
+                                )
+                              : const _DefaultAvatarSilhouette(),
                         ),
                       ),
                     ),
