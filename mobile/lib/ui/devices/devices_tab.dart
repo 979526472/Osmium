@@ -12,7 +12,6 @@ import 'package:osmium_mobile/core/theme/osmium_motion.dart';
 import 'package:osmium_mobile/core/theme/osmium_theme.dart';
 import 'package:osmium_mobile/state/app_controller.dart';
 import 'package:osmium_mobile/ui/auth/login_page.dart';
-import 'package:osmium_mobile/ui/auth/qr_scanner_page.dart';
 import 'package:osmium_mobile/ui/devices/device_detail_page.dart';
 import 'package:osmium_mobile/ui/devices/device_annotations.dart';
 import 'package:osmium_mobile/ui/devices/lan_devices_page.dart';
@@ -177,17 +176,16 @@ class _DevicesTabState extends ConsumerState<DevicesTab> {
                   onTap: () => select(_toggleSearch),
                 ),
                 const MobileDivider(indent: 52),
-                MobileListTile(
-                  icon: Icons.qr_code_scanner_rounded,
-                  title: context.l10n.qrSignIn,
-                  onTap: () {
-                    Navigator.of(ctx).pop();
-                    Navigator.of(context).push<bool>(
-                      MaterialPageRoute(builder: (_) => const QrScannerPage()),
-                    );
-                  },
-                ),
               ],
+              MobileListTile(
+                icon: Icons.qr_code_scanner_rounded,
+                title: context.l10n.scanQrCode,
+                onTap: () => select(() => LanDevicesPage.openScanner(
+                  context,
+                  localName: app.identity.deviceName,
+                  onConnect: widget.onConnect,
+                )),
+              ),
             ],
           ),
         );

@@ -3175,6 +3175,14 @@ abstract class AppLocalizations {
   /// **'Can only control this computer'**
   String get lanHostOnly;
 
+  String get lanShowPairingQr;
+
+  String get lanHidePairingQr;
+
+  String get lanPairingQrHint;
+
+  String get lanPairingQrNoNetwork;
+
   /// No description provided for @lanIdentityMismatch.
   ///
   /// In en, this message translates to:

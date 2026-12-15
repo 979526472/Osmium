@@ -85,6 +85,22 @@ class LanClient {
     }
   }
 
+  Future<LanPeer> probePairingCode(LanPairingCode code) async {
+    final candidates = code.reachable(LanNetwork.interfaces()).iterator;
+    final elapsed = Stopwatch()..start();
+    Object failure = LanError.address;
+    while (candidates.moveNext()) {
+      if (elapsed.elapsed >= const Duration(seconds: 10)) break;
+      try {
+        return await probe(candidates.current, code.port, pin: code.fingerprint);
+      } catch (error) {
+        if (error == LanError.storage) rethrow;
+        if (failure != LanError.identity) failure = error;
+      }
+    }
+    throw failure;
+  }
+
   Future<LanPeer> pair(LanPeer peer, String localName, LanWaitingDialog showCode) async {
     if (_pairing) throw LanError.busy;
     _pairing = true;

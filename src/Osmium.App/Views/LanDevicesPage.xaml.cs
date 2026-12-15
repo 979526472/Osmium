@@ -1,7 +1,9 @@
 using System.Globalization;
+using System.Net.NetworkInformation;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
+using Osmium.App.Helpers;
 using Osmium.App.Services;
 using Osmium.Core.Network;
 
@@ -17,6 +19,7 @@ public sealed partial class LanDevicesPage : Page
     private LanPeer? _selectedPeer;
     private bool _loading;
     private bool _active;
+    private string? _pairingQr;
 
     public LanDevicesPage()
     {
@@ -47,6 +50,7 @@ public sealed partial class LanDevicesPage : Page
     protected override void OnNavigatedFrom(NavigationEventArgs e)
     {
         _active = false;
+        HidePairingQr();
         _pairing = null;
         _operation?.Cancel();
         _operation = null;
@@ -74,6 +78,7 @@ public sealed partial class LanDevicesPage : Page
         HostingSwitch.OffContent = LocalizationService.GetString("Lan_HostDisabled");
         ListenPortBox.Header = LocalizationService.GetString("Lan_ListenPort");
         ApplyPortButton.Content = LocalizationService.GetString("Lan_ApplyPort");
+        PairingQrLabel.Text = LocalizationService.GetString("Lan_ShowPairingQr");
         ManualTitle.Text = LocalizationService.GetString("Lan_ManualTitle");
         AddressBox.Header = LocalizationService.GetString("Lan_HostAddress");
         PortBox.Header = LocalizationService.GetString("Lan_Port");
@@ -163,6 +168,9 @@ public sealed partial class LanDevicesPage : Page
         }
         bool beingControlled = App.Engine.Coordinator.HasActiveHostPipeline;
         bool canAccept = App.Engine.Coordinator.EffectiveAllowRemoteControl;
+        PairingQrButton.IsEnabled = hosting && canAccept && !beingControlled && _selectedFingerprint == null;
+        if (!PairingQrButton.IsEnabled) HidePairingQr();
+        else if (PairingQrButton.IsChecked == true) RefreshPairingQr();
         HostingSwitch.IsEnabled = !beingControlled;
         ListenPortBox.IsEnabled = !beingControlled;
         ApplyPortButton.IsEnabled = !beingControlled;
@@ -182,6 +190,43 @@ public sealed partial class LanDevicesPage : Page
         CancelButton.Visibility = showProgress ? Visibility.Visible : Visibility.Collapsed;
         WorkProgress.Visibility = CancelButton.Visibility;
         WorkProgress.IsActive = showProgress;
+    }
+
+    private void PairingQrButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (PairingQrButton.IsChecked != true)
+        {
+            HidePairingQr();
+            return;
+        }
+        NetworkChange.NetworkAddressChanged += OnPairingAddressChanged;
+        PairingQrPanel.Visibility = Visibility.Visible;
+        RefreshPairingQr();
+    }
+
+    private void OnPairingAddressChanged(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(RefreshPairingQr);
+
+    private void HidePairingQr()
+    {
+        if (PairingQrPanel.Visibility != Visibility.Visible) return;
+        NetworkChange.NetworkAddressChanged -= OnPairingAddressChanged;
+        PairingQrButton.IsChecked = false;
+        PairingQrPanel.Visibility = Visibility.Collapsed;
+        PairingQrImage.Source = null;
+        _pairingQr = null;
+    }
+
+    private void RefreshPairingQr()
+    {
+        if (!_active || PairingQrButton.IsChecked != true) return;
+        string? code = Service.GetPairingCode();
+        if (code != _pairingQr)
+        {
+            PairingQrImage.Source = code == null ? null : QrCodeBitmap.Create(code, targetPixels: 660);
+            _pairingQr = code;
+        }
+        PairingQrFrame.Visibility = code == null ? Visibility.Collapsed : Visibility.Visible;
+        PairingQrHint.Text = LocalizationService.GetString(code == null ? "Lan_PairingQrNoNetwork" : "Lan_PairingQrHint");
     }
 
     private void HostingSwitch_Toggled(object sender, RoutedEventArgs e)

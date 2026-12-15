@@ -9,6 +9,14 @@ internal static class LanPairing
 {
     private const int NonceBytes = 32;
 
+    public static string? CreateQrPayload(X509Certificate2 identity, int port, IEnumerable<LanNetwork.Interface> networks)
+    {
+        var addresses = networks.Select(network => network.Address).Where(LanNetwork.IsPrivate).Distinct();
+        string targets = string.Join(",", addresses);
+        if (targets.Length == 0 || port is < 1024 or > 65535) return null;
+        return FormattableString.Invariant($"OSMIUM:LAN:1:{LanChannel.Fingerprint(identity)}:{port}:{targets}");
+    }
+
     public static async Task<string> ExchangeCodeAsync(LanChannel channel, X509Certificate2 identity, bool host,
         CancellationToken cancellation)
     {

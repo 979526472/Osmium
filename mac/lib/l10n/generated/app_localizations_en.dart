@@ -1755,6 +1755,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lanHostOnly => 'Can only control this computer';
 
   @override
+  String get lanShowPairingQr => 'Pair a phone by QR code';
+
+  @override
+  String get lanHidePairingQr => 'Hide QR code';
+
+  @override
+  String get lanPairingQrHint => 'On a phone on the same network, open Osmium and tap Scan QR code. Check that both codes match, then approve pairing on this computer.';
+
+  @override
+  String get lanPairingQrNoNetwork => 'No local IPv4 address available. Connect to a local network.';
+
+  @override
   String get lanIdentityMismatch =>
       'The device certificate does not match. Verify the computer before pairing again.';
 

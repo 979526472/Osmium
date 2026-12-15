@@ -13,6 +13,19 @@
                     <Button x:Name="ApplyPortButton" VerticalAlignment="Bottom" Click="ApplyPortButton_Click" />
                 </StackPanel>
                 <TextBlock x:Name="PairingStatus" TextWrapping="Wrap" />
+                <ToggleButton x:Name="PairingQrButton" Click="PairingQrButton_Click">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <FontIcon Glyph="&#xED14;" FontSize="16" />
+                        <TextBlock x:Name="PairingQrLabel" />
+                    </StackPanel>
+                </ToggleButton>
+                <StackPanel x:Name="PairingQrPanel" Spacing="10" Visibility="Collapsed">
+                    <Border x:Name="PairingQrFrame" HorizontalAlignment="Left" Background="White"
+                            CornerRadius="10" Padding="6">
+                        <Image x:Name="PairingQrImage" Width="220" Height="220" Stretch="Uniform" />
+                    </Border>
+                    <TextBlock x:Name="PairingQrHint" TextWrapping="Wrap" />
+                </StackPanel>
 
                 <TextBlock x:Name="ManualTitle" Style="{StaticResource SubtitleTextBlockStyle}" />
                 <StackPanel Orientation="Horizontal" Spacing="8">

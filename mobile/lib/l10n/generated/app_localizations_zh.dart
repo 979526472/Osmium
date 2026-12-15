@@ -482,7 +482,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get securityCheck => '安全验证';
 
   @override
-  String get scanTheQrCodeShownInTheOsmiumDesktopApp => '请扫描Osmium电脑端登录二维码';
+  String get scanTheQrCodeShownInTheOsmiumDesktopApp => '请扫描Osmium电脑端的登录或局域网配对二维码';
 
   @override
   String get cameraAccessIsRequiredToScanQrCodes => '需要相机权限以扫描二维码';
@@ -3206,6 +3206,24 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get lanDevices => '局域网设备';
+
+  @override
+  String get scanQrCode => '扫一扫';
+
+  @override
+  String get invalidQrCode => '二维码无效或不合法';
+
+  @override
+  String get lanScanPair => '扫码配对';
+
+  @override
+  String get lanScanHint => '扫描电脑端“局域网设备”中的配对二维码';
+
+  @override
+  String get lanAlreadyPaired => '已与这台电脑配对，可直接连接';
+
+  @override
+  String get lanPairSuccess => '配对成功';
 
   @override
   String get lanEntryHint => '无需登录，发现并连接同一网络的电脑';

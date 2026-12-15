@@ -1644,6 +1644,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lanHostOnly => '仅允许控制本机';
 
   @override
+  String get lanShowPairingQr => '手机扫码配对';
+
+  @override
+  String get lanHidePairingQr => '收起二维码';
+
+  @override
+  String get lanPairingQrHint => '用同一局域网内的手机打开Osmium，点击“扫一扫”。核对两端的配对码后，在本机允许配对。';
+
+  @override
+  String get lanPairingQrNoNetwork => '未找到可用的局域网IPv4地址，请连接局域网。';
+
+  @override
   String get lanIdentityMismatch => '设备证书不匹配，请核实对方设备身份。';
 
   @override

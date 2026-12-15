@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:macos_ui/macos_ui.dart';
 import 'package:osmium_network/lan_client.dart';
 import 'package:osmium_network/lan_network.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../core/strings.dart';
 import '../../services/network/lan_host_service.dart';
@@ -371,6 +372,7 @@ class _LanDevicesPageState extends State<LanDevicesPage> {
                     onChanged: service.busy || service.host.streaming ? null : service.setEnabled,
                   ),
                   if (service.error != null) OsmiumText(service.error!),
+                  if (service.canPair) _PhonePairingCode(service: service),
                   if (service.controllers.isNotEmpty)
                     OsmiumText(
                       context.l10n.lanAuthorized,
@@ -392,6 +394,48 @@ class _LanDevicesPageState extends State<LanDevicesPage> {
           ],
         );
       },
+    );
+  }
+}
+
+class _PhonePairingCode extends StatefulWidget {
+  const _PhonePairingCode({required this.service});
+  final LanHostService service;
+
+  @override
+  State<_PhonePairingCode> createState() => _PhonePairingCodeState();
+}
+
+class _PhonePairingCodeState extends State<_PhonePairingCode> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final code = _expanded ? widget.service.pairingCode : null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 10,
+      children: [
+        OsmiumButton(
+          secondary: true,
+          onPressed: () => setState(() => _expanded = !_expanded),
+          child: OsmiumText(_expanded ? context.l10n.lanHidePairingQr : context.l10n.lanShowPairingQr),
+        ),
+        if (_expanded) ...[
+          if (code != null)
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: QrImageView(
+                data: code,
+                size: 236,
+                backgroundColor: CupertinoColors.white,
+                padding: const EdgeInsets.all(20),
+                errorCorrectionLevel: QrErrorCorrectLevel.M,
+              ),
+            ),
+          OsmiumText(code == null ? context.l10n.lanPairingQrNoNetwork : context.l10n.lanPairingQrHint),
+        ],
+      ],
     );
   }
 }

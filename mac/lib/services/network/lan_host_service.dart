@@ -33,6 +33,7 @@ class LanHostService extends ChangeNotifier {
   final _prompts = _Limit(6, 2, 60000);
   final _queries = _Limit(96, 8, 10000);
   ServerSocket? _listener;
+  String? _fingerprint;
   RawDatagramSocket? _discovery;
   bool _enabled = false, _busy = true, _pairing = false, _disposed = false;
   int _generation = 0;
@@ -41,6 +42,14 @@ class LanHostService extends ChangeNotifier {
   bool get busy => _busy || _pairing;
   Map<String, String> get controllers => Map.unmodifiable(_controllers);
   bool get _accepting => !_disposed && _enabled && host.enabled && _listener != null;
+  bool get canPair => _accepting && !busy && host.canAcceptConnection;
+
+  String? get pairingCode {
+    final fingerprint = _fingerprint;
+    final listener = _listener;
+    if (!canPair || fingerprint == null || listener == null) return null;
+    return LanPairingCode.encode(fingerprint, listener.port, LanNetwork.interfaces());
+  }
 
   Future<void> initialize() async {
     try {
@@ -126,6 +135,7 @@ class LanHostService extends ChangeNotifier {
       return;
     }
     _listener = listener;
+    _fingerprint = LanNetwork.hex(identity.fingerprint);
     listener.listen(
       (socket) => unawaited(_handle(socket, identity)),
       onError: (Object e) {
@@ -249,6 +259,7 @@ class LanHostService extends ChangeNotifier {
     ++_generation;
     _listener?.close();
     _listener = null;
+    _fingerprint = null;
     _discovery?.close();
     _discovery = null;
     for (final link in _links) {

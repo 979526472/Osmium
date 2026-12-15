@@ -55,6 +55,21 @@ public sealed class LanRemoteService : IDisposable
         get { lock (_gate) return _host != null; }
     }
 
+    public string? GetPairingCode()
+    {
+        HostListener? host;
+        lock (_gate) host = _host;
+        if (host == null || !_coordinator.EffectiveAllowRemoteControl || _coordinator.HasActiveHostPipeline)
+            return null;
+
+        var networks = LanNetwork.GetInterfaces();
+        lock (_gate)
+        {
+            if (_host != host) return null;
+            return LanPairing.CreateQrPayload(host.Identity.TargetCertificate, host.Port, networks);
+        }
+    }
+
     private string LocalName => LanNames.Sanitize(_settings.Identity.DeviceName);
 
     public void SetHosting(bool enabled, int port)

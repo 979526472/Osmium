@@ -504,7 +504,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                     onConnect: _openSession,
                     bottomInset: navBarReserve,
                   ),
-                  MeTab(bottomInset: navBarReserve,
+                  MeTab(bottomInset: navBarReserve, onConnect: _openSession,
                     messageEntry: MessageCenterEntry(center: _messageCenter, onTap: _openMessageCenter)),
                 ],
               ),

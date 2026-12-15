@@ -8,6 +8,7 @@ import 'package:osmium_mobile/core/theme/osmium_theme.dart';
 import 'package:osmium_mobile/services/network/lan_client.dart';
 import 'package:osmium_network/lan_network.dart';
 import 'package:osmium_mobile/services/session/remote_session_controller.dart';
+import 'package:osmium_mobile/ui/auth/qr_scanner_page.dart';
 import 'package:osmium_mobile/ui/shared/app_background.dart';
 import 'package:osmium_mobile/ui/shared/miuix_dialogs.dart';
 import 'package:osmium_mobile/ui/shared/osmium_text_field.dart';
@@ -77,9 +78,29 @@ class LanDevicesPage extends StatefulWidget {
     super.key,
     required this.localName,
     required this.onConnect,
+    this.initialCode,
   });
   final String localName;
   final SessionLauncher onConnect;
+  final LanPairingCode? initialCode;
+
+  static Future<void> openScanner(
+    BuildContext context, {
+    required String localName,
+    required SessionLauncher onConnect,
+  }) async {
+    final code = await QrScannerPage.scan(context);
+    if (!context.mounted || code == null) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => LanDevicesPage(
+          localName: localName,
+          onConnect: onConnect,
+          initialCode: code,
+        ),
+      ),
+    );
+  }
 
   @override
   State<LanDevicesPage> createState() => _LanDevicesPageState();
@@ -105,7 +126,11 @@ class _LanDevicesPageState extends State<LanDevicesPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _scan());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final code = widget.initialCode;
+      unawaited(code == null ? _scan() : _pairFromCode(code));
+    });
     _timer = Timer.periodic(const Duration(seconds: 8), (_) => _scan());
   }
 
@@ -188,7 +213,7 @@ class _LanDevicesPageState extends State<LanDevicesPage>
         });
       }
     } finally {
-      if (mounted) {
+      if (mounted && id == _scanId) {
         setState(() {
           _scanning = false;
           _initialScan = false;
@@ -218,6 +243,8 @@ class _LanDevicesPageState extends State<LanDevicesPage>
     _scanId++;
     setState(() {
       _busy = true;
+      _scanning = false;
+      _initialScan = false;
       _error = null;
     });
     try {
@@ -298,13 +325,41 @@ class _LanDevicesPageState extends State<LanDevicesPage>
     prompt = null;
   }
 
-  Future<void> _pair(LanPeer peer) => _perform(() async {
+  Future<void> _scanCode() async {
+    if (_busy) return;
+    final code = await QrScannerPage.scan(context, lanOnly: true);
+    if (!mounted || code == null) return;
+    await _pairFromCode(code);
+  }
+
+  Future<void> _pairFromCode(LanPairingCode code) => _perform(() async {
+    final saved = await _client.savedHosts();
+    if (!mounted) return;
+    setState(() => _paired = saved);
+    final peer = await _client.probePairingCode(code);
+    if (!_visible) return;
+    final known = saved[peer.fingerprint];
+    if (known != null) {
+      await _client.rememberAddress(peer);
+      if (!mounted) return;
+      _paired[peer.fingerprint] = peer.withName(known.name);
+      _seen[peer.fingerprint] = peer;
+      showMiuixToast(context, context.l10n.lanAlreadyPaired);
+      return;
+    }
+    _manual = peer;
+    _replaceVisible({..._seen, peer.fingerprint: peer});
+    await _pair(peer);
+  });
+
+  Future<void> _pair(LanPeer peer) async {
     final paired = await _client.pair(peer, widget.localName, _showPairingCode);
     if (!mounted) return;
     _paired[paired.fingerprint] = paired;
     _seen[paired.fingerprint] = paired;
     if (_manual?.fingerprint == paired.fingerprint) _manual = null;
-  });
+    showMiuixToast(context, context.l10n.lanPairSuccess);
+  }
 
   Future<void> _forget(LanPeer peer) => _perform(() async {
     final text = context.l10n;
@@ -379,7 +434,7 @@ class _LanDevicesPageState extends State<LanDevicesPage>
                                 lanPeer: current,
                               ),
                             )
-                          : _pair(current),
+                          : _perform(() => _pair(current)),
                 child: Text(paired ? text.lanControl : text.lanPair),
               ),
             if (paired)
@@ -436,6 +491,16 @@ class _LanDevicesPageState extends State<LanDevicesPage>
                   24 + MediaQuery.paddingOf(context).bottom,
                 ),
                 children: [
+                  MobileCard(
+                    child: MobileListTile(
+                      icon: Icons.qr_code_scanner_rounded,
+                      title: text.lanScanPair,
+                      subtitle: text.lanScanHint,
+                      enabled: !_busy,
+                      onTap: _busy ? null : _scanCode,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
                   Text(text.lanIntro, style: muted),
                   SizedBox(
                     height: 15,
@@ -452,7 +517,7 @@ class _LanDevicesPageState extends State<LanDevicesPage>
                   ],
                   if (nearby.isNotEmpty || _paired.isEmpty || _error != null)
                     heading(text.lanNearby),
-                  if (nearby.isEmpty && (_paired.isEmpty || _error != null))
+                  if (!_busy && nearby.isEmpty && (_paired.isEmpty || _error != null))
                     MobileCard(
                       padding: const EdgeInsets.all(16),
                       child: Text(

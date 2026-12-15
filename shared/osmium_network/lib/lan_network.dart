@@ -43,10 +43,61 @@ class LanPeer {
   };
 }
 
+final class LanPairingCode {
+  const LanPairingCode._(this.fingerprint, this.port, this.addresses);
+
+  static const _prefix = 'OSMIUM:LAN:1:';
+  static final _fingerprint = RegExp(r'^[0-9A-F]{64}$');
+  final String fingerprint;
+  final int port;
+  final List<String> addresses;
+
+  static String? encode(String fingerprint, int port, Iterable<LanNetwork> networks) {
+    final addresses = {
+      for (final network in networks)
+        if (LanNetwork._private(network.local)) network.localAddress.address,
+    };
+    if (addresses.isEmpty || addresses.length > LanNetwork.maxInterfaces ||
+        !_fingerprint.hasMatch(fingerprint) || port < 1024 || port > 65535) {
+      return null;
+    }
+    return '$_prefix$fingerprint:$port:${addresses.join(',')}';
+  }
+
+  static LanPairingCode? tryParse(String raw) {
+    if (raw.length > 340 || !raw.startsWith(_prefix)) return null;
+    final fields = raw.substring(_prefix.length).split(':');
+    if (fields.length != 3 || !_fingerprint.hasMatch(fields.first)) return null;
+    final port = int.tryParse(fields[1]);
+    if (port == null || port < 1024 || port > 65535 || fields[1] != port.toString()) return null;
+    final addresses = fields.last.split(',');
+    if (addresses.length > LanNetwork.maxInterfaces || addresses.toSet().length != addresses.length) {
+      return null;
+    }
+    for (final address in addresses) {
+      if (address.length < 7 || address.length > 15) return null;
+      final ip = InternetAddress.tryParse(address);
+      if (ip == null || ip.type != InternetAddressType.IPv4) return null;
+      final value = LanNetwork.number(ip);
+      if (!LanNetwork._private(value) || LanNetwork.addressOf(value).address != address) return null;
+    }
+    return LanPairingCode._(fields.first, port, List.unmodifiable(addresses));
+  }
+
+  Iterable<String> reachable(List<LanNetwork> networks) sync* {
+    final local = networks.map((n) => n.local).toSet();
+    for (final address in addresses) {
+      final ip = LanNetwork.number(InternetAddress(address));
+      if (!local.contains(ip) && networks.any((network) => network.reaches(ip))) yield address;
+    }
+  }
+}
+
 class LanNetwork {
   const LanNetwork(this.local, this.mask);
   static const port = 47642;
   static const limit = 32;
+  static const maxInterfaces = 16;
   static const _packetSize = 124;
   static final _magic = ascii.encode('OSMLAN01');
   static final _random = Random.secure();
@@ -92,12 +143,13 @@ class LanNetwork {
       (mask == 0xfffffffe || (ip != broadcast && ip != (local & mask)));
 
   static List<LanNetwork> interfaces() {
-    final data = calloc<Uint8>(128);
+    const capacity = maxInterfaces * 8;
+    final data = calloc<Uint8>(capacity);
     try {
-      final count = LanNative.interfaces(data, 128);
-      final buffer = ByteData.sublistView(data.asTypedList(128));
+      final count = LanNative.interfaces(data, capacity);
+      final buffer = ByteData.sublistView(data.asTypedList(capacity));
       final result = <LanNetwork>[];
-      for (var i = 0; i < count && i < 16; ++i) {
+      for (var i = 0; i < count && i < maxInterfaces; ++i) {
         final local = buffer.getUint32(i * 8);
         final mask = buffer.getUint32(i * 8 + 4);
         final suffix = 0xffffffff ^ mask;

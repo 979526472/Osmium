@@ -13,7 +13,7 @@ import 'package:osmium_mobile/core/theme/osmium_theme.dart';
 import 'package:osmium_mobile/services/update/mobile_update_service.dart';
 import 'package:osmium_mobile/state/app_controller.dart';
 import 'package:osmium_mobile/ui/auth/login_page.dart';
-import 'package:osmium_mobile/ui/auth/qr_scanner_page.dart';
+import 'package:osmium_mobile/ui/devices/lan_devices_page.dart';
 import 'package:osmium_mobile/ui/layouts/layout_exchange_page.dart';
 import 'package:osmium_mobile/ui/me/account_manage_page.dart';
 import 'package:osmium_mobile/ui/me/avatar_preview_page.dart';
@@ -21,12 +21,14 @@ import 'package:osmium_mobile/ui/me/settings_page.dart';
 import 'package:osmium_mobile/ui/shared/home_widgets.dart';
 import 'package:osmium_mobile/ui/shared/miuix_dialogs.dart';
 import 'package:osmium_mobile/ui/shared/osmium_ui_kit.dart';
+import 'package:osmium_mobile/ui/shared/session_launcher.dart';
 import 'package:osmium_mobile/ui/shared/update_dialog.dart';
 
 class MeTab extends ConsumerStatefulWidget {
-  const MeTab({super.key, required this.bottomInset, this.messageEntry});
+  const MeTab({super.key, required this.bottomInset, required this.onConnect, this.messageEntry});
 
   final double bottomInset;
+  final SessionLauncher onConnect;
   final Widget? messageEntry;
 
   @override
@@ -57,13 +59,11 @@ class _MeTabState extends ConsumerState<MeTab> {
 
   void _openQrScanner(AppController app) {
     OsmiumHaptics.selection();
-    if (!app.isLoggedIn) {
-      unawaited(_openLogin());
-      return;
-    }
-    Navigator.of(
+    unawaited(LanDevicesPage.openScanner(
       context,
-    ).push<bool>(MaterialPageRoute(builder: (_) => const QrScannerPage()));
+      localName: app.identity.deviceName,
+      onConnect: widget.onConnect,
+    ));
   }
 
   void _openLayoutExchange(AppController app) {
@@ -260,7 +260,7 @@ class _MeTabState extends ConsumerState<MeTab> {
                     ?widget.messageEntry,
                     IconButton(
                       onPressed: () => _openQrScanner(app),
-                      tooltip: context.l10n.qrSignIn,
+                      tooltip: context.l10n.scanQrCode,
                       icon: Icon(
                         Icons.qr_code_scanner_rounded,
                         size: 23,

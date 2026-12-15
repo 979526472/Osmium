@@ -5038,6 +5038,18 @@ abstract class AppLocalizations {
 
   String get lanDevices;
 
+  String get scanQrCode;
+
+  String get invalidQrCode;
+
+  String get lanScanPair;
+
+  String get lanScanHint;
+
+  String get lanAlreadyPaired;
+
+  String get lanPairSuccess;
+
   String get lanEntryHint;
 
   String get lanIntro;

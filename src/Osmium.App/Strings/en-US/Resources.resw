@@ -1402,6 +1402,9 @@
   <data name="Lan_HostOffHint" xml:space="preserve"><value>Enable LAN control to let devices on the same network discover this computer and request pairing.</value></data>
   <data name="Lan_HostPairingHint" xml:space="preserve"><value>New pairing requests appear automatically. Check the code before allowing a device.</value></data>
   <data name="Lan_HostControlDisabled" xml:space="preserve"><value>Incoming remote control is turned off on this PC</value></data>
+  <data name="Lan_ShowPairingQr" xml:space="preserve"><value>Pair a phone by QR code</value></data>
+  <data name="Lan_PairingQrHint" xml:space="preserve"><value>On a phone on the same network, open Osmium and tap Scan QR code. Check that both codes match, then approve pairing on this computer.</value></data>
+  <data name="Lan_PairingQrNoNetwork" xml:space="preserve"><value>No local IPv4 address available. Connect to a local network.</value></data>
   <data name="Lan_ManualTitle" xml:space="preserve"><value>Find a device manually</value></data>
   <data name="Lan_HostAddress" xml:space="preserve"><value>Host local IPv4 address</value></data>
   <data name="Lan_Port" xml:space="preserve"><value>Port</value></data>

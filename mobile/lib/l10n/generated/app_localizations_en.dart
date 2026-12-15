@@ -3339,6 +3339,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lanDevices => 'LAN devices';
 
   @override
+  String get scanQrCode => 'Scan QR code';
+
+  @override
+  String get invalidQrCode => 'Invalid or unsupported QR code';
+
+  @override
+  String get lanScanPair => 'Scan to pair';
+
+  @override
+  String get lanScanHint => 'Scan the pairing QR code under LAN devices on the computer';
+
+  @override
+  String get lanAlreadyPaired => 'Already paired with this computer. You can connect now.';
+
+  @override
+  String get lanPairSuccess => 'Pairing successful';
+
+  @override
   String get lanEntryHint => 'Find and connect to computers on this network without signing in';
 
   @override
