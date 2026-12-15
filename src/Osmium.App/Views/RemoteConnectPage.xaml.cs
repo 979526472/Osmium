@@ -78,6 +78,7 @@ public sealed partial class RemoteConnectPage : Page
         DispatcherQueue.TryEnqueue(() =>
         {
             UpdateConnectButtonState();
+            RefreshResumeSession();
             RefreshRecentSessions();
         });
     }
@@ -172,6 +173,7 @@ public sealed partial class RemoteConnectPage : Page
         _isInitializing = true;
         ApplyLocalization();
         RefreshLocalDeviceCredentials();
+        RefreshResumeSession();
         RefreshRecentSessions();
         _isInitializing = false;
         UpdateConnectButtonState();

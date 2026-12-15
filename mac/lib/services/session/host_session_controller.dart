@@ -6,6 +6,8 @@ import 'dart:isolate';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:osmium_network/lan_channel.dart';
+import 'package:osmium_network/lan_network.dart';
 
 import '../../core/strings.dart';
 import '../../core/constants/osmium_constants.dart';
@@ -13,6 +15,7 @@ import '../../core/models/device_identity.dart';
 import '../../core/models/osmium_settings.dart';
 import '../engine/osmium_engine.dart';
 import '../engine/platform_bridge.dart';
+import '../network/lan_media.dart';
 import '../signaling/signaling_client.dart';
 import 'aux_channel.dart';
 import 'host_file_workspace.dart';
@@ -131,11 +134,13 @@ class HostSessionController extends ChangeNotifier {
       final attempt = file?.request.sessionId == sid
           ? file
           : owner?.request.sessionId == sid ? owner : _replacement;
-      if (attempt == null || attempt.request.sessionId != sid) return;
+      if (attempt == null || attempt.lan != null || attempt.request.sessionId != sid) return;
       if (event.$2 == SignalingClient.peerOfflineReason &&
           _isDirectRoute(attempt.transport)) {
         return;
       }
+      attempt.interrupted = event.$2 == 'NETWORK_PATH_LOST' || event.$2 == 'LAN_PATH_LOST' ||
+          event.$2 == SignalingClient.peerOfflineReason;
       _cancelAttempt(attempt, notifyPeer: false);
     });
   }
@@ -280,6 +285,7 @@ class HostSessionController extends ChangeNotifier {
   String? get error => _error;
   String? get controllerName => _attempt?.request.clientName;
   IncomingConnectEvent? get controllerRequest => _attempt?.request;
+  Future<void>? get lanSessionClosed => _attempt?.lan == null ? null : _attempt?.cancelled.future;
 
   /// Keychain-backed fixed code; used only with
   /// [OsmiumSettings.useFixedAccessCode].
@@ -746,6 +752,10 @@ class HostSessionController extends ChangeNotifier {
   void disconnect() => _end();
 
   bool isControlledByDevice(String deviceId) {
+    if (deviceId.startsWith('lan:')) {
+      final link = _attempt?.lan;
+      return link != null && 'lan:${link.fingerprint}' == deviceId && !link.closed;
+    }
     final target = DeviceIdentity.normalizeDeviceId(deviceId);
     if (target.isEmpty) return false;
     final attempt = _attempt;
@@ -757,19 +767,50 @@ class HostSessionController extends ChangeNotifier {
   }
 
   bool isControllingDevice(String deviceId) =>
-      _controllerTargetId == DeviceIdentity.normalizeDeviceId(deviceId);
+      _controllerTargetId == (deviceId.startsWith('lan:') ? deviceId : DeviceIdentity.normalizeDeviceId(deviceId));
 
   VoidCallback? reserveControllerSession(String targetDeviceId) {
     if (_controllerTargetId != null || isControlledByDevice(targetDeviceId)) {
       return null;
     }
-    _controllerTargetId = DeviceIdentity.normalizeDeviceId(targetDeviceId);
+    _controllerTargetId = targetDeviceId.startsWith('lan:') ? targetDeviceId : DeviceIdentity.normalizeDeviceId(targetDeviceId);
     return () {
       _controllerTargetId = null;
     };
   }
 
+  Timer? _lockGrace;
+  (String, String?)? _recoveringPeer;
+
+  (String, String?) _owner(_HostAttempt attempt) => (
+    attempt.lan?.fingerprint ?? attempt.request.clientId,
+    attempt.request.controllerUserId,
+  );
+
+  void _finishLockGrace({bool restored = false}) {
+    if (_lockGrace == null) return;
+    _lockGrace!.cancel();
+    _lockGrace = null;
+    _recoveringPeer = null;
+    if (!restored && !_engine.requestScreenLock()) {
+      _error = tr("未能自动锁屏，请检查 Osmium 的辅助功能权限。");
+      if (!_disposed) _changed();
+    }
+  }
+
+  void _lockAfterSession(_HostAttempt attempt) {
+    if (!Platform.isMacOS || !_settings().hostLockScreenAfterSession) return;
+    if (attempt.interrupted && _enabled && !_disposed) {
+      _finishLockGrace();
+      _recoveringPeer = _owner(attempt);
+      _lockGrace = Timer(const Duration(seconds: 15), () => _finishLockGrace());
+    } else if (!_engine.requestScreenLock()) {
+      _error = tr("未能自动锁屏，请检查 Osmium 的辅助功能权限。");
+    }
+  }
+
   void _end() {
+    _finishLockGrace();
     if (_replacement case final pending?) _cancelAttempt(pending);
     if (_attempt case final owner?) _cancelAttempt(owner);
   }
@@ -811,7 +852,11 @@ class HostSessionController extends ChangeNotifier {
     attempt.standaloneFiles?.close();
     final transport = attempt.transport;
     if (transport != null) _engine.cancelHostTransport(transport);
-    if (notifyPeer) _signalEnd(attempt.request);
+    if (attempt.lan != null) {
+      attempt.lan!.close();
+    } else if (notifyPeer) {
+      _signalEnd(attempt.request);
+    }
   }
 
   void _signalEnd(
@@ -920,6 +965,14 @@ class HostSessionController extends ChangeNotifier {
     Timer? retry;
     StreamSubscription<RelayFallbackEvent>? relaySub;
     Future<bool>? audioSetup;
+    Future<(int, String)?>? pendingVideo;
+    void discardProbe(Future<(int, String)?> probe) {
+      probe.then((result) {
+        if (result != null) {
+          _engine.destroyTransport(Pointer<Void>.fromAddress(result.$1));
+        }
+      }).ignore();
+    }
     var authenticated = false;
     var tunnelReady = false;
     String? endReason;
@@ -1059,6 +1112,27 @@ class HostSessionController extends ChangeNotifier {
       })) {
         return;
       }
+      _engine.setNatPunchConservative(settings.conservativeNatPunch);
+      final (stunHost, stunPort) = _signaling.stunEndpoint(
+        relayOnly: relayOnly,
+        portOverride: settings.stunPortOverride,
+      );
+      final effectiveStunHost =
+          (!relayOnly &&
+              settings.stunPortOverride <= 0 &&
+              request.stunHost.isNotEmpty)
+          ? request.stunHost
+          : stunHost;
+      final effectiveStunPort =
+          (!relayOnly &&
+              settings.stunPortOverride <= 0 &&
+              request.stunPort > 0)
+          ? request.stunPort
+          : stunPort;
+      if (request.sameAccountVerified && !fileOnly && !relayOnly) {
+        pendingVideo = _createTransportFn(effectiveStunHost, effectiveStunPort);
+        pendingVideo.ignore();
+      }
       final proof = await auth;
       if (!attempt.active || proof == null) return;
       if (fileOnly && !filesAllowed()) {
@@ -1083,6 +1157,7 @@ class HostSessionController extends ChangeNotifier {
         if (!_enabled || isControllingDevice(request.clientId)) {
           return _reject(request, 'HOST_BUSY', 'Mac host is busy');
         }
+        previous.interrupted = _owner(previous) == _owner(attempt);
         _cancelAttempt(previous);
         final released = await attempt.race(
           previous.released.future,
@@ -1097,38 +1172,16 @@ class HostSessionController extends ChangeNotifier {
         _error = null;
         _changed();
       }
-      _engine.setNatPunchConservative(settings.conservativeNatPunch);
-      final (stunHost, stunPort) = _signaling.stunEndpoint(
-        relayOnly: relayOnly,
-        portOverride: settings.stunPortOverride,
-      );
-      final effectiveStunHost =
-          (!relayOnly &&
-              settings.stunPortOverride <= 0 &&
-              request.stunHost.isNotEmpty)
-          ? request.stunHost
-          : stunHost;
-      final effectiveStunPort =
-          (!relayOnly &&
-              settings.stunPortOverride <= 0 &&
-              request.stunPort > 0)
-          ? request.stunPort
-          : stunPort;
       Future<(int, String)?> claimHostTransport() async {
-        final probe = _createTransportFn(effectiveStunHost, effectiveStunPort);
+        final probe = pendingVideo ?? _createTransportFn(effectiveStunHost, effectiveStunPort);
+        pendingVideo = null;
         try {
           final res = relayOnly
               ? await probe
               : await probe.timeout(const Duration(milliseconds: 3500));
           if (res != null) return res;
         } on TimeoutException {
-          unawaited(
-            probe.then((late) {
-              if (late != null) {
-                _engine.destroyTransport(Pointer<Void>.fromAddress(late.$1));
-              }
-            }),
-          );
+          discardProbe(probe);
         }
         if (!attempt.active) return null;
         if (!relayOnly) {
@@ -1161,7 +1214,7 @@ class HostSessionController extends ChangeNotifier {
       final captureAudio = !fileOnly &&
           settings.hostCaptureAudio &&
           await _platform.supportsHostAudio();
-      if (captureAudio && attempt.active) {
+      if (captureAudio && !request.audioMuxOnly && attempt.active) {
         final audioKey = _engine.deriveAudioKey(material.aesKey32);
         if (audioKey != null) {
           try {
@@ -1377,6 +1430,7 @@ class HostSessionController extends ChangeNotifier {
         tunnelReady = true;
         workspace.start();
         await workspace.ended;
+        if (workspace.interrupted) endReason = 'NETWORK_PATH_LOST';
         return;
       }
       final tag = material.authTag32;
@@ -1447,86 +1501,17 @@ class HostSessionController extends ChangeNotifier {
         });
       }
       if (!viewOnly) {
-        final aux = attempt.aux = AuxTransferChannel(
-          isHost: true,
-          sendRaw: (bytes) =>
-              attempt.active && _engine.sendHostAux(handle, bytes),
-          reliableUnderlyingTransport:
-              attempt.relay != null || route.kcpEnabled,
-        );
-        if (request.encrypted) {
-          attempt.portMapping = HostPortMapping(
-            aux,
-            (address, port) async {
-              final confirm = confirmPortMapping;
-              if (confirm == null || !attempt.active) return false;
-              return await confirm(request, address, port) && attempt.active;
-            },
-            approveShell: !viewOnly && (Platform.isLinux || Platform.isMacOS)
-                ? () async {
-                    final confirm = confirmShell;
-                    if (confirm == null ||
-                        !attempt.active ||
-                        !attempt.streaming ||
-                        !_settings().hostAllowInputControl) {
-                      return false;
-                    }
-                    return await confirm(request) &&
-                        attempt.active &&
-                        attempt.streaming &&
-                        _settings().hostAllowInputControl;
-                  }
-                : null,
-          );
-        }
-        aux.sendFeatureConfig(
-          sharedClipboard: settings.hostAllowClipboard,
-          fileTransfer: settings.hostAllowFileTransfer,
-          clipboardInlineLimitBytes: settings.clipboardInlineLimitBytes,
-        );
-        attempt.clipboard = SessionClipboard(
-          platform: _platform,
-          channel: aux,
-          canShare: () => attempt.active && attempt.streaming,
-          canWatch: () => shouldWatchClipboard?.call() ?? true,
-          onChanged: () {
-            if (attempt.active) _changed();
-          },
-        );
-        aux.progressStream.listen((progress) {
-          if (!attempt.active) return;
-          attempt.transfer = progress;
-          _changed();
-        });
-        var drainingAux = false;
-        void drainAux() {
-          if (!attempt.active) return;
-          drainingAux = _engine.pollHostAux(handle, aux.handleIncomingPacket);
-          if (drainingAux) Timer.run(drainAux);
-        }
-
-        attempt.auxPoll = Timer.periodic(const Duration(milliseconds: 20), (_) {
-          if (!attempt.active) return;
-          final current = _settings();
-          final old = (aux.canSendClipboard, aux.canSendFile);
-          aux.sendFeatureConfig(
-            sharedClipboard: current.hostAllowClipboard,
-            fileTransfer: current.hostAllowFileTransfer,
-            clipboardInlineLimitBytes: current.clipboardInlineLimitBytes,
-          );
-          if (!drainingAux) drainAux();
-          final reports = _engine.pollHostGamepads(handle);
-          if (reports.isNotEmpty) {
-            unawaited(_platform.setHostGamepadReports(reports));
-          }
-          if (old != (aux.canSendClipboard, aux.canSendFile)) _changed();
-        });
+        _attachHostAux(attempt, handle, reliable: attempt.relay != null || route.kcpEnabled);
       }
       final clock = Stopwatch()..start();
       var lastConfirm = -2000;
       while (attempt.active) {
         final status = _engine.hostStatus(host);
         if (status < 0) {
+          if (status == -3) {
+            attempt.interrupted = true;
+            endReason = 'NETWORK_PATH_LOST';
+          }
           if (status == -2) {
             if (_usesSystemSettings) await refreshAuthorization();
             if (Platform.isMacOS) endReason = 'HOST_CAPTURE_INIT_FAILED';
@@ -1537,34 +1522,7 @@ class HostSessionController extends ChangeNotifier {
           break;
         }
         if (!attempt.streaming && status == 1) {
-          attempt.streaming = true;
-          attempt.streamingSince = DateTime.now();
-          final aux = attempt.aux;
-          if (Platform.isMacOS &&
-              aux != null &&
-              request.sameAccountVerified &&
-              request.encrypted) {
-            unawaited(
-              _platform.desktopWallpaperPreview().then((bytes) {
-                if (attempt.active && attempt.streaming && bytes != null) {
-                  aux.sendDesktopWallpaper(bytes);
-                }
-              }),
-            );
-          }
-          final current = _settings();
-          attempt.lockWindow = current.hostLockWindowDuringRemote;
-          unawaited(
-            _platform.hostSessionStarted(
-              controllerName: request.clientName.trim().isEmpty
-                  ? request.clientId
-                  : request.clientName,
-              notify: current.hostNotifyOnConnect,
-              dockAttention: current.hostFlashDockOnConnect,
-              lockWindow: attempt.lockWindow,
-            ),
-          );
-          _changed();
+          _markStreaming(attempt);
         }
         if (attempt.streaming &&
             clock.elapsedMilliseconds - lastConfirm >= 2000 &&
@@ -1604,6 +1562,7 @@ class HostSessionController extends ChangeNotifier {
         }
         attempt.cancelled.complete();
       }
+      if (pendingVideo != null) discardProbe(pendingVideo!);
       retry?.cancel();
       attempt.auxPoll?.cancel();
       attempt.clipboard?.dispose();
@@ -1619,9 +1578,7 @@ class HostSessionController extends ChangeNotifier {
       if (attempt.streaming) {
         await _platform.hostSessionEnded();
         attempt.lockWindow = false;
-        if (lockScreen && !_engine.requestScreenLock()) {
-          _error = tr("未能自动锁屏，请检查 Osmium 的辅助功能权限。");
-        }
+        if (lockScreen) _lockAfterSession(attempt);
         _changed();
       }
       await audioSetup;
@@ -1646,6 +1603,223 @@ class HostSessionController extends ChangeNotifier {
       attempt.released.complete(true);
       _changed();
     }
+  }
+
+  Future<void> acceptLan(LanChannel link, String name, String ip, int port, bool Function() authorized) async {
+    if (_disposed || !canAcceptConnection || !authorized() || isControllingDevice('lan:${link.fingerprint}')) {
+      await link.reject(LanError.busy);
+      return;
+    }
+    final settings = _settings();
+    final viewOnly = !inputEnabled || !settings.hostAllowInputControl;
+    final request = IncomingConnectEvent({
+      'sessionId': 'LAN:${LanNetwork.hex(LanNetwork.randomBytes(16))}',
+      'clientName': name,
+      'observedClientIp': ip,
+      'enableEncryption': true,
+      'viewOnlyRequested': viewOnly,
+    });
+    final attempt = _HostAttempt(request, viewOnly, lan: link);
+    _attempt = attempt;
+    _error = null;
+    _changed();
+    bool active() => !_disposed && attempt.active && _enabled && !link.closed && authorized() &&
+        (viewOnly || (inputEnabled && _settings().hostAllowInputControl));
+    Pointer<Void>? handle;
+    final setup = Timer(const Duration(seconds: 45), () => _cancelAttempt(attempt));
+    try {
+      if (settings.requireApprovalDialog) {
+        final confirm = confirmIncoming;
+        if (confirm == null ||
+            await attempt.race(confirm(request, viewOnly), const Duration(seconds: 45)) != true) {
+          if (active()) await link.reject(LanError.declined);
+          return;
+        }
+      }
+      if (!active()) return;
+      final permission = await _platform.hostPermissions(input: !viewOnly);
+      if (!active()) return;
+      if (permission != 'ready') {
+        await link.reject(LanError.unavailable);
+        await refreshAuthorization();
+        return;
+      }
+      final displayId = Platform.isMacOS && settings.hostMacDisplayUuid.isNotEmpty
+          ? await _platform.macDisplayId(settings.hostMacDisplayUuid) ?? 0 : null;
+      final audio = settings.hostCaptureAudio && await _platform.supportsHostAudio();
+      final capture = HostCaptureConfig.fromSettings(settings, macDisplayId: displayId, viewOnly: viewOnly,
+          privacyWallpaperPath: !viewOnly && settings.hostAllowPrivacyScreen && settings.hostUsePrivacyWallpaper
+              ? await _platform.privacyWallpaperPath() : null);
+      if (!active()) return;
+      final (transport, localPort) = LanMedia.create(link.localIp);
+      attempt.transport = transport;
+      _engine.setTransportHostRole(transport);
+      final offer = LanNetwork.randomBytes(34);
+      ByteData.sublistView(offer).setUint16(0, localPort);
+      Uint8List? tag;
+      try {
+        tag = LanMedia.connect(transport, link.remoteIp, port, Uint8List.sublistView(offer, 2));
+        await link.send(LanMessage.mediaOffer, offer);
+        if (!active()) return;
+        final (result, address) = await _startHost(
+            transport.address, tag, viewOnly, settings.hostCaptureCursor, audio, 4000, capture);
+        if (address != 0) handle = Pointer<Void>.fromAddress(address);
+        if (!active() || result != 1 || handle == null) return;
+      } finally {
+        offer.fillRange(0, offer.length, 0);
+        tag?.fillRange(0, 32, 0);
+      }
+      await link.expect(LanMessage.ready, seconds: 45);
+      if (!active() || _engine.hostStatus(handle) < 0) return;
+      setup.cancel();
+      if (!viewOnly) _attachHostAux(attempt, handle, reliable: false);
+      _markStreaming(attempt);
+      await link.send(LanMessage.established);
+      unawaited(link.waitForClose().then<void>(
+        (_) => _cancelAttempt(attempt),
+        onError: (Object error) {
+          if (attempt.active && error is SocketException) attempt.interrupted = true;
+          _cancelAttempt(attempt);
+        },
+      ));
+      while (active() && _engine.hostStatus(handle) >= 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
+      if (active() && _engine.hostStatus(handle) == -3) attempt.interrupted = true;
+    } finally {
+      setup.cancel();
+      if (attempt.active) attempt.cancelled.complete();
+      link.close();
+      attempt.auxPoll?.cancel();
+      attempt.clipboard?.dispose();
+      attempt.aux?.dispose();
+      try {
+        if (handle != null) await _stopHost(handle.address);
+        if (attempt.aux != null) await _platform.setHostGamepadReports(const []);
+        if (attempt.streaming) {
+          await _platform.hostSessionEnded();
+          _lockAfterSession(attempt);
+        }
+      } finally {
+        _engine.destroyTransport(attempt.transport);
+        if (identical(_attempt, attempt)) _attempt = null;
+        attempt.released.complete(true);
+        _changed();
+      }
+    }
+  }
+
+  void _attachHostAux(_HostAttempt attempt, Pointer<Void> handle, {required bool reliable}) {
+    final request = attempt.request;
+    final lan = attempt.lan != null;
+    final settings = _settings();
+    final aux = attempt.aux = AuxTransferChannel(
+      isHost: true,
+      clipboardOnly: lan,
+      sendRaw: (bytes) =>
+          attempt.active && _engine.sendHostAux(handle, bytes),
+      reliableUnderlyingTransport: reliable,
+    );
+    if (request.encrypted && !lan) {
+      attempt.portMapping = HostPortMapping(
+        aux,
+        (address, port) async {
+          final confirm = confirmPortMapping;
+          if (confirm == null || !attempt.active) return false;
+          return await confirm(request, address, port) && attempt.active;
+        },
+        approveShell: Platform.isLinux || Platform.isMacOS
+            ? () async {
+                final confirm = confirmShell;
+                if (confirm == null ||
+                    !attempt.active ||
+                    !attempt.streaming ||
+                    !_settings().hostAllowInputControl) {
+                  return false;
+                }
+                return await confirm(request) &&
+                    attempt.active &&
+                    attempt.streaming &&
+                    _settings().hostAllowInputControl;
+              }
+            : null,
+      );
+    }
+    aux.sendFeatureConfig(
+      sharedClipboard: settings.hostAllowClipboard,
+      fileTransfer: settings.hostAllowFileTransfer,
+      clipboardInlineLimitBytes: settings.clipboardInlineLimitBytes,
+    );
+    attempt.clipboard = SessionClipboard(
+      platform: _platform,
+      channel: aux,
+      canShare: () => attempt.active && attempt.streaming,
+      canWatch: () => shouldWatchClipboard?.call() ?? true,
+      onChanged: () {
+        if (attempt.active) _changed();
+      },
+    );
+    aux.progressStream.listen((progress) {
+      if (!attempt.active) return;
+      attempt.transfer = progress;
+      _changed();
+    });
+    var drainingAux = false;
+    void drainAux() {
+      if (!attempt.active) return;
+      drainingAux = _engine.pollHostAux(handle, aux.handleIncomingPacket);
+      if (drainingAux) Timer.run(drainAux);
+    }
+
+    attempt.auxPoll = Timer.periodic(const Duration(milliseconds: 20), (_) {
+      if (!attempt.active) return;
+      final current = _settings();
+      final old = (aux.canSendClipboard, aux.canSendFile);
+      aux.sendFeatureConfig(
+        sharedClipboard: current.hostAllowClipboard,
+        fileTransfer: current.hostAllowFileTransfer,
+        clipboardInlineLimitBytes: current.clipboardInlineLimitBytes,
+      );
+      if (!drainingAux) drainAux();
+      final reports = _engine.pollHostGamepads(handle);
+      if (reports.isNotEmpty) {
+        unawaited(_platform.setHostGamepadReports(reports));
+      }
+      if (old != (aux.canSendClipboard, aux.canSendFile)) _changed();
+    });
+  }
+
+  void _markStreaming(_HostAttempt attempt) {
+    _finishLockGrace(restored: _recoveringPeer == _owner(attempt));
+    final request = attempt.request;
+    attempt.streaming = true;
+    attempt.streamingSince = DateTime.now();
+    final aux = attempt.aux;
+    if (Platform.isMacOS &&
+        aux != null &&
+        request.sameAccountVerified &&
+        request.encrypted) {
+      unawaited(
+        _platform.desktopWallpaperPreview().then((bytes) {
+          if (attempt.active && attempt.streaming && bytes != null) {
+            aux.sendDesktopWallpaper(bytes);
+          }
+        }),
+      );
+    }
+    final current = _settings();
+    attempt.lockWindow = current.hostLockWindowDuringRemote;
+    unawaited(
+      _platform.hostSessionStarted(
+        controllerName: request.clientName.trim().isEmpty
+            ? request.clientId
+            : request.clientName,
+        notify: current.hostNotifyOnConnect,
+        dockAttention: current.hostFlashDockOnConnect,
+        lockWindow: attempt.lockWindow,
+      ),
+    );
+    _changed();
   }
 
   Future<bool> _connectAudio(
@@ -2351,7 +2525,8 @@ class _ExtendedDisplayRuntime implements _ActiveSignal {
 }
 
 class _HostAttempt implements _ActiveSignal {
-  _HostAttempt(this.request, this.viewOnly);
+  _HostAttempt(this.request, this.viewOnly, {this.lan});
+  final LanChannel? lan;
   final IncomingConnectEvent request;
   final bool viewOnly;
   final cancelled = Completer<void>();
@@ -2360,6 +2535,7 @@ class _HostAttempt implements _ActiveSignal {
   @override
   bool get active => !cancelled.isCompleted;
   bool streaming = false;
+  bool interrupted = false;
   bool lockWindow = false;
   DateTime? streamingSince;
   Pointer<Void>? transport;

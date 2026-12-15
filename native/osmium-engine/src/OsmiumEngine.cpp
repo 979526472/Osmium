@@ -2,6 +2,7 @@
 #include "OsmiumCommon.h"
 #include "AdvancedTuning.h"
 #include "OsmiumProtocol.h"
+#include "SessionHealth.h"
 #include "VideoDecodeGate.h"
 #include "VideoKeyframeRepair.h"
 #include "WanVideoPolicy.h"
@@ -501,6 +502,7 @@ namespace
 
         std::atomic<uint32_t> frameIdCounter{1};
         std::atomic<uint32_t> audioSeqCounter{1};
+        std::atomic<bool> audioOnPrimary{false};
         std::atomic<uint64_t> bytesSentWindow{0};
         std::atomic<uint32_t> framesEncodedWindow{0};
         std::atomic<uint32_t> totalEncodedFrames{0};
@@ -1956,6 +1958,8 @@ namespace
                 const size_t parityTotal = fecPlan.parityTotal;
                 const size_t maxChunkPayload = parityTotal ? fecPlan.shardBytes : chunkLimit;
 
+                const video::InitialLanFramePacer startup(isLanRoute, frameId, ep.isKeyFrame,
+                    payload.size(), totalChunks + parityTotal);
                 const bool paceWan = (!isRelayRoute && !isLanRoute);
                 const uint64_t wanRateKbps = paceWan
                                                  ? video::WanPacingRateKbps(job.bitrateKbps, congLevel)
@@ -1997,6 +2001,7 @@ namespace
                         size_t offset = ci * maxChunkPayload;
                         size_t sliceLen = std::min(maxChunkPayload, payload.size() - offset);
 
+                        startup.Wait(ci);
                         if (paceWan)
                         {
                             Pace(sizeof(proto::VideoChunkHeader) + sliceLen,
@@ -2032,6 +2037,7 @@ namespace
                         {
                             if (!OnPath(job)) break;
                             const size_t shardBytes = fecPlan.shardBytes;
+                            startup.Wait(totalChunks + pi);
                             if (paceWan)
                             {
                                 Pace(sizeof(proto::VideoFecHeader) + shardBytes, wanRateKbps, ipv6);
@@ -2872,7 +2878,7 @@ namespace
             {
                 if (ctx->stopFlag.load(std::memory_order_acquire) || bytes <= 0 || bytes > 1350) return;
                 OsmiumTransport* audioTx = ctx->audioTransport.load(std::memory_order_acquire);
-                if (!audioTx || !audioTx->IsConnected())
+                if (ctx->audioOnPrimary.load() || !audioTx || !audioTx->IsConnected())
                 {
                     audioTx = ctx->transport;
                 }
@@ -4271,8 +4277,8 @@ namespace
                         ctx->clientFeedbackLossPermille.store(lossPermille, std::memory_order_relaxed);
                         ctx->clientFeedbackSeq.fetch_add(1, std::memory_order_release);
                     }
-                    pong.hdr.flags = 0;
-                    pong.hdr.reserved = 0;
+                    pong.hdr.flags = recovery::progressFlag;
+                    pong.hdr.reserved = recovery::Progress(ctx->frameIdCounter.load(), ctx->audioSeqCounter.load());
                     pong.hostTimeUs = NowMicros();
                     ctx->transport->SendEncrypted(proto::AppPacketType::Pong, &pong, sizeof(pong));
                 }
@@ -4290,6 +4296,7 @@ namespace
                          plain.size() >= sizeof(proto::AudioControlPayload))
                 {
                     const auto* control = reinterpret_cast<const proto::AudioControlPayload*>(plain.data());
+                    if (control->hdr.flags == recovery::audioOnPrimary) ctx->audioOnPrimary.store(true);
                     ctx->audio.ApplyAudioControl(*control);
                 }
                 else if (type == proto::AppPacketType::AuthRequest)
@@ -4556,7 +4563,8 @@ namespace
                     ctx->stopFlag.store(true);
                     if (ctx->callbacks.onEnded)
                     {
-                        ctx->callbacks.onEnded(0, "Peer disconnected");
+                        ctx->callbacks.onEnded(0, appHdr->flags == recovery::interruptedFlag
+                            ? "NETWORK_PATH_LOST" : "Peer disconnected");
                     }
                     closed = true;
                     break;
@@ -5235,6 +5243,7 @@ namespace
 
         std::atomic<bool> stopFlag{false};
         std::atomic<bool> remoteEnded{false};
+        std::atomic<bool> transportLost{false};
         std::mutex endReasonMutex;
         std::string remoteEndReason;
 
@@ -5300,6 +5309,9 @@ namespace
         std::atomic<uint32_t> decodeOkCount{0};
         std::atomic<uint32_t> decodeFailCount{0};
         std::atomic<uint64_t> lastRecvAnyPktMs{0};
+        recovery::SessionHealth health;
+        std::atomic<bool> interrupted{false};
+        std::atomic<bool> recoverDecoder{false};
         std::atomic<uint64_t> lastRecvVideoChunkMs{0};
         std::atomic<uint64_t> lastRenderOkMs{0};
         std::atomic<uint64_t> pongRecvCount{0};
@@ -5487,9 +5499,7 @@ namespace
         {
             return false;
         }
-        const uint64_t reorderTriggerMs = std::clamp<uint64_t>(rttMs / 5ULL + 20ULL, 25ULL, 55ULL);
-        const uint64_t stallTriggerMs = std::clamp<uint64_t>(rttMs / 2ULL + 75ULL, 90ULL, 220ULL);
-        const uint64_t nackRetryMs = std::clamp<uint64_t>(rttMs + 80ULL, 120ULL, 380ULL);
+        const bool lan = transport->GetTransportRoute() == static_cast<int32_t>(TransportRoute::LanIPv4);
         bool sentAny = false;
 
         for (auto it = pending.rbegin(); it != pending.rend(); ++it)
@@ -5501,6 +5511,7 @@ namespace
             if (pf.nackAttempts >= 5) break;
             const uint64_t idleMs = (nowMs >= pf.lastChunkMs) ? (nowMs - pf.lastChunkMs) : 0ULL;
             const bool newerFrameArrived = (maxSeenFrameId > it->first);
+            const auto [reorderTriggerMs, stallTriggerMs, nackRetryMs] = video::NackTiming(lan, it->first, rttMs);
             const bool ready = (newerFrameArrived && idleMs >= reorderTriggerMs) || (idleMs >= stallTriggerMs);
             if (!ready) break;
             if (pf.lastNackMs != 0 && nowMs >= pf.lastNackMs && (nowMs - pf.lastNackMs) < nackRetryMs) break;
@@ -5697,6 +5708,7 @@ namespace
             int r = ctx->transport->ReceiveEncrypted(plain, 8);
             if (r < 0)
             {
+                ctx->transportLost.store(true);
                 ctx->remoteEnded.store(true);
                 ctx->queueCv.notify_all();
                 break;
@@ -5775,6 +5787,7 @@ namespace
                     r = ctx->transport->ReceiveEncrypted(plain, 0);
                     if (r < 0)
                     {
+                        ctx->transportLost.store(true);
                         ctx->remoteEnded.store(true);
                         ctx->queueCv.notify_all();
                         ended = true;
@@ -5925,6 +5938,7 @@ namespace
                     const uint64_t nowUs = NowMicros();
                     if (ctx->transport->RecordPongRtt(pong->timestampUs, nowUs))
                     {
+                        ctx->health.Pong(NowMillis(), pong->hdr.flags, pong->hdr.reserved);
                         const uint64_t rttUs = nowUs - pong->timestampUs;
                         if (pong->hostTimeUs > 0)
                         {
@@ -5950,6 +5964,7 @@ namespace
                 }
                 else if (type == proto::AppPacketType::AudioFrame && plain.size() >= sizeof(proto::AudioFrameHeader))
                 {
+                    ctx->health.Audio(NowMillis());
                     const auto* hdr = reinterpret_cast<const proto::AudioFrameHeader*>(plain.data());
                     const size_t primaryEnd = sizeof(proto::AudioFrameHeader) + hdr->payloadBytes;
                     if (plain.size() >= primaryEnd)
@@ -6070,6 +6085,7 @@ namespace
                 auto type = static_cast<proto::AppPacketType>(plain[0]);
                 if (type == proto::AppPacketType::AudioFrame && plain.size() >= sizeof(proto::AudioFrameHeader))
                 {
+                    ctx->health.Audio(NowMillis());
                     const auto* hdr = reinterpret_cast<const proto::AudioFrameHeader*>(plain.data());
                     const size_t primaryEnd = sizeof(proto::AudioFrameHeader) + hdr->payloadBytes;
                     if (plain.size() >= primaryEnd)
@@ -6463,6 +6479,12 @@ namespace
         while (!ctx->stopFlag.load() && !ctx->remoteEnded.load())
         {
             bool hasPendingRetx = FlushPendingUdpActions(ctx);
+            if (ctx->recoverDecoder.exchange(false))
+            {
+                ctx->decoder.ReopenOnKeyframe();
+                hasAcceptedFrame = false;
+                SendReliableIdrRequest(ctx->transport);
+            }
 
             uint64_t nowMs = NowMillis();
             const uint64_t rttMs = ctx->transport->GetLastRttMs();
@@ -6818,7 +6840,10 @@ namespace
                 std::lock_guard<std::mutex> lock(ctx->endReasonMutex);
                 reason = ctx->remoteEndReason;
             }
-            ctx->callbacks.onEnded(0, reason.empty() ? "Host ended the session" : reason.c_str());
+            if (ctx->transportLost.load())
+                ctx->callbacks.onEnded(-1, "Transport closed");
+            else
+                ctx->callbacks.onEnded(0, reason.empty() ? "Host ended the session" : reason.c_str());
         }
     }
 }
@@ -7027,6 +7052,18 @@ OSMIUM_API int32_t Osmium_EnumMicDevices(OsmiumAudioDeviceInfo* outDevices, int3
         outDevices[i] = list[static_cast<size_t>(i)];
     }
     return count;
+}
+
+OSMIUM_API void* Osmium_AcquireVideoWarmup(const char* preferredGpuId)
+{
+    try
+    {
+        return PrepareVideoAdapter(preferredGpuId).Detach();
+    }
+    catch (...)
+    {
+        return nullptr;
+    }
 }
 
 OSMIUM_API int32_t Osmium_EnumGpus(OsmiumGpuInfo* outGpus, int32_t maxCount)
@@ -8150,6 +8187,7 @@ OSMIUM_API void Osmium_StopClientEmbedded(void* clientHandle)
     if (ctx->transport)
     {
         proto::AppPacketHeader bye{};
+        if (ctx->interrupted.load()) bye.flags = recovery::interruptedFlag;
         for (int i = 0; i < 4; ++i)
         {
             ctx->transport->SendEncrypted(proto::AppPacketType::Disconnect, &bye, sizeof(bye));
@@ -8673,6 +8711,31 @@ OSMIUM_API void Osmium_ClientSetOutputVolume(void* clientHandle, float volume)
     auto* ctx = static_cast<EmbeddedClientContext*>(clientHandle);
     // Local playback gain only: the host keeps capturing and sending audio.
     ctx->audioPlayer.SetOutputVolume(volume);
+}
+
+OSMIUM_API void Osmium_ClientMarkInterrupted(void* clientHandle)
+{
+    auto* ctx = static_cast<EmbeddedClientContext*>(clientHandle);
+    if (ctx) ctx->interrupted.store(true);
+}
+
+OSMIUM_API int32_t Osmium_ClientPollRecovery(void* clientHandle, int32_t visible)
+{
+    auto* ctx = static_cast<EmbeddedClientContext*>(clientHandle);
+    if (!ctx || !ctx->transport || ctx->remoteEnded.load() || ctx->stopFlag.load()) return 0;
+    const auto actions = ctx->health.Poll(NowMillis(), ctx->transport->GetTransportRoute(),
+        ctx->lastRecvAnyPktMs.load(), ctx->lastRecvVideoChunkMs.load(), ctx->lastRenderOkMs.load(),
+        visible != 0, ctx->audioMuted.load());
+    if (actions & recovery::resetCodec) ctx->recoverDecoder.store(true);
+    else if (actions & recovery::requestFrame) SendReliableIdrRequest(ctx->transport);
+    if (actions & recovery::restoreAudio)
+    {
+        proto::AudioControlPayload request{};
+        request.hdr.flags = recovery::audioOnPrimary;
+        request.muted = ctx->audioMuted.load() ? 1 : 0;
+        ctx->transport->SendEncrypted(proto::AppPacketType::AudioControl, &request, sizeof(request));
+    }
+    return actions;
 }
 
 OSMIUM_API void Osmium_ClientSetMute(void* clientHandle, int32_t muted)

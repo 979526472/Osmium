@@ -23,24 +23,29 @@ internal class VpnStatusStream(context: Context, messenger: BinaryMessenger) : E
         val service = manager ?: return events.endOfStream()
         val listener = object : ConnectivityManager.NetworkCallback() {
             private var current: Network? = null
-            private var usingVpn: Boolean? = null
+            private var lastStatus: Triple<Network?, Boolean, Boolean>? = null
 
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
                 if (callback !== this) return
                 current = network
-                publish(capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN))
+                publish(
+                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN),
+                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                )
             }
 
             override fun onLost(network: Network) {
                 if (callback !== this || current != network) return
                 current = null
-                publish(false)
+                publish(false, false)
             }
 
-            private fun publish(active: Boolean) {
-                if (usingVpn == active) return
-                usingVpn = active
-                events.success(active)
+            private fun publish(active: Boolean, validated: Boolean) {
+                val next = Triple(current, active, validated)
+                val previous = lastStatus
+                if (next == previous) return
+                lastStatus = next
+                events.success(mapOf("vpn" to active, "changed" to (previous != null)))
             }
         }
         callback = listener

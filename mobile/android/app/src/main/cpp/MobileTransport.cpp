@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstring>
 #include <fcntl.h>
+#include <future>
 #include <ifaddrs.h>
 #include <net/if.h>
 #include <netdb.h>
@@ -135,14 +136,55 @@ namespace osmium::mobile
             setsockopt(sock, SOL_SOCKET, SO_SNDBUF, &sndBuf, sizeof(sndBuf));
         }
 
-        struct CachedIpv4Dns
+        using DnsClock = std::chrono::steady_clock;
+
+        struct StunLookup
         {
-            in_addr addr{};
-            uint64_t expiresMs = 0;
+            std::shared_future<in_addr> result;
+            DnsClock::time_point expires;
         };
 
-        std::mutex g_StunDnsCacheMutex;
-        std::unordered_map<std::string, CachedIpv4Dns> g_StunDnsCache;
+        std::shared_future<in_addr> ResolveStunHost(const std::string& host)
+        {
+            static std::mutex mutex;
+            static std::unordered_map<std::string, StunLookup> cache;
+            std::lock_guard lock(mutex);
+            const auto now = DnsClock::now();
+            for (auto it = cache.begin(); it != cache.end();)
+            {
+                if (it->second.result.wait_for(std::chrono::seconds(0)) == std::future_status::ready &&
+                    (it->second.expires <= now || it->second.result.get().s_addr == INADDR_ANY))
+                {
+                    it = cache.erase(it);
+                }
+                else ++it;
+            }
+            if (auto found = cache.find(host); found != cache.end()) return found->second.result;
+            if (cache.size() >= 16) return {};
+            try
+            {
+                auto result = std::async(std::launch::async, [host]
+                {
+                    addrinfo hints{};
+                    hints.ai_family = AF_INET;
+                    hints.ai_socktype = SOCK_DGRAM;
+                    addrinfo* addresses = nullptr;
+                    in_addr ip{};
+                    if (getaddrinfo(host.c_str(), nullptr, &hints, &addresses) == 0 && addresses)
+                    {
+                        ip = reinterpret_cast<const sockaddr_in*>(addresses->ai_addr)->sin_addr;
+                        freeaddrinfo(addresses);
+                    }
+                    return ip;
+                }).share();
+                cache.emplace(host, StunLookup{result, now + std::chrono::seconds(60)});
+                return result;
+            }
+            catch (const std::system_error&)
+            {
+                return {};
+            }
+        }
 
         int OpenExtraPunchSocketOnPort(uint16_t localPort)
         {
@@ -226,48 +268,6 @@ namespace osmium::mobile
             for (size_t i = 0; i < sizeof(m_MasterKey); ++i) p[i] = 0;
             m_HasMasterKey = false;
         }
-    }
-
-    bool MobileTransport::ResolveIPv4(const char* host, uint16_t port, sockaddr_in& outAddr)
-    {
-        if (!host || !*host) return false;
-        std::memset(&outAddr, 0, sizeof(outAddr));
-        outAddr.sin_family = AF_INET;
-        outAddr.sin_port = htons(port);
-
-        if (inet_pton(AF_INET, host, &outAddr.sin_addr) == 1)
-        {
-            return true;
-        }
-
-        const uint64_t nowMs = NowMillis();
-        const std::string key(host);
-        {
-            std::lock_guard<std::mutex> dl(g_StunDnsCacheMutex);
-            auto it = g_StunDnsCache.find(key);
-            if (it != g_StunDnsCache.end() && nowMs < it->second.expiresMs)
-            {
-                outAddr.sin_addr = it->second.addr;
-                return true;
-            }
-        }
-
-        addrinfo hints{};
-        hints.ai_family = AF_INET;
-        hints.ai_socktype = SOCK_DGRAM;
-        addrinfo* res = nullptr;
-        if (getaddrinfo(host, nullptr, &hints, &res) != 0 || !res)
-        {
-            return false;
-        }
-        auto* ipv4 = reinterpret_cast<sockaddr_in*>(res->ai_addr);
-        outAddr.sin_addr = ipv4->sin_addr;
-        freeaddrinfo(res);
-        {
-            std::lock_guard<std::mutex> dl(g_StunDnsCacheMutex);
-            g_StunDnsCache[key] = CachedIpv4Dns{outAddr.sin_addr, NowMillis() + 300000ULL};
-        }
-        return true;
     }
 
     void MobileTransport::CloseExtraSockets(int keep)
@@ -561,6 +561,17 @@ namespace osmium::mobile
             stunTargets.push_back(std::move(fallback));
         }
 
+        const auto dnsStart = DnsClock::now();
+        std::vector<std::shared_future<in_addr>> lookups(stunTargets.size());
+        for (size_t i = 0; i < stunTargets.size(); ++i)
+        {
+            auto& target = stunTargets[i];
+            target.addr4.sin_family = AF_INET;
+            target.addr4.sin_port = htons(target.port);
+            if (inet_pton(AF_INET, target.host.c_str(), &target.addr4.sin_addr) != 1)
+                lookups[i] = ResolveStunHost(target.host);
+        }
+
         const uint64_t reqId = NowMicros();
         uint8_t osmReq[16]{};
         std::memcpy(osmReq, proto::kMagic, 4);
@@ -657,7 +668,13 @@ namespace osmium::mobile
             if (idx >= stunTargets.size()) return false;
             auto& t = stunTargets[idx];
             if (t.resolved) return true;
-            if (!ResolveIPv4(t.host.c_str(), t.port, t.addr4)) return false;
+            if (lookups[idx].valid())
+            {
+                if (lookups[idx].wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+                t.addr4.sin_addr = lookups[idx].get();
+                lookups[idx] = {};
+            }
+            if (t.addr4.sin_addr.s_addr == INADDR_ANY) return false;
             for (size_t j = 0; j < stunTargets.size(); ++j)
             {
                 if (j == idx || !stunTargets[j].resolved) continue;
@@ -787,7 +804,22 @@ namespace osmium::mobile
             }
         };
 
-        const uint64_t totalStunDeadline = NowMillis() + 950ULL;
+        for (;;)
+        {
+            size_t resolved = 0;
+            for (size_t i = 0; i < stunTargets.size(); ++i)
+                if (ensureResolved(i)) ++resolved;
+            const auto pending = std::find_if(lookups.begin(), lookups.end(),
+                [](const auto& lookup) { return lookup.valid(); });
+            if (pending == lookups.end()) break;
+            const auto limit = std::chrono::milliseconds(resolved >= 3 ? 40 : 550);
+            if (DnsClock::now() - dnsStart >= limit) break;
+            pending->wait_for(std::chrono::milliseconds(5));
+        }
+
+        const auto schedule = natpunch::PlanStun(NowMillis(), m_BackgroundProbe,
+            m_HasPublicV6 || !m_LocalPublicIps.empty());
+        const uint64_t totalStunDeadline = schedule.deadlineMs;
         size_t wave0Sent = 0;
         for (size_t i = 0; i < stunTargets.size() && wave0Sent < 3 && NowMillis() < totalStunDeadline; ++i)
         {
@@ -799,7 +831,7 @@ namespace osmium::mobile
         }
         if (wave0Sent > 0)
         {
-            waitStunReply(std::min<uint64_t>(NowMillis() + 260ULL, totalStunDeadline), 3, true);
+            waitStunReply(schedule.fallbackMs, wave0Sent, true);
         }
 
         if (natObs.size() < 3 &&
@@ -813,7 +845,11 @@ namespace osmium::mobile
                     [&](const natpunch::StunObservation& o) { return o.sendSeq == stunTargets[i].sendSeq; });
                 if (!answered) sendStunTo(i, 0);
             }
-            waitStunReply(totalStunDeadline, static_cast<size_t>(nextSendSeq), true);
+            const auto sent = static_cast<size_t>(nextSendSeq);
+            const auto initialDeadline = sent >= 3 && natObs.empty() ? schedule.quietMs : totalStunDeadline;
+            waitStunReply(initialDeadline, sent, true);
+            if (initialDeadline < totalStunDeadline && !natObs.empty())
+                waitStunReply(totalStunDeadline, sent, true);
         }
 
         if (!natObs.empty())
@@ -2945,6 +2981,19 @@ namespace osmium::mobile
             {
                 m_PeerAddr = from;
                 m_PeerAddrLen = fromLen;
+                if (from.ss_family == AF_INET)
+                {
+                    const auto ip = ntohl(reinterpret_cast<const sockaddr_in*>(&from)->sin_addr.s_addr);
+                    const auto scope = natpunch::ClassifyIPv4(ip);
+                    auto expected = static_cast<int32_t>(TransportRoute::LanIPv4);
+                    if (scope == natpunch::IPv4Class::Public)
+                        m_Route.compare_exchange_strong(expected, static_cast<int32_t>(TransportRoute::P2pIPv4));
+                    else if (scope == natpunch::IPv4Class::Lan)
+                    {
+                        expected = static_cast<int32_t>(TransportRoute::P2pIPv4);
+                        m_Route.compare_exchange_strong(expected, static_cast<int32_t>(TransportRoute::LanIPv4));
+                    }
+                }
             }
         }
         if (::connect(sock, reinterpret_cast<const sockaddr*>(&from), fromLen) == 0)

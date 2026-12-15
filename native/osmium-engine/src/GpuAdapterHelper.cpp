@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <unordered_map>
 
 extern "C" {
@@ -403,8 +404,14 @@ namespace osmium
         return false;
     }
 
-    std::vector<GpuAdapterRecord> EnumerateCompliantGpus()
+    static std::vector<GpuAdapterRecord> CollectGpus(bool refresh,
+        ComPtr<ID3D11Device>* warmDevice = nullptr, const std::string& preferred = {})
     {
+        static std::mutex mutex;
+        static std::vector<GpuAdapterRecord> cached;
+        static ULONGLONG expires = 0;
+        std::lock_guard lock(mutex);
+        const bool reuse = !refresh && GetTickCount64() < expires;
         std::vector<GpuAdapterRecord> result;
 
         ComPtr<IDXGIFactory1> factory;
@@ -439,44 +446,50 @@ namespace osmium
             if (name.empty()) continue;
 
 
+            const auto* previous = reuse ? FindGpuByLuid(cached, desc.AdapterLuid) : nullptr;
+            if (previous && (previous->vendorId != desc.VendorId || previous->deviceId != desc.DeviceId ||
+                             previous->subSysId != desc.SubSysId || previous->revision != desc.Revision))
+                previous = nullptr;
             ComPtr<ID3D11Device> probeDev;
             ComPtr<ID3D11DeviceContext> probeCtx;
             D3D_FEATURE_LEVEL outLevel{};
             bool hasVideoSupport = false;
-            HRESULT hr = D3D11CreateDevice(
-                adapter.Get(),
-                D3D_DRIVER_TYPE_UNKNOWN,
-                nullptr,
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
-                levels,
-                ARRAYSIZE(levels),
-                D3D11_SDK_VERSION,
-                &probeDev,
-                &outLevel,
-                &probeCtx);
-            if (SUCCEEDED(hr) && probeDev)
+            if (!previous)
             {
-                hasVideoSupport = true;
-            }
-            else
-            {
-                hr = D3D11CreateDevice(
+                HRESULT hr = D3D11CreateDevice(
                     adapter.Get(),
                     D3D_DRIVER_TYPE_UNKNOWN,
                     nullptr,
-                    D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                    D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
                     levels,
                     ARRAYSIZE(levels),
                     D3D11_SDK_VERSION,
                     &probeDev,
                     &outLevel,
                     &probeCtx);
-                if (FAILED(hr) || !probeDev)
+                if (SUCCEEDED(hr) && probeDev)
                 {
-                    continue;
+                    hasVideoSupport = true;
+                }
+                else
+                {
+                    hr = D3D11CreateDevice(
+                        adapter.Get(),
+                        D3D_DRIVER_TYPE_UNKNOWN,
+                        nullptr,
+                        D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                        levels,
+                        ARRAYSIZE(levels),
+                        D3D11_SDK_VERSION,
+                        &probeDev,
+                        &outLevel,
+                        &probeCtx);
+                    if (FAILED(hr) || !probeDev)
+                    {
+                        continue;
+                    }
                 }
             }
-
             seenLuids.push_back(desc.AdapterLuid);
 
             char tupleKeyBuf[48];
@@ -485,7 +498,7 @@ namespace osmium
             const uint32_t ordinal = tupleOrdinals[tupleKeyBuf]++;
             const int32_t vendorOrd = vendorOrdinals[desc.VendorId]++;
 
-            GpuAdapterRecord rec{};
+            GpuAdapterRecord rec = previous ? *previous : GpuAdapterRecord{};
             rec.adapterIndex = static_cast<int32_t>(idx);
             rec.vendorId = desc.VendorId;
             rec.deviceId = desc.DeviceId;
@@ -509,15 +522,42 @@ namespace osmium
                 }
             }
 
+            if (warmDevice && probeDev && (IsAutoGpuId(preferred)
+                    ? rec.isDefault : _stricmp(preferred.c_str(), rec.id.c_str()) == 0))
+                *warmDevice = probeDev;
+
             result.push_back(std::move(rec));
         }
 
+        if (!result.empty())
+        {
+            cached = result;
+            if (!reuse) expires = GetTickCount64() + 30000;
+        }
         return result;
+    }
+
+    std::vector<GpuAdapterRecord> EnumerateCompliantGpus()
+    {
+        return CollectGpus(false);
+    }
+
+    ComPtr<ID3D11Device> PrepareVideoAdapter(const char* preferredGpuId)
+    {
+        ComPtr<ID3D11Device> device;
+        const auto preferred = TrimAscii(preferredGpuId ? preferredGpuId : "");
+        const auto adapters = CollectGpus(false, &device, preferred);
+        if (device || adapters.empty()) return device;
+        const auto* adapter = FindGpuById(adapters, preferred);
+        if (!adapter) adapter = &adapters.front();
+        ComPtr<ID3D11DeviceContext> context;
+        if (!CreateD3D11DeviceForLuid(adapter->luid, false, device, context)) return {};
+        return device;
     }
 
     std::vector<OsmiumGpuInfo> EnumerateGpuInfos()
     {
-        auto records = EnumerateCompliantGpus();
+        auto records = CollectGpus(true);
         std::vector<OsmiumGpuInfo> out;
         out.reserve(records.size());
         for (const auto& r : records)

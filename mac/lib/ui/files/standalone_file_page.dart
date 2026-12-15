@@ -11,6 +11,7 @@ import '../../core/strings.dart';
 import '../../core/models/osmium_settings.dart';
 import '../../services/session/remote_session_controller.dart';
 import '../../services/session/standalone_workspace_client.dart';
+import '../../services/session/workspace_partial.dart';
 import '../../services/session/workspace_mounts.dart'
     show linuxWorkspaceVolumes;
 import '../../state/app_controller.dart';
@@ -52,6 +53,7 @@ class _StandaloneFilePageState extends ConsumerState<StandaloneFilePage> {
   String? _message;
   bool _busy = false;
   bool _closing = false;
+  Completer<StandaloneWorkspaceClient?>? _nextWorkspace;
 
   @override
   void initState() {
@@ -62,6 +64,7 @@ class _StandaloneFilePageState extends ConsumerState<StandaloneFilePage> {
       signaling: widget.window.signaling,
       initialSettings: widget.settings,
       refreshAuthToken: () => widget.window.call<String>('token'),
+      recoveryToken: () => widget.window.call<String>('token'),
     )..addListener(_onConnectionChanged);
     _closeRequest = widget.window.closeRequests.stream.listen((_) {
       unawaited(_close());
@@ -77,6 +80,7 @@ class _StandaloneFilePageState extends ConsumerState<StandaloneFilePage> {
   void dispose() {
     unawaited(_closeRequest?.cancel());
     _releaseWorkspace();
+    _completeWorkspace(null);
     _connection.removeListener(_onConnectionChanged);
     _connection.dispose();
     _localPath.dispose();
@@ -94,6 +98,7 @@ class _StandaloneFilePageState extends ConsumerState<StandaloneFilePage> {
   Future<void> _close() async {
     if (_closing) return;
     _closing = true;
+    _completeWorkspace(null);
     _releaseWorkspace();
     try {
       await _connection
@@ -107,11 +112,47 @@ class _StandaloneFilePageState extends ConsumerState<StandaloneFilePage> {
     }
   }
 
+  void _completeWorkspace(StandaloneWorkspaceClient? workspace) {
+    final ready = _nextWorkspace;
+    _nextWorkspace = null;
+    ready?.complete(workspace);
+  }
+
+  Future<StandaloneWorkspaceClient?> _readyWorkspace() async {
+    if (!mounted || _closing || !_connection.reconnecting) return _workspace;
+    return (_nextWorkspace ??= Completer<StandaloneWorkspaceClient?>()).future;
+  }
+
+  Future<void> _transfer(Future<void> Function(StandaloneWorkspaceClient, String) send) async {
+    final ticket = WorkspacePartial.ticket();
+    while (mounted && !_closing) {
+      await _workspaceCleanup;
+      final workspace = await _readyWorkspace();
+      if (workspace == null || _closing || !mounted) return;
+      try {
+        await send(workspace, ticket);
+        return;
+      } on FileSystemException {
+        if (!_connection.reconnecting && identical(workspace, _workspace)) rethrow;
+      }
+    }
+  }
+
   void _onConnectionChanged() {
     if (!mounted || _closing) return;
+    if (_connection.reconnecting) {
+      _releaseWorkspace();
+      _message = null;
+    }
+    final channel = _connection.standaloneWorkspace;
+    if (_connection.phase == SessionPhase.streaming && channel != null && _workspace == null) {
+      _workspace = StandaloneWorkspaceClient(channel);
+      _completeWorkspace(_workspace);
+    }
     if (_connection.phase == SessionPhase.ended ||
         _connection.phase == SessionPhase.failed) {
       _releaseWorkspace();
+      _completeWorkspace(null);
       _remotePath.clear();
       _remote = null;
       _remoteVolumes = const [];
@@ -155,9 +196,8 @@ class _StandaloneFilePageState extends ConsumerState<StandaloneFilePage> {
     if (!mounted || _closing) return;
     await _connection.connect(widget.request, ltoken: token ?? '');
     if (!mounted || _closing) return;
-    final channel = _connection.standaloneWorkspace;
-    if (_connection.phase != SessionPhase.streaming || channel == null) return;
-    final workspace = _workspace = StandaloneWorkspaceClient(channel);
+    final workspace = await _readyWorkspace();
+    if (workspace == null || !mounted || _closing) return;
     final volumes = await workspace.roots();
     if (!mounted || !identical(_workspace, workspace)) return;
     setState(() => _remoteVolumes = volumes);
@@ -263,11 +303,13 @@ class _StandaloneFilePageState extends ConsumerState<StandaloneFilePage> {
         selected.directory) {
       return;
     }
-    await workspace.upload(
+    await _transfer((active, ticket) => active.upload(
       File(workspaceChildPath(local.path, selected.name)),
       workspaceChildPath(remote.path, selected.name),
-    );
-    if (!mounted || !identical(workspace, _workspace)) return;
+      ticket: ticket,
+      expectedSize: selected.size,
+    ));
+    if (!mounted || _workspace == null || _closing) return;
     setState(() => _message = tr("上传完成"));
     await _loadRemote(remote.path);
   }
@@ -290,12 +332,13 @@ class _StandaloneFilePageState extends ConsumerState<StandaloneFilePage> {
         FileSystemEntityType.notFound) {
       throw FileSystemException(tr("本机已有同名文件，请先选择其它目录。"));
     }
-    await workspace.download(
+    await _transfer((active, ticket) => active.download(
       workspaceChildPath(remote.path, selected.name),
       selected.size,
       target,
-    );
-    if (!mounted || !identical(workspace, _workspace)) return;
+      ticket: ticket,
+    ));
+    if (!mounted || _workspace == null || _closing) return;
     setState(() => _message = tr("下载完成"));
     await _loadLocal(local.path);
   }

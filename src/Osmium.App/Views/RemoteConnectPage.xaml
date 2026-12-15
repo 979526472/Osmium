@@ -9,6 +9,7 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel HorizontalAlignment="Stretch" Spacing="16">
             <TextBlock x:Name="AssistPageTitle" Style="{StaticResource OsmiumPageTitleStyle}" />
+            <Button x:Name="ResumeSessionButton" Visibility="Collapsed" Click="ResumeSession_Click" />
 
             <Border Padding="22,18" Style="{StaticResource OsmiumCardContainerStyle}">
                 <StackPanel Spacing="18">

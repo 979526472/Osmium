@@ -11,6 +11,7 @@
 #include "MobileCrypto.h"
 #include "MobileTransport.h"
 #include "OsmiumProtocol.h"
+#include "SessionHealth.h"
 #include "VideoDecodeGate.h"
 #include "VideoReassembler.h"
 
@@ -169,6 +170,9 @@ namespace
         std::atomic<uint32_t> idrRetryCount{0};
         std::atomic<uint64_t> lastVideoChunkMs{0};
         std::atomic<uint64_t> lastRecvAnyPktMs{0};
+        osmium::recovery::SessionHealth health;
+        std::atomic<bool> interrupted{false};
+        std::atomic<bool> recoverDecoder{false};
         std::atomic<uint64_t> lastRenderedMs{0};
         std::atomic<bool> resetReassembler{false};
         std::atomic<bool> hasLastAbsMouse{false};
@@ -352,9 +356,9 @@ namespace
             eventQueue.push_back(std::move(ev));
         }
 
-        void PushStringEvent(int32_t type, const std::string& s)
+        void PushStringEvent(int32_t type, const std::string& s, int32_t flags = 0)
         {
-            PushEvent(type, 0, reinterpret_cast<const uint8_t*>(s.data()), s.size());
+            PushEvent(type, flags, reinterpret_cast<const uint8_t*>(s.data()), s.size());
         }
     };
 
@@ -390,7 +394,8 @@ namespace
                 osmium::proto::VideoKeyChunkNackPayload nack{};
                 bool firstAttempt = false;
                 const uint32_t rttMs = ctx->transport->GetRttMs();
-                const size_t nackBytes = ctx->reassembler.CollectKeyframeNack(nowMs, rttMs, nack, firstAttempt);
+                const bool lan = ctx->transport->GetRoute() == static_cast<int32_t>(TransportRoute::LanIPv4);
+                const size_t nackBytes = ctx->reassembler.CollectKeyframeNack(nowMs, rttMs, nack, firstAttempt, lan);
                 if (nackBytes > 0)
                 {
                     if (ctx->diagnostics.enabled.load(std::memory_order_relaxed))
@@ -466,7 +471,7 @@ namespace
             if (nowMs - lastRxMs > timeoutMs)
             {
                 ctx->sessionActive.store(false, std::memory_order_release);
-                ctx->PushStringEvent(4, "Connection timed out");
+                ctx->PushStringEvent(4, "Connection timed out", 1);
                 break;
             }
 
@@ -474,7 +479,7 @@ namespace
             if (r < 0)
             {
                 ctx->sessionActive.store(false, std::memory_order_release);
-                ctx->PushStringEvent(4, "Transport closed");
+                ctx->PushStringEvent(4, "Transport closed", 1);
                 break;
             }
 
@@ -504,7 +509,7 @@ namespace
                     if (r < 0)
                     {
                         ctx->sessionActive.store(false, std::memory_order_release);
-                        ctx->PushStringEvent(4, "Transport closed");
+                        ctx->PushStringEvent(4, "Transport closed", 1);
                         ended = true;
                         break;
                     }
@@ -616,6 +621,7 @@ namespace
                     const uint64_t nowUs = MobileTransport::NowMicros();
                     if (ctx->transport->RecordPongRtt(pong->timestampUs, nowUs))
                     {
+                        ctx->health.Pong(MobileTransport::NowMillis(), pong->hdr.flags, pong->hdr.reserved);
                         const uint64_t rttUs = nowUs - pong->timestampUs;
                         if (pong->hostTimeUs > 0)
                         {
@@ -642,6 +648,7 @@ namespace
                 else if (type == osmium::proto::AppPacketType::AudioFrame &&
                          plain.size() >= sizeof(osmium::proto::AudioFrameHeader))
                 {
+                    ctx->health.Audio(MobileTransport::NowMillis());
                     if (ctx->config.enableAudio != 0)
                     {
                         const auto* hdr = reinterpret_cast<const osmium::proto::AudioFrameHeader*>(plain.data());
@@ -754,6 +761,7 @@ namespace
                 if (type == osmium::proto::AppPacketType::AudioFrame &&
                     plain.size() >= sizeof(osmium::proto::AudioFrameHeader))
                 {
+                    ctx->health.Audio(MobileTransport::NowMillis());
                     if (ctx->config.enableAudio != 0)
                     {
                         const auto* hdr = reinterpret_cast<const osmium::proto::AudioFrameHeader*>(plain.data());
@@ -932,6 +940,11 @@ namespace
                 }
             }
 
+            if (ctx->recoverDecoder.exchange(false))
+            {
+                ctx->ResetVideoPipelineForRecovery(true);
+                continue;
+            }
             if (hasFrame)
             {
                 pendingPollMs = 1;
@@ -1589,6 +1602,7 @@ extern "C"
         if (ctx->transport)
         {
             osmium::proto::AppPacketHeader disc{};
+            if (ctx->interrupted.load()) disc.flags = osmium::recovery::interruptedFlag;
             ctx->transport->SendEncrypted(osmium::proto::AppPacketType::Disconnect, &disc, sizeof(disc));
         }
 
@@ -1632,6 +1646,41 @@ extern "C"
             ctx->lastIdrRequestMs.store(0, std::memory_order_relaxed);
             ctx->RequestIdr(0, false);
         }
+    }
+
+    void OsmiumMobile_MarkInterrupted(void* session)
+    {
+        auto* ctx = static_cast<MobileSessionContext*>(session);
+        if (ctx) ctx->interrupted.store(true);
+    }
+
+    int32_t OsmiumMobile_PollRecovery(void* session, int32_t visible)
+    {
+        auto* ctx = static_cast<MobileSessionContext*>(session);
+        if (!ctx || !ctx->transport || !ctx->sessionActive.load() || ctx->stopFlag.load()) return 0;
+        const auto actions = ctx->health.Poll(MobileTransport::NowMillis(), ctx->transport->GetRoute(),
+            ctx->lastRecvAnyPktMs.load(), ctx->lastVideoChunkMs.load(), ctx->lastRenderedMs.load(),
+            visible != 0, ctx->audioMuted.load() || !ctx->config.enableAudio);
+        if (actions & osmium::recovery::resetCodec) ctx->recoverDecoder.store(true);
+        else if (actions & osmium::recovery::requestFrame) ctx->RequestIdr(0, false);
+        if (actions & osmium::recovery::restoreAudio)
+        {
+            osmium::proto::AudioControlPayload request{};
+            request.hdr.flags = osmium::recovery::audioOnPrimary;
+            request.muted = ctx->audioMuted.load() ? 1 : 0;
+            ctx->transport->SendEncrypted(osmium::proto::AppPacketType::AudioControl, &request, sizeof(request));
+        }
+        return actions;
+    }
+
+    int32_t OsmiumMobile_GetLanSilenceMs(void* session)
+    {
+        const auto* ctx = static_cast<const MobileSessionContext*>(session);
+        if (!ctx || !ctx->transport) return 0;
+        const auto last = ctx->lastRecvAnyPktMs.load(std::memory_order_relaxed);
+        const auto now = MobileTransport::NowMillis();
+        if (last == 0 || now <= last) return 0;
+        return static_cast<int32_t>(std::min<uint64_t>(now - last, INT32_MAX));
     }
 
     int32_t OsmiumMobile_GetStats(void* session, OsmiumMobileStats* outStats)

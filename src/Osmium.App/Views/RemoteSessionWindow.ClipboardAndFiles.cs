@@ -28,6 +28,7 @@ public sealed partial class RemoteSessionWindow : Window
     private bool _clipboardListenerRegistered;
 
     private volatile bool _sharedClipboardEnabled;
+    private volatile bool _lanClipboardDenied;
     private volatile bool _fileTransferEnabled;
     private volatile bool _hostAllowsFileTransfer = true;
     private volatile bool _hasHostFilePolicy;
@@ -45,7 +46,6 @@ public sealed partial class RemoteSessionWindow : Window
 
         SharedClipboardMenuItem.IsChecked = _sharedClipboardEnabled;
         ClipboardStatus.SetSyncEnabled(_sharedClipboardEnabled);
-        if (_launchArgs.IsLan) ClipboardStatus.SetIndicatorEnabled(false);
         FileTransferMenuItem.IsChecked = _fileTransferEnabled;
         UpdateTransferStatusHintUi();
     }
@@ -107,17 +107,10 @@ public sealed partial class RemoteSessionWindow : Window
             Marshal.Copy(dataPtr, copy, 0, length);
             ch.HandleIncomingPacket(copy);
         };
-        if (_launchArgs.IsLan)
-        {
-            channel.ValidateIncomingTransfer = (_, _) => AuxTransferRejectReason.Disabled;
-            _portMapping = new PortMappingClient(channel);
-            Volatile.Write(ref _auxChannel, channel);
-            return;
-        }
-
         channel.GetIncomingClipboardSequence = GetControllerClipboardSequenceForIncoming;
         channel.ValidateIncomingTransfer = (type, totalBytes) =>
         {
+            if (_launchArgs.IsLan) return AuxTransferRejectReason.Disabled;
             if (type == AuxTransferType.DesktopWallpaper)
             {
                 return totalBytes is > 0 and <= DeviceWallpaperStore.MaxWallpaperBytes
@@ -140,8 +133,9 @@ public sealed partial class RemoteSessionWindow : Window
         };
 
         var clipboard = new WindowsClipboardSync(channel,
-            isActive: () => !_isClosed && !_remoteSessionEnded && _clientHandle != IntPtr.Zero,
-            canShare: () => _sharedClipboardEnabled,
+            isActive: () => !_isClosed && !_remoteSessionEnded && _clientHandle != IntPtr.Zero &&
+                            (!_launchArgs.IsLan || _sessionMutuallyEstablished),
+            canShare: () => _sharedClipboardEnabled && !_lanClipboardDenied,
             imagesEnabled: () => App.Engine.SettingsService.Settings.SharedClipboardSyncImages,
             maxBytes: () => (long)Math.Clamp(App.Engine.SettingsService.Settings.SharedClipboardMaxSizeMb, 1, 64) * 1024 * 1024,
             canWatch: () => IsSessionWindowForeground(out _));
@@ -184,7 +178,7 @@ public sealed partial class RemoteSessionWindow : Window
                 UpdateTransferStatusHintUi();
                 if (_sharedClipboardEnabled && (!hadBefore || hostAllows != prev))
                     clipboard.Check(refreshFiles: true);
-                if (!hostAllows && _fileTransferEnabled && (!hadBefore || prev))
+                if (!hostAllows && _fileTransferEnabled && !_lanClipboardDenied && (!hadBefore || prev))
                 {
                     ShowTopToast(LocalizationService.GetString("Session_ToastHostFileTransferDisabled"));
                 }
@@ -199,6 +193,17 @@ public sealed partial class RemoteSessionWindow : Window
         }
         Volatile.Write(ref _clipboardSync, clipboard);
         Volatile.Write(ref _auxChannel, channel);
+    }
+
+    private void ApplyLanClipboardPermissions(HostSessionStatusDto status)
+    {
+        if (!_launchArgs.IsLan || IsViewOnly || _lanClipboardDenied ||
+            (status.InputAllowed != false && status.Keyboard?.InputAllowed != false)) return;
+        _lanClipboardDenied = true;
+        MenuSubClipboardTransfer.Visibility = Visibility.Collapsed;
+        ClipboardStatus.SetIndicatorEnabled(false);
+        SendAuxFeatureConfig();
+        Volatile.Read(ref _clipboardSync)?.Check();
     }
 
     private void StartAuxTransferAfterSessionReady()
@@ -256,13 +261,14 @@ public sealed partial class RemoteSessionWindow : Window
 
     private void SendAuxFeatureConfig(bool force = true)
     {
+        if (_launchArgs.IsLan && !_sessionMutuallyEstablished) return;
         var ch = Volatile.Read(ref _auxChannel);
         if (ch == null || _isClosed || _remoteSessionEnded) return;
 
         var s = App.Engine.SettingsService.Settings;
         var cfg = new AuxFeatureConfig(
-            SharedClipboardEnabled: _sharedClipboardEnabled,
-            FileTransferEnabled: _fileTransferEnabled,
+            SharedClipboardEnabled: _sharedClipboardEnabled && !_lanClipboardDenied,
+            FileTransferEnabled: _fileTransferEnabled && !_lanClipboardDenied,
             FileTransferDirection: s.FileTransferDirection,
             MaxFileTransferMb: Math.Clamp(s.FileTransferMaxSizeMb, 1, 4096),
             MaxClipboardMb: Math.Clamp(s.SharedClipboardMaxSizeMb, 1, 64));
@@ -353,10 +359,9 @@ public sealed partial class RemoteSessionWindow : Window
 
     private void OnSessionWindowActivatedForClipboard()
     {
-        if (_isClosed || _remoteSessionEnded || _launchArgs.IsLan) return;
+        if (_isClosed || _remoteSessionEnded || IsViewOnly) return;
 
         SendAuxFeatureConfig(force: false);
-
 
         if (_sharedClipboardEnabled)
         {

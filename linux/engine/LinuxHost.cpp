@@ -6,6 +6,7 @@
 #include "VideoControlOrder.h"
 #include "VideoStreamLimits.h"
 #include "VideoStage.h"
+#include "SessionHealth.h"
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -332,7 +333,7 @@ private:
     VideoProfile requestedProfile_{};
     std::atomic<bool> forceKey_{true};
     uint64_t lastKeyRequest_ = 0;
-    uint32_t frameId_ = 0;
+    std::atomic<uint32_t> frameId_{0};
     uint32_t displayFirstFrameId_ = 0;
     std::vector<uint8_t> videoPacket_;
     uint16_t lastAction_ = 0;
@@ -351,7 +352,8 @@ private:
     osmium::audio::PreviousOpusFrame audioPrevious_;
     std::array<float, kAudioSamples * 2> pcm_{};
     int audioUsed_ = 0;
-    uint32_t audioSequence_ = 0;
+    std::atomic<uint32_t> audioSequence_{0};
+    std::atomic<bool> audioOnPrimary_{false};
     uint64_t audioCaptureUs_ = 0;
     bool audioStreamStart_ = true;
 };
@@ -381,11 +383,12 @@ void Host::Run() {
         uint64_t wireSequence = 0;
         const int received = transport.ReceiveEncrypted(packet, wait, &wireSequence);
         const auto now = MobileTransport::NowMillis();
-        if (received < 0) break;
+        if (received < 0) { status.store(-3); break; }
         if (received > 0) {
             lastRx = now;
             Process(packet, wireSequence);
-        } else if (now - lastRx >= (OnRelay(transport) ? 35000 : 15000)) {
+        } else if (now - lastRx >= (OnRelay(transport) ? 35000 : 20000)) {
+            status.store(-3);
             break;
         }
         if (Stopping()) break;
@@ -400,7 +403,7 @@ void Host::Run() {
     mic_.StopAll();
     desktop_->ReleaseInput();
     video.join();
-    if (status.load() != -2) status.store(status.load() == 1 ? -1 : -2);
+    if (status.load() >= 0) status.store(status.load() == 1 ? -1 : -2);
 }
 
 bool Host::RefreshDisplays(bool waitForFrame) {
@@ -566,7 +569,9 @@ void Host::SendFrame(const AVPacket& source, uint64_t capturedAt, bool desktopPa
     if (desktopPair) header->colorFlags = proto::kVideoFlagDesktopPair;
     header->isKeyFrame = (source.flags & AV_PKT_FLAG_KEY) != 0;
     header->captureTimeUs = capturedAt;
+    const video::InitialLanFramePacer startup(lan, header->frameId, header->isKeyFrame != 0, source.size, count);
     for (size_t i = 0; i < count; ++i) {
+        startup.Wait(i);
         if (Stopping()) return;
         if (transport.GetRoute() != route) { forceKey_.store(true); return; }
         header->chunkIndex = static_cast<uint16_t>(i);
@@ -634,10 +639,16 @@ void Host::Process(const std::vector<uint8_t>& packet, uint64_t wireSequence) {
             retry && mbedtls_ct_memcmp(retry->authTag, request_.authTag, sizeof(request_.authTag)) == 0)
             ReplyAuth(transport, 0, "Authenticated");
         return;
-    case Type::Disconnect: stop_.store(true); return;
+    case Type::Disconnect:
+        if (const auto* header = Packet<proto::AppPacketHeader>(packet);
+            header && header->flags == osmium::recovery::interruptedFlag) status.store(-3);
+        stop_.store(true);
+        return;
     case Type::Ping:
         if (const auto* ping = Packet<proto::PingPongPayload>(packet)) {
             auto pong = *ping;
+            pong.hdr.flags = osmium::recovery::progressFlag;
+            pong.hdr.reserved = osmium::recovery::Progress(frameId_.load(), audioSequence_.load());
             pong.hostTimeUs = MobileTransport::NowMicros();
             transport.SendEncrypted(Type::Pong, &pong, sizeof(pong));
         }
@@ -804,6 +815,7 @@ void Host::ProcessAudio(MobileTransport& channel, const std::vector<uint8_t>& pa
         break;
     case Type::AudioControl:
         if (const auto* control = Packet<proto::AudioControlPayload>(packet)) {
+            if (control->hdr.flags == osmium::recovery::audioOnPrimary) audioOnPrimary_.store(true);
             audioMuted_.store(control->muted != 0);
             audioEncoding_.SetRequestedQuality(control->targetBitrateKbps, control->qualityPreset);
         }
@@ -829,7 +841,7 @@ void Host::Audio(const float* samples, uint32_t frames) {
         return;
     }
     auto* channel = audioTransport.load();
-    if (!channel || !channel->IsConnected()) channel = &transport;
+    if (audioOnPrimary_.load() || !channel || !channel->IsConnected()) channel = &transport;
     const auto captureEndUs = MobileTransport::NowMicros();
     while (frames > 0) {
         if (!audioUsed_) {

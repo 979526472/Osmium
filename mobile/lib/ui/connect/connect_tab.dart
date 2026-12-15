@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:osmium_network/session_hint.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -143,6 +144,36 @@ class _ConnectTabState extends ConsumerState<ConnectTab> {
     );
   }
 
+  String? _scope;
+  Future<SessionHint?>? _interrupted;
+
+  void _restore(SessionHint hint) {
+    final app = ref.read(appControllerProvider);
+    final account = app.accountService;
+    final peer = hint.peer;
+    if (peer == null && hint.owner != SessionHint.scope(account.session?.userId, account.apiBaseUrl)) {
+      return;
+    }
+    setState(() => _interrupted = null);
+    final device = peer == null ? app.findAccountDevice(hint.target) : null;
+    if (peer == null && device == null) {
+      _deviceIdCtrl.text = DeviceIdentity.formatDeviceId(hint.target);
+      _accessCodeCtrl.clear();
+      setState(() {
+        _viewOnly = hint.viewOnly;
+        _showPasswordField = true;
+      });
+      return;
+    }
+    _launch(SessionConnectRequest(
+      targetDeviceId: hint.target,
+      targetDeviceName: peer?.name ?? device!.displayName,
+      sameAccount: device != null,
+      viewOnly: hint.viewOnly || device?.allowInput == false,
+      lanPeer: peer,
+    ));
+  }
+
   void _connectHistory(ConnectionHistoryEntry entry) {
     if (_launching) return;
     _deviceIdCtrl.text = DeviceIdentity.formatDeviceId(entry.deviceId);
@@ -242,6 +273,12 @@ class _ConnectTabState extends ConsumerState<ConnectTab> {
   @override
   Widget build(BuildContext context) {
     final app = ref.watch(appControllerProvider);
+    final account = app.accountService;
+    final scope = SessionHint.scope(account.session?.userId, account.apiBaseUrl);
+    if (scope != _scope) {
+      _scope = scope;
+      _interrupted = SessionHint.previous(scope);
+    }
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final topPad = MediaQuery.paddingOf(context).top;
@@ -597,6 +634,23 @@ class _ConnectTabState extends ConsumerState<ConnectTab> {
                 ),
 
                 // Inline recent connections preview below the card if non-empty
+                if (_interrupted != null)
+                  FutureBuilder<SessionHint?>(
+                    future: _interrupted,
+                    builder: (context, snapshot) {
+                      final hint = snapshot.data;
+                      if (hint == null) return const SizedBox.shrink();
+                      final target = hint.peer?.name ?? DeviceIdentity.formatDeviceId(hint.target);
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: _CardTextLink(
+                          label: '${context.l10n.resumeInterruptedSession} - $target',
+                          color: OsmiumColors.brand(isDark),
+                          onTap: () => _restore(hint),
+                        ),
+                      );
+                    },
+                  ),
                 if (app.history.isNotEmpty) ...[
                   Padding(
                     padding: const EdgeInsets.fromLTRB(4, 22, 4, 10),

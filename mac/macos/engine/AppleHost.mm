@@ -16,6 +16,7 @@
 #include "AndroidAudioEngine.h"
 #include "MobileTransport.h"
 #include "VideoFecPolicy.h"
+#include "SessionHealth.h"
 #include "WanVideoPolicy.h"
 #include "VideoControlOrder.h"
 #include "VideoStreamLimits.h"
@@ -670,7 +671,8 @@ struct Host {
     int audioUsed = 0;
     uint64_t audioCaptureUs = 0;
     bool audioStreamStart = true;
-    uint32_t audioSequence = 0;
+    std::atomic<uint32_t> audioSequence{0};
+    std::atomic<bool> audioOnPrimary{false};
     osmium::audio::PreviousOpusFrame audioPrevious;
     VTCompressionSessionRef encoder = nullptr;
     CVPixelBufferRef lastImage = nullptr; // sample queue only
@@ -707,7 +709,7 @@ struct Host {
     std::mutex keyCacheMutex;
     CachedKeyFrame lastKeyCache;
     dispatch_queue_t nackQueue = dispatch_queue_create("osmium.host.nack", DISPATCH_QUEUE_SERIAL);
-    uint32_t frame = 0;
+    std::atomic<uint32_t> frame{0};
     uint32_t displayFirstFrameId = 0;
     int width = 0, height = 0, fps = 0;
     std::atomic<int> bitrate{0};
@@ -917,7 +919,7 @@ void Host::Run() {
     ReleaseInput();
     speakerMute.Restore();
     HidePrivacyScreen();
-    if (status.load() != -2) status.store(-1);
+    if (status.load() >= 0) status.store(-1);
 }
 
 void Host::ReleaseInput() {
@@ -1251,7 +1253,11 @@ CaptureResult Host::RunCapture(uint64_t& recoveryDeadline) {
                     uint64_t wireSequence = 0;
                     const int received = transport.ReceiveEncrypted(packet, 25, &wireSequence);
                     const auto now = MobileTransport::NowMillis();
-                    if (Stopping() || received < 0 || now - lastRx >= (OnRelay() ? 35000 : 15000)) break;
+                    if (Stopping()) break;
+                    if (received < 0 || (received == 0 && now - lastRx >= (OnRelay() ? 35000 : 20000))) {
+                        status.store(-3);
+                        break;
+                    }
                     if (received > 0) {
                         lastRx = now;
                         Process(packet, wireSequence);
@@ -1702,7 +1708,7 @@ void Host::AcceptVideoFrame(CVPixelBufferRef image, CMTime pts) {
 
 void Host::OnAudioSample(CMSampleBufferRef sample) {
     auto* audio = audioTransport.load();
-    auto* channel = (audio && audio->IsConnected()) ? audio : &transport;
+    auto* channel = (!audioOnPrimary.load() && audio && audio->IsConnected()) ? audio : &transport;
     if (!channel->IsConnected() || Stopping() || audioMuted.load() || !CMSampleBufferIsValid(sample)) {
         audioUsed = 0;
         audioStreamStart = true;
@@ -1791,6 +1797,7 @@ void Host::ProcessAudio(MobileTransport& channel, const std::vector<uint8_t>& pa
         channel.SendEncrypted(Type::AudioPong, &pong, sizeof(pong));
     } else if (type == Type::AudioControl && packet.size() == sizeof(proto::AudioControlPayload)) {
         const auto* control = reinterpret_cast<const proto::AudioControlPayload*>(packet.data());
+        if (control->hdr.flags == osmium::recovery::audioOnPrimary) audioOnPrimary.store(true);
         audioMuted.store(control->muted != 0);
         audioEncoding.SetRequestedQuality(control->targetBitrateKbps, control->qualityPreset);
     } else if (!viewOnly && type == Type::ClientMicAudioFrame && packet.size() >= sizeof(proto::AudioFrameHeader)) {
@@ -1994,8 +2001,11 @@ void Host::SendFrame(CMSampleBufferRef sample) {
         if (chunks >= 2) key.data = annexB;
         else key.data.clear();
     }
+    const video::InitialLanFramePacer startup(lan, hdr->frameId, keyframe, annexB.size(),
+        chunks + (fecWanted ? fecPlan.parityTotal : 0));
     size_t sentChunks = 0;
     for (size_t i = 0; i < chunks && !Stopping(); ++i) {
+        startup.Wait(i);
         if (transport.GetRoute() != route) {
             forceKey.store(true);
             return;
@@ -2035,6 +2045,7 @@ void Host::SendFrame(CMSampleBufferRef sample) {
                     forceKey.store(true);
                     return;
                 }
+                startup.Wait(chunks + pi);
                 if (paceWan) {
                     const uint64_t nowUs = MobileTransport::NowMicros();
                     const uint64_t readyUs = pacer.ReadyAt(nowUs);
@@ -2231,6 +2242,7 @@ void Host::Process(const std::vector<uint8_t>& packet, uint64_t wireSequence) {
             ReplyAuth(transport, true);
         }
     } else if (type == Type::Disconnect) {
+        if (hdr->flags == osmium::recovery::interruptedFlag) status.store(-3);
         stop.store(true);
     } else if (type == Type::Ping && len == sizeof(proto::PingPongPayload)) {
         auto pong = *reinterpret_cast<const proto::PingPongPayload*>(data);
@@ -2243,8 +2255,8 @@ void Host::Process(const std::vector<uint8_t>& packet, uint64_t wireSequence) {
             lastPeerRttMs.store(pong.hdr.reserved);
             lastPeerFeedbackMs.store(now);
         }
-        pong.hdr.flags = 0;
-        pong.hdr.reserved = 0;
+        pong.hdr.flags = osmium::recovery::progressFlag;
+        pong.hdr.reserved = osmium::recovery::Progress(frame.load(), audioSequence.load());
         pong.hostTimeUs = MobileTransport::NowMicros();
         transport.SendEncrypted(Type::Pong, &pong, sizeof(pong));
     } else if (type == Type::ControlDesktopPair && len == sizeof(proto::ControlDesktopPairPayload)) {

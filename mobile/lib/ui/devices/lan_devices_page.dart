@@ -6,7 +6,7 @@ import 'package:flutter_miuix/miuix.dart';
 import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 import 'package:osmium_mobile/core/theme/osmium_theme.dart';
 import 'package:osmium_mobile/services/network/lan_client.dart';
-import 'package:osmium_mobile/services/network/lan_network.dart';
+import 'package:osmium_network/lan_network.dart';
 import 'package:osmium_mobile/services/session/remote_session_controller.dart';
 import 'package:osmium_mobile/ui/shared/app_background.dart';
 import 'package:osmium_mobile/ui/shared/miuix_dialogs.dart';
@@ -240,12 +240,12 @@ class _LanDevicesPageState extends State<LanDevicesPage>
     _address.clear();
   });
 
-  Future<bool> _confirm(
+  Future<void> _showPairingCode(
     String name,
     String code,
     Future<void> cancelled,
   ) async {
-    if (!mounted || ModalRoute.isCurrentOf(context) != true) return false;
+    if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
     final text = context.l10n;
     ModalRoute<dynamic>? prompt;
     var expired = false;
@@ -258,7 +258,7 @@ class _LanDevicesPageState extends State<LanDevicesPage>
         }
       }),
     );
-    final ok = await showMiuixModalDialog<bool>(
+    await showMiuixModalDialog<void>(
       context: context,
       title: text.lanVerify,
       summary: name,
@@ -267,7 +267,7 @@ class _LanDevicesPageState extends State<LanDevicesPage>
         prompt = ModalRoute.of(ctx);
         if (expired) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (ctx.mounted) Navigator.of(ctx).pop(false);
+            if (ctx.mounted && ModalRoute.isCurrentOf(ctx) == true) Navigator.of(ctx).pop();
           });
         }
         return Column(
@@ -284,34 +284,22 @@ class _LanDevicesPageState extends State<LanDevicesPage>
             const SizedBox(height: 10),
             Text(text.lanVerifyHint, textAlign: TextAlign.center),
             const SizedBox(height: 18),
-            Row(
-              children: [
-                Expanded(
-                  child: MiuixTextButton(
-                    text.lanReject,
-                    onPressed: () => Navigator.of(ctx).pop(false),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: MiuixTextButton(
-                    text.lanAccept,
-                    colors: MiuixButtonDefaults.buttonColorsPrimary(ctx),
-                    onPressed: () => Navigator.of(ctx).pop(true),
-                  ),
-                ),
-              ],
+            SizedBox(
+              width: double.infinity,
+              child: MiuixTextButton(
+                text.lanReject,
+                onPressed: () => Navigator.of(ctx).pop(),
+              ),
             ),
           ],
         );
       },
     );
     prompt = null;
-    return !expired && ok == true;
   }
 
   Future<void> _pair(LanPeer peer) => _perform(() async {
-    final paired = await _client.pair(peer, widget.localName, _confirm);
+    final paired = await _client.pair(peer, widget.localName, _showPairingCode);
     if (!mounted) return;
     _paired[paired.fingerprint] = paired;
     _seen[paired.fingerprint] = paired;

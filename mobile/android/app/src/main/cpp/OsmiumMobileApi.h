@@ -260,6 +260,10 @@ OSMIUM_MOBILE_API int32_t OsmiumMobile_GetStats(
     void* session,
     OsmiumMobileStats* outStats);
 
+OSMIUM_MOBILE_API int32_t OsmiumMobile_GetLanSilenceMs(void* session);
+OSMIUM_MOBILE_API void OsmiumMobile_MarkInterrupted(void* session);
+OSMIUM_MOBILE_API int32_t OsmiumMobile_PollRecovery(void* session, int32_t visible);
+
 #if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT)
 OSMIUM_MOBILE_API void OsmiumMobile_EnableIpv4Standby(void* transport);
 OSMIUM_MOBILE_API void OsmiumMobile_SetAutomaticRelayFallback(void* transport, int32_t enabled);

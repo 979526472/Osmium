@@ -30,15 +30,18 @@ public sealed class FileWorkspace : IDisposable
     private sealed record Message(uint Id, string Op, string? Path = null, long Size = 0,
         int Offset = 0, string? Error = null, WorkspaceEntry[]? Entries = null,
         int? Next = null, bool CanUpload = false, bool CanDownload = false, string? Parent = null,
-        WorkspaceVolume[]? Volumes = null, bool Limited = false);
+        WorkspaceVolume[]? Volumes = null, bool Limited = false, string? Ticket = null,
+        long Start = 0, string? Prefix = null);
 
     private sealed record DirectorySnapshot(string Path, DateTime Modified,
         (string Name, bool Directory)[] Entries, long Accessed);
 
-    private sealed class Grant(string destination, long size, CancellationToken token)
+    private sealed class Grant(string destination, long size, CancellationToken token, string? ticket)
     {
         public readonly string Destination = destination;
         public readonly long Size = size;
+        public readonly string? Ticket = ticket;
+        public readonly (long Start, string? Prefix) Resume = WorkspacePartial.Inspect(destination, size, ticket);
         public readonly CancellationToken Token = token;
         public readonly long Created = Environment.TickCount64;
         public readonly TaskCompletionSource<string?> Finished = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -106,7 +109,7 @@ public sealed class FileWorkspace : IDisposable
     public static IDisposable DeferFolderReveal(string directory) => ReceivedFileFolders.Begin(directory);
 
     public async Task<string> UploadAsync(string source, string target, long size, Action<long> progress,
-        Action<string> destination, CancellationToken cancellationToken)
+        Action<string> destination, CancellationToken cancellationToken, string? ticket = null)
     {
         CheckAccess(_canSend);
         CheckSize(size);
@@ -115,11 +118,15 @@ public sealed class FileWorkspace : IDisposable
         bool saved = false;
         try
         {
-            var reply = await RequestAsync(new(id, "upload", target, size), linked.Token).ConfigureAwait(false);
+            var reply = await RequestAsync(new(id, "upload", target, size, Ticket: ticket), linked.Token).ConfigureAwait(false);
             if (string.IsNullOrEmpty(reply.Path)) throw new FileWorkspaceException("target");
             destination(reply.Path);
-            var stream = OpenSource(source, size);
-            if (!await _channel.SendWorkspaceFileAsync(stream, size, id, progress, () => Ready(_canSend), linked.Token)
+            using var stream = OpenSource(source, size);
+            long start = await WorkspacePartial.VerifyAsync(stream, size, reply.Start, reply.Prefix, linked.Token)
+                .ConfigureAwait(false);
+            progress(start);
+            if (!await _channel.SendWorkspaceFileAsync(stream, size - start, id, n => progress(start + n),
+                    () => Ready(_canSend), linked.Token)
                 .ConfigureAwait(false))
             {
                 linked.Token.ThrowIfCancellationRequested();
@@ -136,7 +143,7 @@ public sealed class FileWorkspace : IDisposable
     }
 
     public async Task<string> DownloadAsync(string source, string destinationFolder, long size, Action<long> progress,
-        Action<string> destination, CancellationToken cancellationToken)
+        Action<string> destination, CancellationToken cancellationToken, string? ticket = null)
     {
         CheckAccess(_canReceive);
         CheckSize(size);
@@ -144,13 +151,14 @@ public sealed class FileWorkspace : IDisposable
         if (!IsPortableName(name)) throw new FileWorkspaceException("target");
         uint id = NextId();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(_closed, cancellationToken);
-        var grant = ReserveDestination(id, Path.Combine(destinationFolder, name), size, linked.Token);
+        var grant = ReserveDestination(id, Path.Combine(destinationFolder, name), size, linked.Token, ticket);
         grant.Progress = progress;
         bool saved = false;
         try
         {
             destination(grant.Destination);
-            await RequestAsync(new(id, "download", source, size), linked.Token).ConfigureAwait(false);
+            await RequestAsync(new(id, "download", source, size, Start: grant.Resume.Start,
+                Prefix: grant.Resume.Prefix), linked.Token).ConfigureAwait(false);
             // The data lane times out independently once it starts. This also handles a peer
             // that acknowledged the request but never opened the data lane.
             while (true)
@@ -310,9 +318,10 @@ public sealed class FileWorkspace : IDisposable
                     string path = ResolveRemote(requestedPath, file: true, createDirectories: upload);
                     if (upload)
                     {
-                        var grant = ReserveDestination(request.Id, path, request.Size, uploadOrDownload.Token);
+                        var grant = ReserveDestination(request.Id, path, request.Size, uploadOrDownload.Token, request.Ticket);
                         uploadOrDownload.CancelAfter(TimeSpan.FromSeconds(25));
-                        if (await SendAsync(reply with { Path = ToWirePath(grant.Destination) }, _closed).ConfigureAwait(false))
+                        if (await SendAsync(reply with { Path = ToWirePath(grant.Destination),
+                                Start = grant.Resume.Start, Prefix = grant.Resume.Prefix }, _closed).ConfigureAwait(false))
                         {
                             await grant.Finished.Task.WaitAsync(uploadOrDownload.Token).ConfigureAwait(false);
                         }
@@ -320,11 +329,14 @@ public sealed class FileWorkspace : IDisposable
                     else
                     {
                         stream = OpenSource(path, request.Size);
-                        if (await SendAsync(reply with { Path = ToWirePath(path) }, _closed).ConfigureAwait(false))
+                        long start = await WorkspacePartial.VerifyAsync(stream, request.Size, request.Start,
+                            request.Prefix, uploadOrDownload.Token).ConfigureAwait(false);
+                        CheckAccess(_canSend);
+                        if (await SendAsync(reply with { Path = ToWirePath(path), Start = start }, _closed).ConfigureAwait(false))
                         {
                             var transferred = stream;
                             stream = null;
-                            await _channel.SendWorkspaceFileAsync(transferred, request.Size, request.Id,
+                            await _channel.SendWorkspaceFileAsync(transferred, request.Size - start, request.Id,
                                 _ => { }, () => Ready(_canSend), uploadOrDownload.Token).ConfigureAwait(false);
                         }
                     }
@@ -355,7 +367,8 @@ public sealed class FileWorkspace : IDisposable
 
     private WorkspaceFileSink? OpenFile(uint id, long size)
     {
-        if (!Ready(_canReceive) || !_grants.TryGetValue(id, out var grant) || grant.Size != size) return null;
+        if (!Ready(_canReceive) || !_grants.TryGetValue(id, out var grant) ||
+            (grant.Size != size && grant.Size - grant.Resume.Start != size)) return null;
         lock (grant)
         {
             if (grant.Opened || grant.Token.IsCancellationRequested || Environment.TickCount64 - grant.Created > 25000)
@@ -369,7 +382,7 @@ public sealed class FileWorkspace : IDisposable
                 ResolveRemote(grant.Destination, file: true);
             return new WorkspaceFileSink(grant.Destination, () => Ready(_canReceive) && !grant.Token.IsCancellationRequested,
                 grant.Progress, grant.Finished, _sharedRoot == null ? null : () =>
-                    ResolveRemote(grant.Destination, file: true));
+                    ResolveRemote(grant.Destination, file: true), grant.Size, grant.Ticket, grant.Size - size);
         }
         catch
         {
@@ -510,7 +523,7 @@ public sealed class FileWorkspace : IDisposable
         return parts;
     }
 
-    private Grant ReserveDestination(uint id, string path, long size, CancellationToken token)
+    private Grant ReserveDestination(uint id, string path, long size, CancellationToken token, string? ticket)
     {
         lock (_destinationLock)
         {
@@ -523,7 +536,7 @@ public sealed class FileWorkspace : IDisposable
                     .SelectMany(r => r.ToString()).ToArray());
                 path = Path.Combine(directory, $"{stem} ({Guid.NewGuid():N}){ext}");
             }
-            var grant = new Grant(path, size, token);
+            var grant = new Grant(path, size, token, ticket);
             if (!_grants.TryAdd(id, grant)) throw new FileWorkspaceException("busy");
             return grant;
         }
@@ -553,8 +566,8 @@ public sealed class FileWorkspace : IDisposable
 internal sealed class WorkspaceFileSink : IDisposable
 {
     private readonly string _destination;
-    private readonly string _temporaryPath;
-    private readonly FileStream _output;
+    private readonly WorkspacePartial _output;
+    private int _disposed;
     private readonly Func<bool> _canWrite;
     private readonly Action<long>? _progress;
     private readonly TaskCompletionSource<string?> _finished;
@@ -563,7 +576,7 @@ internal sealed class WorkspaceFileSink : IDisposable
     private bool _committed;
 
     public WorkspaceFileSink(string destination, Func<bool> canWrite, Action<long>? progress,
-        TaskCompletionSource<string?> finished, Action? verifyDestination)
+        TaskCompletionSource<string?> finished, Action? verifyDestination, long size, string? ticket, long start)
     {
         _destination = destination;
         _canWrite = canWrite;
@@ -571,8 +584,7 @@ internal sealed class WorkspaceFileSink : IDisposable
         _finished = finished;
         _verifyDestination = verifyDestination;
         string directory = Path.GetDirectoryName(destination)!;
-        _temporaryPath = Path.Combine(directory, $".osmium-incoming-{Guid.NewGuid():N}");
-        _output = new FileStream(_temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 128 * 1024);
+        _output = WorkspacePartial.Open(destination, size, ticket, start);
         _receipt = ReceivedFileFolders.Begin(directory);
     }
 
@@ -588,22 +600,16 @@ internal sealed class WorkspaceFileSink : IDisposable
     public void Commit()
     {
         if (!CanWrite) throw new FileWorkspaceException("denied");
-        _output.Dispose();
-        _verifyDestination?.Invoke();
-        File.Move(_temporaryPath, _destination);
+        _output.Publish(_verifyDestination);
         _committed = true;
         _finished.TrySetResult(_destination);
     }
 
     public void Dispose()
     {
-        try { _output.Dispose(); }
-        catch (IOException) { }
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        if (_committed || !_output.Park()) _output.Dispose();
         _receipt.Finish(_committed);
-        if (_committed) return;
-        try { File.Delete(_temporaryPath); }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
-        _finished.TrySetResult(null);
+        if (!_committed) _finished.TrySetResult(null);
     }
 }

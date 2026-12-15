@@ -978,13 +978,17 @@ public sealed partial class RemoteSessionWindow : Window
         if (_isClosed || _remoteSessionEnded) return;
         if (!string.Equals(sessionId, _launchArgs.SessionId, StringComparison.Ordinal)) return;
 
-        DispatcherQueue.TryEnqueue(() =>
-        {
-            if (_isClosed || _remoteSessionEnded || _sessionMutuallyEstablished) return;
-            _sessionMutuallyEstablished = true;
-            _sessionClock.Restart();
-            UpdateOsdDisplay();
-        });
+        DispatcherQueue.TryEnqueue(MarkClientSessionEstablished);
+    }
+
+    private void MarkClientSessionEstablished()
+    {
+        if (_isClosed || _remoteSessionEnded || _sessionMutuallyEstablished) return;
+        _sessionMutuallyEstablished = true;
+        if (_launchArgs.IsLan && !IsViewOnly) StartAuxTransferAfterSessionReady();
+        if (!_sessionClock.IsRunning) _sessionClock.Restart();
+        UpdateOsdDisplay();
+        RestoreContinuation();
     }
 
     private void NotifyClientReadyForMutualConfirm()
@@ -998,13 +1002,7 @@ public sealed partial class RemoteSessionWindow : Window
         }
 
         if (App.Engine.Coordinator.IsClientSessionEstablished(_launchArgs.SessionId))
-        {
-            _sessionMutuallyEstablished = true;
-            if (!_sessionClock.IsRunning)
-            {
-                _sessionClock.Restart();
-            }
-        }
+            MarkClientSessionEstablished();
     }
 
     private void OnCoordinatorClientSessionEnded(string sessionId, string reason)
@@ -1012,7 +1010,39 @@ public sealed partial class RemoteSessionWindow : Window
         if (_isClosed) return;
         // Other windows may be controlling other devices; only react to our own session.
         if (!string.Equals(sessionId, _launchArgs.SessionId, StringComparison.Ordinal)) return;
-        DispatcherQueue.TryEnqueue(() => HandleRemoteSessionEnded(reason));
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if ((reason is P2PCoordinator.LanPathLost or SignalingClient.PeerOfflineReason or
+                    "Client connection timed out" or "HOST_VIDEO_STALLED" or "NETWORK_PATH_LOST") &&
+                RecoverInterruptedStream()) return;
+            HandleRemoteSessionEnded(reason);
+        });
+    }
+
+    internal bool ReconnectAfterNetworkLoss { get; private set; }
+
+    private bool RecoverInterruptedStream()
+    {
+        if (_isClosed || _remoteSessionEnded || Continuation is not { } state ||
+            (!_launchArgs.IsLan && state.Recovery.Expired) || (!_firstVideoFrameSeen && ++state.StartFailures > 3)) return false;
+        state.Recovery.Begin();
+        state.Recovery.RelayPinned |= CurrentVideoRoute == 4;
+        if (_firstVideoFrameSeen)
+        {
+            state.Fullscreen = _isFullscreen;
+            state.Immersive = _isImmersiveFullscreen;
+            state.Mappings = PortMapping?.ActiveRules() ?? [];
+            SaveSessionProfile();
+        }
+        ReleaseHeldRemoteInput(includeKeys: true);
+        if (_clientHandle != IntPtr.Zero)
+        {
+            try { NativeMethods.Osmium_ClientMarkInterrupted(_clientHandle); }
+            catch (EntryPointNotFoundException) { }
+        }
+        ReconnectAfterNetworkLoss = true;
+        HandleRemoteSessionEnded("NETWORK_PATH_LOST");
+        return true;
     }
 
     private static string BuildSessionEndedText(string? msg)

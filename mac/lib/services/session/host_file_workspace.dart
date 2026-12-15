@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'aux_channel.dart';
 import 'workspace_file_sink.dart';
+import 'workspace_partial.dart';
 import 'workspace_mounts.dart';
 
 Future<bool> canAccessStandaloneFileDirectory(String path) async {
@@ -124,7 +125,14 @@ class HostFileWorkspace {
           }
           job!.destination = destination;
           job.verify = () => _resolve(root, destination, file: true);
-          if (await _reply(id, {'path': destination})) return;
+          final ticket = request['ticket'];
+          job.ticket = ticket is String && ticket.length == 64 ? ticket : null;
+          final resume = await WorkspacePartial.inspect(job.ticket, destination, job.size);
+          job.start = resume.start;
+          if (_canTransfer && !job.cancelled &&
+              await _reply(id, {'path': destination, 'start': resume.start, 'prefix': resume.prefix})) {
+            return;
+          }
           break;
         case 'download':
           final source = _resolve(root, path, file: true);
@@ -135,7 +143,9 @@ class HostFileWorkspace {
           stream = await File(source).open();
           if (await stream.length() != job!.size)
             throw const _WorkspaceError('changed');
-          if (await _reply(id, {'path': source}) &&
+          final start = await WorkspacePartial.verify(stream, job.size, request['start'],
+              request['prefix'], () => _canTransfer && !job!.cancelled);
+          if (await _reply(id, {'path': source, 'start': start}) &&
               _canTransfer &&
               !job.cancelled) {
             job.waiting = false;
@@ -143,7 +153,7 @@ class HostFileWorkspace {
             stream = null;
             await channel.sendWorkspaceFile(
               outgoing,
-              job.size,
+              job.size - start,
               id,
               () => _canTransfer && !job!.cancelled,
             );
@@ -188,7 +198,7 @@ class HostFileWorkspace {
         !job.upload ||
         !job.waiting ||
         job.cancelled ||
-        job.size != size ||
+        job.size - job.start != size ||
         job.destination == null ||
         DateTime.now().difference(job.created).inSeconds > 25) {
       return null;
@@ -201,6 +211,9 @@ class HostFileWorkspace {
         job.verify!,
         () => _canTransfer && !job.cancelled,
         (_) => _removeJob(id, job),
+        ticket: job.ticket,
+        size: job.size,
+        start: job.start,
       );
     } on Exception {
       _removeJob(id, job);
@@ -432,6 +445,8 @@ class _WorkspaceJob {
   final bool upload;
   final created = DateTime.now();
   String? destination;
+  String? ticket;
+  int start = 0;
   void Function()? verify;
   bool waiting = true;
   bool cancelled = false;

@@ -1,5 +1,4 @@
 using System.Globalization;
-using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
@@ -11,7 +10,7 @@ namespace Osmium.App.Views;
 public sealed partial class LanDevicesPage : Page
 {
     private LanRemoteService Service => App.Engine.LanRemote;
-    private DispatcherQueueTimer? _pairingTimer;
+    private LanPairingPrompt? _pairing;
     private CancellationTokenSource? _operation;
     private bool _showOperationInPage;
     private string? _selectedFingerprint;
@@ -39,10 +38,6 @@ public sealed partial class LanDevicesPage : Page
         LocalizationService.LanguageChanged += UpdateLanguage;
         Service.DevicesChanged += OnDevicesChanged;
         App.Engine.Coordinator.RemoteSessionStateChanged += OnHostStateChanged;
-        _pairingTimer = DispatcherQueue.CreateTimer();
-        _pairingTimer.Interval = TimeSpan.FromSeconds(1);
-        _pairingTimer.Tick += (_, _) => RefreshHostingControls();
-        _pairingTimer.Start();
         ApplyLocalization();
         RefreshDevices();
         if (_selectedFingerprint == null && settings.AllowLanRemoteControl && !Service.IsHosting)
@@ -52,8 +47,7 @@ public sealed partial class LanDevicesPage : Page
     protected override void OnNavigatedFrom(NavigationEventArgs e)
     {
         _active = false;
-        _pairingTimer?.Stop();
-        _pairingTimer = null;
+        _pairing = null;
         _operation?.Cancel();
         _operation = null;
         App.Engine.Coordinator.RemoteSessionStateChanged -= OnHostStateChanged;
@@ -80,7 +74,6 @@ public sealed partial class LanDevicesPage : Page
         HostingSwitch.OffContent = LocalizationService.GetString("Lan_HostDisabled");
         ListenPortBox.Header = LocalizationService.GetString("Lan_ListenPort");
         ApplyPortButton.Content = LocalizationService.GetString("Lan_ApplyPort");
-        OpenPairingButton.Content = LocalizationService.GetString("Lan_OpenPairing");
         ManualTitle.Text = LocalizationService.GetString("Lan_ManualTitle");
         AddressBox.Header = LocalizationService.GetString("Lan_HostAddress");
         PortBox.Header = LocalizationService.GetString("Lan_Port");
@@ -173,10 +166,14 @@ public sealed partial class LanDevicesPage : Page
         HostingSwitch.IsEnabled = !beingControlled;
         ListenPortBox.IsEnabled = !beingControlled;
         ApplyPortButton.IsEnabled = !beingControlled;
-        OpenPairingButton.IsEnabled = hosting && canAccept && !beingControlled && !Service.AcceptingNewPairs;
         AuthorizedList.IsHitTestVisible = !beingControlled;
-        PairingStatus.Text = !canAccept && hosting ? LocalizationService.GetString("Lan_HostControlDisabled") :
-            Service.AcceptingNewPairs ? LocalizationService.GetString("Lan_PairingWindowOpen") : string.Empty;
+        PairingStatus.Text = LocalizationService.GetString(!hosting ? "Lan_HostOffHint" :
+            !canAccept ? "Lan_HostControlDisabled" : "Lan_HostPairingHint");
+        PairingProgress.Visibility = _pairing == null ? Visibility.Collapsed : Visibility.Visible;
+        PeerHint.Visibility = _pairing == null ? Visibility.Visible : Visibility.Collapsed;
+        PairingCode.Text = _pairing?.Code ?? string.Empty;
+        PairingInstructions.Text = _pairing == null ? string.Empty :
+            LocalizationService.Format("Lan_PairOutgoingFmt", _pairing.PeerName, _pairing.PeerAddress);
         bool busy = _operation != null;
         ProbeButton.IsEnabled = !busy;
         PeerActionButton.IsEnabled = !busy && _selectedPeer is { CanControl: true } && (_selectedPeer.IsPaired || !beingControlled);
@@ -226,12 +223,6 @@ public sealed partial class LanDevicesPage : Page
         RefreshHostingControls();
     }
 
-    private void OpenPairingButton_Click(object sender, RoutedEventArgs e)
-    {
-        ShowFeedback(Service.OpenPairingWindow() ? null : "Lan_ErrorBusy");
-        RefreshHostingControls();
-    }
-
     private async void ProbeButton_Click(object sender, RoutedEventArgs e)
     {
         string address = AddressBox.Text;
@@ -262,24 +253,38 @@ public sealed partial class LanDevicesPage : Page
                 }
                 catch (LanRemoteException ex)
                 {
+                    if ((ui.Recovering && ex.ResourceKey == "Lan_ErrorBusy") ||
+                        ex.ResourceKey == "Lan_ErrorAddress" ||
+                        (ex.ResourceKey == "Lan_ErrorMedia" && ui.Recovery?.RetryLanMedia() == true))
+                        ui.RetryDelayMs = 0;
                     return (false, LocalizationService.GetString(ex.ResourceKey));
                 }
                 catch (OperationCanceledException) when (!token.IsCancellationRequested)
                 {
+                    ui.RetryDelayMs = 0;
                     return (false, LocalizationService.GetString("Lan_ErrorTimeout"));
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
+                    if (ex is System.Net.Sockets.SocketException or IOException) ui.RetryDelayMs = 0;
                     App.Engine.Logging.Warn($"LAN connection failed ({ex.GetType().Name})");
                     return (false, LocalizationService.GetString("Lan_ErrorUnavailable"));
                 }
-            }, cancellation: operation.Token), showInPage: false);
+            }, cancellation: operation.Token, pairedLan: true), showInPage: false);
         }
         else
         {
             await RunOperationAsync(async operation =>
             {
-                _selectedPeer = await Service.PairAsync(peer, operation.Token);
+                var progress = new Progress<LanPairingPrompt>(prompt =>
+                {
+                    if (!_active || !ReferenceEquals(_operation, operation) || operation.IsCancellationRequested) return;
+                    _pairing = prompt;
+                    RefreshHostingControls();
+                });
+                var paired = await Service.PairAsync(peer, progress, operation.Token);
+                if (!_active || !ReferenceEquals(_operation, operation)) return;
+                _selectedPeer = paired;
                 RefreshDevices();
             });
         }
@@ -322,6 +327,7 @@ public sealed partial class LanDevicesPage : Page
     {
         if (!ReferenceEquals(_operation, operation)) return;
         _operation = null;
+        _pairing = null;
         RefreshHostingControls();
     }
 

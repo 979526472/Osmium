@@ -33,7 +33,7 @@ class StandaloneFileChannel {
   static const _keepaliveMs = 2000;
   // Zero bytes are a heartbeat. A single zero byte ends the direct channel.
   static final _closePacket = Uint8List(1);
-  static const _idleMs = 20000;
+  static const _idleMs = 10000;
 
   final bool Function(int, Uint8List) _send;
   final StandaloneFilePacket Function(int) _receive;
@@ -47,6 +47,8 @@ class StandaloneFileChannel {
   int _lastSent = -_keepaliveMs;
   int _lastReceived = 0;
   bool _ready = false;
+  bool _interrupted = false;
+  bool get interrupted => _interrupted;
 
   Future<void> get ended => _ended.future;
 
@@ -59,20 +61,24 @@ class StandaloneFileChannel {
   bool _sendDirect(Uint8List bytes) => isP2pRoute(_route()) && _send(auxData, bytes);
 
   void _poll() {
-    if (!_allowed() || !isP2pRoute(_route())) return close();
+    if (!_allowed()) return close();
+    if (!isP2pRoute(_route())) return _interrupt();
     final now = _clock.elapsedMilliseconds;
     // Yield after a full batch, but only wait 20 ms when the queue is empty.
     var delay = Duration.zero;
     for (var i = 0; i < 48; i++) {
       final packet = _receive(AuxTransferChannel.maxPortPacketBytes);
       if (packet.status == -2) continue;
-      if (packet.status < 0) return close();
+      if (packet.status < 0) return _interrupt();
       if (packet.status == 0) {
         delay = const Duration(milliseconds: 20);
         break;
       }
       if (packet.packetType != auxData) continue;
-      if (packet.payload.length == 1 && packet.payload[0] == 0) return _finish();
+      if (packet.payload.length == 1) {
+        _interrupted = packet.payload[0] == 1;
+        return _finish();
+      }
       _lastReceived = now;
       if (!_ready) {
         _ready = true;
@@ -81,12 +87,18 @@ class StandaloneFileChannel {
       if (_ended.isCompleted) return;
       if (packet.payload.isNotEmpty) aux.handleStandaloneWorkspacePacket(packet.payload);
     }
-    if (now - _lastReceived >= _idleMs) return close();
+    if (now - _lastReceived >= _idleMs) return _interrupt();
     if (now - _lastSent >= _keepaliveMs) {
       _lastSent = now;
       _sendDirect(Uint8List(0));
     }
     _timer = Timer(delay, _poll);
+  }
+
+  void _interrupt() {
+    _interrupted = true;
+    _sendDirect(Uint8List.fromList([1]));
+    _finish();
   }
 
   void close() {

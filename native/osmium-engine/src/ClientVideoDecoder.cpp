@@ -1468,7 +1468,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
     bool ClientVideoDecoder::EnsureDecoder(proto::VideoCodecId codecId, int width, int height, uint8_t colorFlags,
                                            bool isKeyFrame)
     {
-        bool streamChanged = (!m_CodecCtx || m_CurrentCodec != codecId || m_VideoWidth != width || m_VideoHeight !=
+        bool streamChanged = (m_ReopenOnKeyframe || !m_CodecCtx || m_CurrentCodec != codecId || m_VideoWidth != width || m_VideoHeight !=
             height ||
             colorFlags != m_CurrentColorFlags);
         if (!streamChanged)
@@ -1482,6 +1482,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
             return false;
         }
 
+        m_ReopenOnKeyframe = false;
         ClearHwViewCaches();
         if (m_CodecCtx) avcodec_free_context(&m_CodecCtx);
         if (m_HwDeviceCtx) av_buffer_unref(&m_HwDeviceCtx);

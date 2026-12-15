@@ -15,13 +15,13 @@ public sealed record LanPeer(string Fingerprint, string Name, string Address, in
     public bool CanControl => IsOnline && !ControllerOnly && !IsMobile;
 }
 
-public sealed record LanPairingPrompt(string PeerName, string PeerAddress, string Code, bool Incoming);
+public sealed record LanPairingPrompt(string PeerName, string PeerAddress, string Code);
 
 public sealed class LanRemoteService : IDisposable
 {
     public const int DefaultPort = LanDiscovery.Port;
     public const int MaxDiscoveredPeers = LanDiscovery.MaxResults;
-    public const int PairingWindowSeconds = 90;
+    private const int PairingTimeoutSeconds = 90;
     private const int HandshakeTimeoutMs = 4000;
     private const int MaxInboundConnections = 6;
     private const int MinimumListenPort = 1024;
@@ -35,7 +35,7 @@ public sealed class LanRemoteService : IDisposable
     private readonly object _gate = new();
     private readonly Dictionary<string, (LanPeer Peer, long SeenAt)> _detected = new(StringComparer.Ordinal);
     private HostListener? _host;
-    private long _pairingUntil;
+    private readonly LanRequestLimit _pairingPrompts = new(6, 2, 60_000);
     private int _activePairing;
     private int _activeScan;
 
@@ -54,8 +54,6 @@ public sealed class LanRemoteService : IDisposable
     {
         get { lock (_gate) return _host != null; }
     }
-
-    public bool AcceptingNewPairs => Environment.TickCount64 < Interlocked.Read(ref _pairingUntil);
 
     private string LocalName => LanNames.Sanitize(_settings.Identity.DeviceName);
 
@@ -89,17 +87,6 @@ public sealed class LanRemoteService : IDisposable
             var host = new HostListener(port, listener, BindDiscoverySocket(), context, _shutdown.Token);
             _host = host;
             _ = Task.Run(() => RunHostAsync(host, Convert.FromHexString(LanChannel.Fingerprint(identity))));
-        }
-    }
-
-    public bool OpenPairingWindow()
-    {
-        lock (_gate)
-        {
-            if (_host == null || !_coordinator.EffectiveAllowRemoteControl || _coordinator.HasActiveHostPipeline ||
-                Volatile.Read(ref _activePairing) != 0) return false;
-            Interlocked.Exchange(ref _pairingUntil, Environment.TickCount64 + PairingWindowSeconds * 1000L);
-            return true;
         }
     }
 
@@ -190,7 +177,7 @@ public sealed class LanRemoteService : IDisposable
         return peer;
     }
 
-    public async Task<LanPeer> PairAsync(LanPeer peer, CancellationToken cancellation)
+    public async Task<LanPeer> PairAsync(LanPeer peer, IProgress<LanPairingPrompt> progress, CancellationToken cancellation)
     {
         if (!peer.CanControl) throw new LanRemoteException("Lan_ErrorUnavailable");
         var identity = _store.GetIdentity();
@@ -201,10 +188,13 @@ public sealed class LanRemoteService : IDisposable
         await channel.SendAsync(LanMessage.Pair, LanNames.Encode(LocalName), phase.Token).ConfigureAwait(false);
         string hostName = LanNames.Decode(await channel.ExpectAsync(LanMessage.DeviceName, null, phase.Token).ConfigureAwait(false));
         string code = await LanPairing.ExchangeCodeAsync(channel, identity, host: false, phase.Token).ConfigureAwait(false);
-        phase.CancelAfter(TimeSpan.FromSeconds(PairingWindowSeconds));
-        var prompt = new LanPairingPrompt(hostName, channel.Remote.ToString(), code, Incoming: false);
-        await ConfirmPairingAsync(channel, prompt, phase.Token).ConfigureAwait(false);
+        phase.CancelAfter(TimeSpan.FromSeconds(PairingTimeoutSeconds));
+        progress.Report(new LanPairingPrompt(hostName, channel.Remote.ToString(), code));
+        await channel.ExpectAsync(LanMessage.PairApproved, 0, phase.Token).ConfigureAwait(false);
+        phase.Token.ThrowIfCancellationRequested();
+        await channel.SendAsync(LanMessage.PairApproved, phase.Token).ConfigureAwait(false);
         await channel.ExpectAsync(LanMessage.PairSaved, 0, phase.Token).ConfigureAwait(false);
+        phase.Token.ThrowIfCancellationRequested();
         var trust = new LanIdentityStore.Trust(channel.PeerFingerprint, hostName, false, peer.Address, peer.Port);
         if (!_store.TrySave(trust)) throw new LanRemoteException("Lan_ErrorTrustFull");
 
@@ -219,7 +209,9 @@ public sealed class LanRemoteService : IDisposable
         if (!peer.CanControl) throw new LanRemoteException("Lan_ErrorUnavailable");
         var trust = _store.Find(peer.Fingerprint, controller: false) ?? throw new LanRemoteException("Lan_ErrorNotPaired");
         IPEndPoint target = ParseEndpoint(peer.Address, peer.Port);
-        using var channel = await OpenTrustedHostAsync(target, trust, cancellation).ConfigureAwait(false);
+        using var channel = uiSink?.Recovering == true
+            ? await WaitForTrustedHostAsync(trust, cancellation).ConfigureAwait(false)
+            : await OpenTrustedHostAsync(target, trust, cancellation).ConfigureAwait(false);
         if (_store.Find(trust.Fingerprint, controller: false) == null) throw new LanRemoteException("Lan_ErrorNotPaired");
 
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellation, _shutdown.Token);
@@ -236,6 +228,37 @@ public sealed class LanRemoteService : IDisposable
             }
             openingWindow?.Invoke();
         }, lifetime, uiSink).ConfigureAwait(false);
+    }
+
+    private async Task<LanChannel> WaitForTrustedHostAsync(LanIdentityStore.Trust trust, CancellationToken cancellation)
+    {
+        using var wait = CancellationTokenSource.CreateLinkedTokenSource(cancellation, _shutdown.Token);
+        var token = wait.Token;
+        int delay = 1000;
+        while (true)
+        {
+            token.ThrowIfCancellationRequested();
+            trust = _store.Find(trust.Fingerprint, controller: false) ?? throw new LanRemoteException("Lan_ErrorNotPaired");
+            var target = ParseEndpoint(trust.Address, trust.Port);
+            try
+            {
+                var peers = await LanDiscovery.SearchAsync(token, trust.Fingerprint).ConfigureAwait(false);
+                var found = peers.FirstOrDefault(peer => peer.Fingerprint == trust.Fingerprint && peer.CanControl);
+                if (found != null) target = ParseEndpoint(found.Address, found.Port);
+            }
+            catch (SocketException) { }
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                return await OpenTrustedHostAsync(target, trust, token).ConfigureAwait(false);
+            }
+            catch (LanRemoteException ex) when (ex.ResourceKey == "Lan_ErrorAddress") { }
+            catch (SocketException) { }
+            catch (IOException ex) when (ex is not LanRemoteException) { }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
+            await Task.Delay(delay, token).ConfigureAwait(false);
+            delay = Math.Min(delay * 2, 5000);
+        }
     }
 
     private async Task<LanChannel> OpenTrustedHostAsync(IPEndPoint target, LanIdentityStore.Trust trust,
@@ -409,21 +432,14 @@ public sealed class LanRemoteService : IDisposable
     private async Task HandlePairingAsync(LanChannel channel, byte[] name, CancellationTokenSource phase)
     {
         string peerName = LanNames.Decode(name);
-        long deadline = Interlocked.Read(ref _pairingUntil);
-        if (deadline <= Environment.TickCount64 || _coordinator.HasActiveHostPipeline ||
-            Interlocked.CompareExchange(ref _activePairing, 1, 0) != 0)
+        if (_coordinator.HasActiveHostPipeline || Interlocked.CompareExchange(ref _activePairing, 1, 0) != 0)
         {
-            await channel.RejectAsync(LanRejection.PairingClosed, phase.Token).ConfigureAwait(false);
+            await channel.RejectAsync(LanRejection.Busy, phase.Token).ConfigureAwait(false);
             return;
         }
 
         try
         {
-            if (Interlocked.CompareExchange(ref _pairingUntil, 0, deadline) != deadline)
-            {
-                await channel.RejectAsync(LanRejection.PairingClosed, phase.Token).ConfigureAwait(false);
-                return;
-            }
             if (!_store.HasCapacity(channel.PeerFingerprint, controller: true))
             {
                 await channel.RejectAsync(LanRejection.TrustListFull, phase.Token).ConfigureAwait(false);
@@ -433,8 +449,15 @@ public sealed class LanRemoteService : IDisposable
             await channel.SendAsync(LanMessage.DeviceName, LanNames.Encode(LocalName), phase.Token).ConfigureAwait(false);
             string code = await LanPairing.ExchangeCodeAsync(channel, _store.GetIdentity(), host: true, phase.Token)
                 .ConfigureAwait(false);
-            phase.CancelAfter(TimeSpan.FromSeconds(PairingWindowSeconds));
-            var prompt = new LanPairingPrompt(peerName, channel.Remote.Address.ToString(), code, Incoming: true);
+            phase.Token.ThrowIfCancellationRequested();
+            if (!_coordinator.EffectiveAllowRemoteControl || _coordinator.HasActiveHostPipeline ||
+                !_pairingPrompts.TryAccept(channel.Remote.Address))
+            {
+                await channel.RejectAsync(LanRejection.Busy, phase.Token).ConfigureAwait(false);
+                return;
+            }
+            phase.CancelAfter(TimeSpan.FromSeconds(PairingTimeoutSeconds));
+            var prompt = new LanPairingPrompt(peerName, channel.Remote.Address.ToString(), code);
             await ConfirmPairingAsync(channel, prompt, phase.Token).ConfigureAwait(false);
             phase.Token.ThrowIfCancellationRequested();
             if (!_coordinator.EffectiveAllowRemoteControl || _coordinator.HasActiveHostPipeline)
@@ -534,7 +557,6 @@ public sealed class LanRemoteService : IDisposable
 
     private void StopHostingLocked()
     {
-        Interlocked.Exchange(ref _pairingUntil, 0);
         if (_host is not { } host) return;
         _host = null;
         host.Cancellation.Cancel();

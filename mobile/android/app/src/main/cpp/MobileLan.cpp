@@ -65,7 +65,11 @@ extern "C" int32_t OsmiumMobile_GenerateLanIdentity(uint8_t* output, int32_t cap
     mbedtls_x509write_crt_set_md_alg(cert, MBEDTLS_MD_SHA256);
     mbedtls_x509write_crt_set_subject_key(cert, key);
     mbedtls_x509write_crt_set_issuer_key(cert, key);
+#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT)
     constexpr auto name = "CN=Osmium Mobile LAN";
+#else
+    constexpr auto name = "CN=Osmium LAN";
+#endif
     unsigned char serial[16];
     if (!RandomBytes(serial, sizeof(serial))) return 0;
     serial[0] = (serial[0] & 0x7f) | 1;

@@ -1619,6 +1619,12 @@ abstract class AppLocalizations {
   /// **'Reconnect'**
   String get reconnect;
 
+  String get resumeInterruptedSession;
+
+  String get reconnectingNetwork;
+
+  String get waitForPairedLan;
+
   /// No description provided for @weakNetworkNotice.
   ///
   /// In en, this message translates to:
@@ -3094,6 +3100,20 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Change avatar'**
   String get changeAvatar;
+
+  String get avatarTitle;
+
+  String get downloadAvatar;
+
+  String get avatarSaved;
+
+  String get avatarSaveFailed;
+
+  String get removeAvatarConfirm;
+
+  String get noAvatar;
+
+  String get avatarProfileRequired;
 
   /// No description provided for @passwordRequired.
   ///
@@ -5029,7 +5049,6 @@ abstract class AppLocalizations {
 
   String get lanVerifyHint;
 
-  String get lanAccept;
 
   String get lanReject;
 

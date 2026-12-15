@@ -7,9 +7,10 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:ffi/ffi.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:osmium_mobile/services/engine/native_bindings.dart';
-import 'package:osmium_mobile/services/network/lan_network.dart';
-import 'package:osmium_network/tls_socket.dart';
+
+import 'lan_native.dart';
+import 'lan_network.dart';
+import 'tls_socket.dart';
 
 enum LanMessage {
   invalid,
@@ -33,9 +34,8 @@ class LanIdentity {
   final Uint8List fingerprint;
   static const storage = FlutterSecureStorage(
     aOptions: AndroidOptions(encryptedSharedPreferences: true),
-    iOptions: IOSOptions(
-      accessibility: KeychainAccessibility.first_unlock_this_device,
-    ),
+    mOptions: MacOsOptions(useDataProtectionKeyChain: false),
+    iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device),
   );
   static const _identityKey = 'osmium_lan_controller_identity_v1';
   static const peersKey = 'osmium_lan_hosts_v1';
@@ -43,14 +43,19 @@ class LanIdentity {
   static Uint8List _generate() {
     final buffer = calloc<Uint8>(4096);
     try {
-      final length =
-          NativeBindings.tryLoad()?.generateLanIdentity(buffer, 4096) ?? 0;
+      final length = LanNative.generateIdentity(buffer, 4096);
       if (length <= 0 || length > 4096) throw LanError.storage;
       return Uint8List.fromList(buffer.asTypedList(length));
     } finally {
       buffer.asTypedList(4096).fillRange(0, 4096, 0);
       calloc.free(buffer);
     }
+  }
+
+  static Future<Uint8List> readCredentials() async {
+    final raw = await storage.read(key: _identityKey);
+    if (raw == null || raw.length > 6000) throw LanError.storage;
+    return base64Decode(raw);
   }
 
   static Future<LanIdentity> load() async {
@@ -65,8 +70,7 @@ class LanIdentity {
         }
         final cert = Uint8List.sublistView(bytes, 2, length + 2);
         final encoded = base64Encode(cert);
-        final pem =
-            '-----BEGIN CERTIFICATE-----\n$encoded\n-----END CERTIFICATE-----\n';
+        final pem = '-----BEGIN CERTIFICATE-----\n$encoded\n-----END CERTIFICATE-----\n';
         final context = SecurityContext(withTrustedRoots: false)
           ..minimumTlsProtocolVersion = TlsProtocolVersion.tls1_2
           ..useCertificateChainBytes(ascii.encode(pem))
@@ -74,10 +78,7 @@ class LanIdentity {
         if (raw == null) {
           await storage.write(key: _identityKey, value: base64Encode(bytes));
         }
-        return LanIdentity._(
-          context,
-          Uint8List.fromList(sha256.convert(cert).bytes),
-        );
+        return LanIdentity._(context, Uint8List.fromList(sha256.convert(cert).bytes));
       } finally {
         bytes.fillRange(0, bytes.length, 0);
       }
@@ -96,18 +97,13 @@ class LanIdentity {
       return false;
     }
     final hash = LanNetwork.hex(sha256.convert(der).bytes);
-    if (hash == LanNetwork.hex(fingerprint) ||
-        (expected != null && hash != expected)) {
+    if (hash == LanNetwork.hex(fingerprint) || (expected != null && hash != expected)) {
       return false;
     }
     final buffer = calloc<Uint8>(der.length);
     try {
       buffer.asTypedList(der.length).setAll(0, der);
-      return NativeBindings.tryLoad()?.checkLanCertificate(
-            buffer,
-            der.length,
-          ) ==
-          1;
+      return LanNative.checkCertificate(buffer, der.length) == 1;
     } finally {
       calloc.free(buffer);
     }
@@ -115,14 +111,17 @@ class LanIdentity {
 }
 
 class LanChannel {
-  LanChannel._(
-    this._socket,
+  LanChannel(
+    Stream<Uint8List> input,
+    this._write,
+    this._destroy,
     this.fingerprint,
     this.localIp,
     this.remoteIp,
     this.remotePort,
-  ) : _reader = StreamIterator(_socket);
-  final SecureSocket _socket;
+  ) : _reader = StreamIterator(input);
+  final Future<void> Function(Uint8List) _write;
+  final void Function() _destroy;
   final StreamIterator<Uint8List> _reader;
   final String fingerprint;
   Uint8List _chunk = Uint8List(0);
@@ -132,15 +131,38 @@ class LanChannel {
   final int localIp;
   final int remoteIp;
   final int remotePort;
+  bool get closed => _closed;
 
-  static Future<LanChannel> open(
-    LanIdentity identity,
-    String address,
-    int port, {
-    String? pin,
-  }) async {
-    final (network, host) = LanNetwork.endpoint(address, port);
-    const timeout = Duration(seconds: 4);
+  Future<void> reject(LanError error) => send(LanMessage.rejected, [
+    switch (error) {
+      LanError.declined => 2,
+      LanError.revoked => 3,
+      LanError.busy => 4,
+      LanError.full => 6,
+      _ => 5,
+    },
+  ]);
+
+  static Future<LanChannel> open(LanIdentity identity, String address, int port, {String? pin}) async {
+    final (networks, host) = LanNetwork.candidates(address, port);
+    for (final network in networks) {
+      final last = identical(network, networks.last);
+      final timeout = last
+          ? const Duration(seconds: 4)
+          : Duration(milliseconds: (3400 ~/ networks.length).clamp(200, 1200));
+      try {
+        return await _openOn(identity, network, host, port, pin, timeout);
+      } on SocketException {
+        if (last) rethrow;
+      } on TimeoutException {
+        if (last) rethrow;
+      }
+    }
+    throw LanError.unavailable;
+  }
+
+  static Future<LanChannel> _openOn(LanIdentity identity, LanNetwork network,
+      InternetAddress host, int port, String? pin, Duration timeout) async {
     const protocol = 'osmium-lan/1';
     final socket = await RawSocket.connect(
       host,
@@ -170,8 +192,14 @@ class LanChannel {
           !identity.accepts(certificate, pin)) {
         throw LanError.identity;
       }
-      return LanChannel._(
-        tls,
+      final secure = tls;
+      return LanChannel(
+        secure,
+        (frame) async {
+          secure.add(frame);
+          await secure.flush();
+        },
+        secure.destroy,
         LanNetwork.hex(sha256.convert(certificate.der).bytes),
         network.local,
         LanNetwork.number(host),
@@ -187,8 +215,8 @@ class LanChannel {
 
   Future<void> send(LanMessage kind, [List<int> data = const []]) async {
     if (_closed || data.length > 128) throw LanError.unavailable;
-    _socket.add(Uint8List.fromList([kind.index, 0, data.length, ...data]));
-    await _socket.flush().timeout(const Duration(seconds: 4));
+    await _write(Uint8List.fromList([kind.index, 0, data.length, ...data]))
+        .timeout(const Duration(seconds: 4));
   }
 
   Future<Uint8List> _read(int size) async {
@@ -213,6 +241,14 @@ class LanChannel {
       _receive(kind, size).timeout(Duration(seconds: seconds));
 
   Future<Uint8List> _receive(LanMessage kind, int? size) async {
+    final (actual, data) = await readMessage();
+    if (actual != kind || (size != null && data.length != size)) {
+      throw LanError.unavailable;
+    }
+    return data;
+  }
+
+  Future<(LanMessage, Uint8List)> readMessage() async {
     final header = await _read(3);
     final length = ByteData.sublistView(header).getUint16(1);
     if (length > 128) throw LanError.unavailable;
@@ -226,10 +262,8 @@ class LanChannel {
         _ => LanError.unavailable,
       };
     }
-    if (header.first != kind.index || (size != null && length != size)) {
-      throw LanError.unavailable;
-    }
-    return _read(length);
+    if (header.first >= LanMessage.values.length) throw LanError.unavailable;
+    return (LanMessage.values[header.first], await _read(length));
   }
 
   Future<void> waitForClose() async {
@@ -241,7 +275,7 @@ class LanChannel {
   void close() {
     if (_closed) return;
     _closed = true;
-    _socket.destroy();
+    _destroy();
     unawaited(_reader.cancel());
   }
 }

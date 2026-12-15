@@ -2,6 +2,11 @@ name: Build Mac
 
 on:
   workflow_dispatch:
+    inputs:
+      use_intel_runner:
+        description: Use an Intel runner when Apple silicon runners are busy
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -13,7 +18,7 @@ concurrency:
 jobs:
   package:
     name: Package macOS app
-    runs-on: macos-15
+    runs-on: ${{ inputs.use_intel_runner && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 30
     defaults:
       run:

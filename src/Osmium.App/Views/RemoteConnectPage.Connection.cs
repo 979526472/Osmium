@@ -9,6 +9,65 @@ namespace Osmium.App.Views;
 
 public sealed partial class RemoteConnectPage : Page
 {
+    private string? _resumeViewOnly;
+
+    private void RefreshResumeSession()
+    {
+        ResumeSessionButton.Visibility = Visibility.Collapsed;
+        if (InterruptedSession.Read() is not { } hint) return;
+        string label;
+        if (hint.Target.StartsWith("lan:", StringComparison.Ordinal))
+        {
+            var peer = App.Engine.LanRemote.GetDevices()
+                .FirstOrDefault(p => p.IsPaired && p.CanControl && p.Fingerprint == hint.Target[4..]);
+            if (peer == null) return;
+            label = peer.Name;
+        }
+        else label = DeviceIdentity.FormatDeviceId(hint.Target);
+        ResumeSessionButton.Content = LocalizationService.Format("Conn_ResumeInterrupted", label);
+        ResumeSessionButton.Tag = hint;
+        ResumeSessionButton.Visibility = Visibility.Visible;
+    }
+
+    private async void ResumeSession_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isConnecting || ResumeSessionButton.Tag is not InterruptedSession.Hint hint ||
+            InterruptedSession.Read() != hint) return;
+        ResumeSessionButton.Visibility = Visibility.Collapsed;
+        InterruptedSession.Dismiss(hint);
+        var target = hint.Target;
+        if (target.StartsWith("lan:", StringComparison.Ordinal))
+        {
+            var peer = App.Engine.LanRemote.GetDevices()
+                .FirstOrDefault(p => p.IsPaired && p.CanControl && p.Fingerprint == target[4..]);
+            if (peer != null) App.MainWindowInstance?.NavigateToLanPeer(peer);
+            return;
+        }
+        _resumeViewOnly = hint.ViewOnly ? target : null;
+        TargetDeviceIdBox.Text = DeviceIdentity.FormatDeviceId(target);
+        TargetAccessCodeBox.Password = string.Empty;
+        if (CanInitiateRemote && !App.Engine.AccountService.IsLocked &&
+            App.Engine.AccountService.FindPeerDevice(target) is { } device && App.CurrentApp is { } app)
+        {
+            _isConnecting = true;
+            UpdateConnectButtonState();
+            try
+            {
+                await app.RunRemoteConnectionAsync(DeviceIdentity.FormatDeviceId(target),
+                    (ui, token) => App.Engine.Coordinator.ConnectToSameAccountDeviceAsync(
+                        target, hint.ViewOnly || device.AllowInput == false, token, ui));
+            }
+            catch (Exception ex) { await ShowErrorDialogAsync(ex.Message); }
+            finally
+            {
+                _isConnecting = false;
+                UpdateConnectButtonState();
+                RefreshRecentSessions();
+            }
+        }
+        else TargetAccessCodeBox.Focus(FocusState.Programmatic);
+    }
+
     private void RecentSessionsGrid_ItemClick(object sender, ItemClickEventArgs e)
     {
         if (!CanInitiateRemote) return;
@@ -129,7 +188,8 @@ public sealed partial class RemoteConnectPage : Page
             string targetLabel = DeviceIdentity.FormatDeviceId(DeviceIdentity.NormalizeDeviceId(targetId));
             await app.RunRemoteConnectionAsync(
                 string.IsNullOrEmpty(targetLabel) ? targetId.Trim() : targetLabel,
-                (ui, token) => App.Engine.Coordinator.ConnectToRemoteAsync(targetId, code, token, uiSink: ui));
+                (ui, token) => App.Engine.Coordinator.ConnectToRemoteAsync(targetId, code, token,
+                    viewOnly: DeviceIdentity.NormalizeDeviceId(targetId) == _resumeViewOnly, uiSink: ui));
             RefreshRecentSessions();
         }
         catch (Exception ex)

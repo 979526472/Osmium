@@ -304,6 +304,8 @@ class IncomingConnectEvent {
       sameAccountVerified = json['sameAccountVerified'] == true,
       clientPublicKey = json['clientPublicKey'] as String? ?? '',
       fileTransferOnly = isFileWorkspaceRequest(json),
+      audioMuxOnly = json['requestedProfile'] is Map &&
+          json['requestedProfile']['audioMuxOnly'] == true,
       encrypted = isFileWorkspaceRequest(json)
           ? json['enableEncryption'] == true : json['enableEncryption'] != false,
       encryptionRequired = json['encryptionRequired'] == true,
@@ -326,6 +328,7 @@ class IncomingConnectEvent {
   final String observedClientIp;
   final bool encryptionRequired;
   final bool encrypted, viewOnly, webRtc, sameAccountVerified;
+  final bool audioMuxOnly;
   final bool fileTransferOnly;
   final bool relayOnly;
   final bool extendedDisplay;
@@ -1618,7 +1621,9 @@ class SignalingClient {
       'clientName': _deviceName,
       'clientPublicKey': clientPublicKeyBase64,
       'boundAuth': true,
-      if (fileTransferOnly) 'requestedProfile': {'purpose': fileWorkspacePurpose},
+      'requestedProfile': fileTransferOnly
+          ? const {'purpose': fileWorkspacePurpose}
+          : const {'audioMuxOnly': true},
       'enableEncryption': enableEncryption,
       if (relayOnly) 'relayOnly': true,
       'ltoken': ltoken.isNotEmpty ? ltoken : _ltoken,

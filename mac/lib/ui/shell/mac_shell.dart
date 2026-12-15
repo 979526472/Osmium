@@ -20,6 +20,7 @@ import '../../core/constants/osmium_constants.dart';
 import '../../core/models/account_models.dart';
 import '../../core/models/device_identity.dart';
 import '../../services/network/mac_update_service.dart';
+import '../../services/network/lan_host_service.dart';
 import '../../services/session/host_session_controller.dart';
 import '../../services/session/remote_session_controller.dart';
 import '../../services/signaling/signaling_client.dart';
@@ -28,6 +29,7 @@ import '../account/account_page.dart';
 import '../connect/connect_page.dart';
 import '../devices/peer_device_page.dart';
 import '../devices/local_device_page.dart';
+import '../devices/lan_devices_page.dart';
 import '../devices/device_annotations.dart';
 import '../files/file_transfer_windows.dart';
 import '../gamepad/gamepad_page.dart';
@@ -126,6 +128,7 @@ class _MacShellState extends ConsumerState<MacShell>
   bool _checkingUpdate = false;
   bool _storageCaptchaOpen = false;
   late final _host = ref.read(appControllerProvider).host;
+  late final LanHostService _lan;
   late final _account = ref.read(accountServiceProvider);
 
   @override
@@ -135,6 +138,7 @@ class _MacShellState extends ConsumerState<MacShell>
     final app = ref.read(appControllerProvider);
     _fileWindows = FileTransferWindows(app);
     _sessionWindows = Platform.isMacOS ? SessionWindows(app) : null;
+    _lan = LanHostService(_host, () => app.identity.deviceName, _approveLan);
     _unreachableSub = app.serverUnreachable.listen((_) => _showUnreachable());
     _reviews.update(_account.session?.avatarReview ?? AvatarReview.none);
     _reviewSub = app.signaling.avatarReviewChanges.listen((_) => _reviews.request());
@@ -158,6 +162,7 @@ class _MacShellState extends ConsumerState<MacShell>
       if (!mounted) return;
       await app.initialize();
       if (!mounted) return;
+      unawaited(_lan.initialize());
       _applyGamepadConfig();
       unawaited(_checkForUpdate());
       unawaited(_messageCenter.refresh());
@@ -166,6 +171,7 @@ class _MacShellState extends ConsumerState<MacShell>
 
   @override
   void dispose() {
+    _lan.dispose();
     _fileWindows.dispose();
     _sideScrollController.dispose();
     _sessionWindows?.dispose();
@@ -309,14 +315,17 @@ class _MacShellState extends ConsumerState<MacShell>
     IncomingConnectEvent request,
     bool viewOnly,
   ) async {
+    final closed = request.sessionId.startsWith('LAN:') ? _host.lanSessionClosed : null;
     await ref.read(platformBridgeProvider).showMainWindow();
     if (!mounted) return false;
+    if (closed != null && _host.controllerRequest != request) return false;
     final ip = request.observedClientIp.isEmpty
         ? tr("未知")
         : request.observedClientIp;
     return showOsmiumConfirm(
       context,
       title: viewOnly ? tr("收到观看请求") : tr("收到远程控制请求"),
+      dismissOn: closed,
       message: tr("设备 \"{0}\" - {1}请求{2}。\n来源IP: {3}\n\n是否允许建立连接？", [
         request.clientName,
         DeviceIdentity.formatDeviceId(request.clientId),
@@ -326,6 +335,13 @@ class _MacShellState extends ConsumerState<MacShell>
       confirmLabel: tr("允许接入"),
       cancelLabel: tr("拒绝"),
     );
+  }
+
+  Future<bool> _approveLan(String name, String address, String code, Future<void> closed) async {
+    if (!mounted || _hasSession || !_host.canAcceptConnection) return false;
+    await ref.read(platformBridgeProvider).showMainWindow();
+    if (!mounted || _hasSession || !_host.canAcceptConnection) return false;
+    return showLanPairing(context, name, address, code, closed, incoming: true);
   }
 
   void _navigate(ShellDestination d) {
@@ -388,7 +404,7 @@ class _MacShellState extends ConsumerState<MacShell>
       return;
     }
     final windows = _sessionWindows;
-    if (windows != null && !request.extendedDisplay) {
+    if (windows != null && !request.extendedDisplay && request.lanPeer == null) {
       if (windows.contains(request.targetDeviceId)) {
         OsmiumToast.show(context, tr("该设备的远控窗口已打开"));
         return;
@@ -710,6 +726,10 @@ class _MacShellState extends ConsumerState<MacShell>
       ),
       ShellSection.localDevice => const LocalDevicePage(),
       ShellSection.connect => const ConnectPage(),
+      ShellSection.lanPairing => LanDevicesPage(
+        service: _lan,
+        localName: ref.read(appControllerProvider).identity.deviceName,
+      ),
       ShellSection.quickLaunch => const QuickLaunchPage(),
       ShellSection.gamepad => const GamepadPage(),
       ShellSection.lan => LanPage(
@@ -881,6 +901,12 @@ class _SidebarList extends ConsumerWidget {
             onTap: () => onSelect(ShellDestination.portMapping),
           ),
           _SidebarHeader(tr("局域网设备")),
+          SidebarTile(
+            icon: CupertinoIcons.antenna_radiowaves_left_right,
+            label: tr("局域网配对"),
+            selected: destination == ShellDestination.lanPairing,
+            onTap: () => onSelect(ShellDestination.lanPairing),
+          ),
           SidebarTile(
             icon: CupertinoIcons.plus,
             label: tr("添加与管理"),

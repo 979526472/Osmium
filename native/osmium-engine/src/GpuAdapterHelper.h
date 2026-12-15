@@ -57,6 +57,7 @@ namespace osmium
     const char* VendorIdToEncoderTag(uint32_t vendorId);
 
     std::vector<GpuAdapterRecord> EnumerateCompliantGpus();
+    Microsoft::WRL::ComPtr<ID3D11Device> PrepareVideoAdapter(const char* preferredGpuId);
     std::vector<OsmiumGpuInfo> EnumerateGpuInfos();
 
     const GpuAdapterRecord* FindGpuById(const std::vector<GpuAdapterRecord>& gpus, const std::string& rawId);

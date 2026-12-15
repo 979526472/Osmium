@@ -464,6 +464,10 @@ public static partial class NativeMethods
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial int Osmium_EnumGpus([Out, MarshalUsing(CountElementName = nameof(maxCount))] OsmiumGpuInfo[] outGpus, int maxCount);
 
+    [LibraryImport(DllName, StringMarshalling = StringMarshalling.Utf8)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial IntPtr Osmium_AcquireVideoWarmup(string? preferredGpuId);
+
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial int Osmium_GetDriverStatus(
@@ -985,6 +989,14 @@ public static partial class NativeMethods
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial void Osmium_ClientSetMute(IntPtr clientHandle, int muted);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial void Osmium_ClientMarkInterrupted(IntPtr clientHandle);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial int Osmium_ClientPollRecovery(IntPtr clientHandle, int visible);
 
     /// <summary>
     /// Local playback volume in [0, 1]. Applied on this machine only; the host

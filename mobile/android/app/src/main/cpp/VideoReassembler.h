@@ -46,7 +46,7 @@ namespace osmium::mobile
         // (and that FEC could not finish). Returns the bytes to send, 0 when nothing is due;
         // outFirstAttempt is set for the first round of that keyframe.
         size_t CollectKeyframeNack(uint64_t nowMs, uint32_t rttMs, proto::VideoKeyChunkNackPayload& out,
-                                   bool& outFirstAttempt);
+                                   bool& outFirstAttempt, bool lan = false);
 
         uint32_t FecRecoveredChunks() const { return m_FecRecoveredChunks; }
 

@@ -792,6 +792,9 @@ public sealed partial class QuickLaunchPage : Page
 
             await application.RunRemoteConnectionAsync(peer.DeviceName, async (ui, token) =>
             {
+                if (ui.Recovering)
+                    return await App.Engine.Coordinator.ConnectToSameAccountDeviceAsync(targetId,
+                        viewOnly: false, ct: token, uiSink: ui);
                 var startRes = await App.Engine.QuickLaunch.StartRemoteAppAsync(
                     targetId, app.Id, app.ExePath, app.Name,
                     status =>

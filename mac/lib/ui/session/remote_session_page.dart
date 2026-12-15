@@ -1,4 +1,6 @@
 import 'dart:async';
+
+import 'package:osmium_network/session_hint.dart';
 import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
@@ -77,6 +79,8 @@ class RemoteSessionPage extends ConsumerStatefulWidget {
 
 class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   late final RemoteSessionController _session;
+  SessionHint? _hint;
+  late final String _hintScope;
   final _focus = FocusNode();
   late final AppLifecycleListener _lifecycle;
   StreamSubscription<void>? _closeRequest;
@@ -118,6 +122,8 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     final deviceId = widget.request.targetDeviceId;
     final profile = widget.windowProfile ?? app!.sessionProfileFor(deviceId);
     final account = widget.windowAccount ?? app!.accountService;
+    final owner = (account.session?.userId, account.apiBaseUrl);
+    _hintScope = SessionHint.scope(owner.$1, owner.$2);
     _session =
         (widget.controller ??
               RemoteSessionController(
@@ -137,7 +143,13 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                 refreshAuthToken: window != null
                     ? () => window.call<String>('token')
                     : app!.refreshLtokenForRemoteConnect,
-                onDesktopWallpaperReceived: (id, bytes) async {
+                recoveryToken: window != null
+                    ? () => window.call<String>('recoveryToken')
+                    : () async => account.isLoggedIn &&
+                            (account.session?.userId, account.apiBaseUrl) == owner
+                        ? account.currentLtoken
+                        : null,
+                onDesktopWallpaperReceived: widget.request.lanPeer != null ? null : (id, bytes) async {
                   if (window != null) {
                     await window.call<void>('wallpaper', bytes);
                   } else {
@@ -183,8 +195,14 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     }
     _lifecycle = AppLifecycleListener(
       onInactive: _loseFocus,
-      onHide: _loseFocus,
-      onResume: () => _session.setWindowFocused(window?.focused ?? true),
+      onHide: () {
+        _loseFocus();
+        _session.setSessionVisible(false);
+      },
+      onResume: () {
+        _session.setWindowFocused(window?.focused ?? true);
+        _session.setSessionVisible(true);
+      },
     );
     if (window != null) {
       _closeRequest = window.closeRequests.stream.listen(
@@ -214,7 +232,19 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   void _onSessionChanged() {
     widget.window?.syncMappings(_closing ? null : _session);
     widget.window?.setClipboardWatch(_session.watchesLocalClipboard);
+    if (!_hasStreamed && _session.hasReceivedFirstFrame && !_closing && !widget.request.extendedDisplay) {
+      final window = widget.window;
+      if (window == null) {
+        _hint = SessionHint(widget.request.targetDeviceId, _hintScope, _session.viewOnly, widget.request.lanPeer)..begin();
+      } else {
+        unawaited(window.call<void>('markActive', _session.viewOnly));
+      }
+    }
     _hasStreamed |= _session.hasReceivedFirstFrame;
+    if (_session.phase == SessionPhase.ended || _session.phase == SessionPhase.failed) {
+      _hint?.finish();
+      if (_hasStreamed) unawaited(widget.window?.call<void>('clearActive'));
+    }
     if (_session.phase == SessionPhase.ended &&
         !_closing &&
         (widget.window == null || _hasStreamed)) {
@@ -241,13 +271,13 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     final window = widget.window;
     final request = widget.request;
     try {
-      final token = window != null
+      final token = request.lanPeer != null ? '' : window != null
           ? await window.call<String>('token') ?? ''
           : await app!.refreshLtokenForRemoteConnect() ??
                 app.accountService.currentLtoken;
       if (!mounted || _closing) return;
       await _session.connect(request, ltoken: token);
-      if (mounted && !_closing && _session.phase == SessionPhase.streaming) {
+      if (mounted && !_closing && request.lanPeer == null && _session.phase == SessionPhase.streaming) {
         if (window != null) {
           await window.call<void>('history');
         } else {
@@ -390,6 +420,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     _focus.dispose();
     _session.removeListener(_onSessionChanged);
     if (!_closing) unawaited(_session.platformBridge.setPreventSleep(false));
+    _hint?.finish();
     _session.dispose();
     super.dispose();
   }

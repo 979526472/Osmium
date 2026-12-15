@@ -43,8 +43,10 @@ Future<bool> showOsmiumConfirm(
   String confirmLabel = '确定',
   String cancelLabel = '取消',
   bool destructive = false,
+  Future<void>? dismissOn,
 }) async {
-  final res = await showCupertinoDialog<bool>(
+  return showSessionAlert(
+    dismissOn: dismissOn,
     context: context,
     builder: (ctx) => OsmiumSheet(
       title: title,
@@ -64,7 +66,35 @@ Future<bool> showOsmiumConfirm(
       child: OsmiumText(message),
     ),
   );
-  return res == true;
+}
+
+Future<bool> showSessionAlert({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  Future<void>? dismissOn,
+}) async {
+  ModalRoute<dynamic>? dialog;
+  var expired = false;
+  void dismiss() {
+    final route = dialog;
+    if (route != null && route.isActive) route.navigator?.removeRoute(route);
+  }
+  if (dismissOn != null) {
+    unawaited(dismissOn.then((_) {
+      expired = true;
+      dismiss();
+    }));
+  }
+  final res = await showMacosAlertDialog<bool>(
+    context: context,
+    builder: (ctx) {
+      dialog = ModalRoute.of(ctx);
+      if (expired) WidgetsBinding.instance.addPostFrameCallback((_) => dismiss());
+      return builder(ctx);
+    },
+  );
+  dialog = null;
+  return !expired && res == true;
 }
 
 /// Sheet with one text field (rename, enter code, ...). Returns the trimmed

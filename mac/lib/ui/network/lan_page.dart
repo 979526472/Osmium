@@ -76,7 +76,7 @@ class _LanPageState extends State<LanPage> {
             icon: CupertinoIcons.desktopcomputer,
             title: tr("添加与管理"),
             caption: tr(
-              "搜索同一局域网中已开启局域网服务的 Osmium 设备。此 Mac 暂不支持离线配对和局域网托管。请使用设备 ID 发起协助。",
+              "搜索附近的 Osmium 设备。要配对或允许其他设备控制本机，请选择“局域网配对”。",
             ),
             trailing: OsmiumButton(
               secondary: true,
@@ -108,7 +108,7 @@ class _LanPageState extends State<LanPage> {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                  Text(tr("{0}:{1} · 未配对", [peer.address, peer.port])),
+                  Text('${peer.address}:${peer.port}'),
                   Text(
                     tr("设备指纹  {0}", [peer.fingerprint]),
                     style: const TextStyle(fontSize: 12),

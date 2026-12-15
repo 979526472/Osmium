@@ -244,10 +244,16 @@ class PlatformBridge {
   Stream<NativeInputEvent>? _events;
   Stream<String>? _deepLinks;
 
-  Stream<bool> get vpnStatus {
-    if (!Platform.isAndroid) return const Stream.empty();
-    return _vpnChannel.receiveBroadcastStream().cast<bool>();
-  }
+  late final Stream<dynamic> _networkEvents = Platform.isAndroid
+      ? _vpnChannel.receiveBroadcastStream()
+      : const Stream.empty();
+
+  Stream<bool> get vpnStatus => _networkEvents
+      .map((event) => event is bool ? event : event is Map && event['vpn'] == true)
+      .distinct();
+
+  Stream<void> get defaultNetworkChanges =>
+      _networkEvents.where((event) => event is Map && event['changed'] == true).map<void>((_) {});
 
   Stream<String> get deepLinks {
     if (!_hasMobileBridge) {

@@ -404,10 +404,11 @@ namespace osmium
             if (pendingEvents.empty()) break;
             const uint64_t now = NowMillis();
             if (now >= deadline) break;
-            if (resolvedCount >= 4 && now >= startMs + 140ULL) break;
-            const DWORD cap = (resolvedCount >= 4)
-                                  ? static_cast<DWORD>((startMs + 140ULL) - now)
-                                  : static_cast<DWORD>(deadline - now);
+            const uint64_t stopAt = resolvedCount >= 4
+                ? startMs + (lookups.front().error == WSA_IO_PENDING ? 140ULL : 40ULL)
+                : deadline;
+            if (now >= stopAt) break;
+            const DWORD cap = static_cast<DWORD>(stopAt - now);
             WaitForMultipleObjects(static_cast<DWORD>(pendingEvents.size()), pendingEvents.data(), FALSE, cap);
         }
 
@@ -1190,7 +1191,9 @@ namespace osmium
         };
 
 
-        const uint64_t deadline = NowMillis() + 950ULL;
+        const auto schedule = natpunch::PlanStun(NowMillis(), m_BackgroundProbe,
+            m_HasPublicV6 || !m_LocalPublicIps.empty());
+        const uint64_t deadline = schedule.deadlineMs;
         size_t wave0Sent = 0;
         for (size_t i = 0; i < stunTargets.size() && wave0Sent < 4; ++i)
         {
@@ -1198,7 +1201,7 @@ namespace osmium
             sendStunTo(i, 0);
             ++wave0Sent;
         }
-        waitStunReply((std::min)(NowMillis() + 280ULL, deadline), wave0Sent, true);
+        waitStunReply(schedule.fallbackMs, wave0Sent, true);
 
 
         if (natObs.size() < 3 &&
@@ -1215,7 +1218,11 @@ namespace osmium
                                                   });
                 if (!answered) sendStunTo(i, 0);
             }
-            waitStunReply(deadline, static_cast<size_t>(nextSendSeq), true);
+            const auto sent = static_cast<size_t>(nextSendSeq);
+            const auto initialDeadline = sent >= 3 && natObs.empty() ? schedule.quietMs : deadline;
+            waitStunReply(initialDeadline, sent, true);
+            if (initialDeadline < deadline && !natObs.empty())
+                waitStunReply(deadline, sent, true);
         }
 
         if (natObs.empty()) return;
@@ -3720,7 +3727,7 @@ namespace osmium
 
     void OsmiumTransport::AdoptPeerAddress(SOCKET sock, const sockaddr_storage& from, int fromLen, bool allowChange)
     {
-        if (fromLen <= 0) return;
+        if (m_LanOnly || fromLen <= 0) return;
         std::string oldEp;
         std::string newEp;
         bool changed = false;
@@ -3736,6 +3743,19 @@ namespace osmium
             {
                 m_PeerDirectAddr = from;
                 m_PeerDirectAddrLen = fromLen;
+                if (from.ss_family == AF_INET)
+                {
+                    const auto ip = ntohl(reinterpret_cast<const sockaddr_in*>(&from)->sin_addr.s_addr);
+                    const auto scope = natpunch::ClassifyIPv4(ip);
+                    auto expected = static_cast<int32_t>(TransportRoute::LanIPv4);
+                    if (scope == natpunch::IPv4Class::Public)
+                        m_Route.compare_exchange_strong(expected, static_cast<int32_t>(TransportRoute::P2pIPv4));
+                    else if (scope == natpunch::IPv4Class::Lan)
+                    {
+                        expected = static_cast<int32_t>(TransportRoute::P2pIPv4);
+                        m_Route.compare_exchange_strong(expected, static_cast<int32_t>(TransportRoute::LanIPv4));
+                    }
+                }
             }
         }
         if (connect(sock, reinterpret_cast<const sockaddr*>(&from), fromLen) == 0)

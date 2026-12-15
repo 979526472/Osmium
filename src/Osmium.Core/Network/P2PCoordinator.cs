@@ -149,6 +149,7 @@ public sealed record HostFpsLimitDto(
 
 public sealed class HostSessionStatusDto
 {
+    [JsonPropertyName("inputAllowed")] public bool? InputAllowed { get; set; }
     [JsonPropertyName("desktopPair")] public HostDesktopPairDto? DesktopPair { get; set; }
     [JsonPropertyName("sessionVirtualDisplay")] public HostSessionVirtualDisplayDto? SessionVirtualDisplay { get; set; }
     [JsonPropertyName("systemDisplay")] public HostSystemDisplayDto? SystemDisplay { get; set; }
@@ -504,6 +505,10 @@ public sealed class ClientConnectUiSink
     public delegate void StageProgress(string text, long? deadlineMs = null);
 
     public StageProgress? Stage { get; init; }
+    public bool Recovering { get; init; }
+    public SessionRecovery? Recovery { get; init; }
+    public int NetworkRevision { get; init; }
+    public int? RetryDelayMs { get; set; }
 
     public Action? StreamStarted
     {
@@ -526,6 +531,7 @@ public sealed partial class P2PCoordinator : IDisposable
         public IntPtr Transport { get; set; }
         public bool DirectRoute => Transport != IntPtr.Zero && NativeMethods.Osmium_GetTransportRoute(Transport) is >= 1 and <= 3;
         public bool PeerEnded { get; set; }
+        public bool PeerInterrupted { get; set; }
         public bool LocalEnded { get; set; }
         public TaskCompletionSource? LanReady { get; init; }
         public required CancellationTokenSource Lifetime { get; init; }
@@ -1158,6 +1164,12 @@ public sealed partial class P2PCoordinator : IDisposable
     {
         var openWorkspace = uiSink?.OpenFileWorkspaceAsync;
         bool fileTransferOnly = openWorkspace != null;
+        bool recovering = uiSink?.Recovering == true;
+        bool NetworkChanged() => uiSink?.Recovery != null && uiSink.NetworkRevision != uiSink.Recovery.Revision;
+        void RetryNetwork(int delayMs = 0)
+        {
+            if (uiSink?.Recovery != null) uiSink.RetryDelayMs = Math.Max(0, delayMs);
+        }
         if (fileTransferOnly && !sameAccountConnect)
             return (false, Tr("FileTransfer_ChannelUnavailable", "Unable to open the file channel."));
         // NOTE: this used to refuse while the local device was being controlled by someone else.
@@ -1201,8 +1213,9 @@ public sealed partial class P2PCoordinator : IDisposable
             return (false, Tr("Conn_EmptyCode", "Please enter an access code"));
         }
 
-        if (_signaling.State != SignalingConnectionState.Connected)
+        if (_signaling.State != SignalingConnectionState.Connected || (recovering && !_signaling.IsTransportRegistered))
         {
+            RetryNetwork();
             return (false, Tr("Conn_Offline", "Device is offline; please check network connection or server URL"));
         }
 
@@ -1243,6 +1256,7 @@ public sealed partial class P2PCoordinator : IDisposable
         int activeCooldownMs = RemainingConnectCooldownMs;
         if (!fileTransferOnly && activeCooldownMs > 0)
         {
+            RetryNetwork(activeCooldownMs);
             int waitSeconds = Math.Max(1, (int)Math.Ceiling(activeCooldownMs / 1000.0));
             return (false, Tr("Conn_CooldownWait", "Please wait {0}s before connecting again", waitSeconds));
         }
@@ -1251,11 +1265,16 @@ public sealed partial class P2PCoordinator : IDisposable
         byte[] audioSessionToken = DeriveAudioSessionToken(sessionToken);
         string sessionId = Convert.ToHexString(sessionToken);
         var connectionMode = _settings.Settings.ConnectionMode;
-        bool relayOnly = !fileTransferOnly && connectionMode == RemoteConnectionMode.RelayOnly;
+        bool relayOnly = !fileTransferOnly && (connectionMode == RemoteConnectionMode.RelayOnly ||
+            (recovering && uiSink?.Recovery?.RelayPinned == true && connectionMode == RemoteConnectionMode.Auto &&
+             _settings.Settings.AutomaticRelayFallback));
         // "Direct only" must not punch through NAT, and neither punch-only nor direct-only may
         // silently fall back to the cloud relay.
         bool punchEnabled = fileTransferOnly || connectionMode != RemoteConnectionMode.DirectOnly;
-        bool relayFallbackAllowed = !fileTransferOnly && (connectionMode is RemoteConnectionMode.Auto or RemoteConnectionMode.RelayOnly);
+        bool allowRecoveryRelay = !recovering || relayOnly ||
+            (_settings.Settings.AutomaticRelayFallback && connectionMode == RemoteConnectionMode.Auto);
+        bool relayFallbackAllowed = !fileTransferOnly && allowRecoveryRelay &&
+            (connectionMode is RemoteConnectionMode.Auto or RemoteConnectionMode.RelayOnly);
         _log.Info($"Connecting with method {connectionMode} (punch={punchEnabled}, relayFallback={relayFallbackAllowed})");
 
         // Punch-only and direct-only keep their promise for 35 seconds; if the session still
@@ -1371,9 +1390,11 @@ public sealed partial class P2PCoordinator : IDisposable
 
 
                 var (stunHost, stunPort) = relayOnly ? (null, (ushort)0) : GetStunEndpoint();
-                preTransportTask = Task.Run(() => CreateSessionTransport(stunHost, stunPort));
+                bool interfaceOnly = !relayOnly && !punchEnabled;
+                preTransportTask = Task.Run(() => CreateSessionTransport(stunHost, stunPort, interfaceOnly));
 
                 ct.ThrowIfCancellationRequested();
+                if (!fileTransferOnly) PrepareVideoAdapter(_settings.Settings.PreferredDecoderGpuId);
                 requestSent = true;
                 await _signaling.SendConnectRequestAsync(
                     sessionId,
@@ -1396,6 +1417,7 @@ public sealed partial class P2PCoordinator : IDisposable
 
                 (bool rejected, string rejectMsg) FormatReject(ConnectRejectEventArgs rej)
                 {
+                    if (recovering && rej.Code == "HOST_BUSY") RetryNetwork();
                     if (fileTransferOnly && rej.Code == "FILE_TRANSFER_P2P_REQUIRED")
                         return (true, FileWorkspaceP2pFailure());
                     if (rej.Code == "FILE_TRANSFER_NOT_ALLOWED")
@@ -1428,11 +1450,13 @@ public sealed partial class P2PCoordinator : IDisposable
                             case OsmiumErrorCode.ConnectCooldown:
                             {
                                 int cdMs = rej.CooldownMs > 0 ? rej.CooldownMs : RemainingConnectCooldownMs;
+                                if (recovering || NetworkChanged()) RetryNetwork(cdMs);
                                 int waitSeconds = Math.Max(1, (int)Math.Ceiling(Math.Max(1000, cdMs) / 1000.0));
                                 return (true,
                                     Tr("Conn_CooldownWait", "Please wait {0}s before connecting again", waitSeconds));
                             }
                             case OsmiumErrorCode.DeviceOffline:
+                                if (recovering || NetworkChanged()) RetryNetwork();
                                 return (true, Tr("Conn_TargetOffline", "Target device is currently offline"));
                             case OsmiumErrorCode.RemoteDisabled:
                                 return (true, RemoteDisabledMessage());
@@ -1608,6 +1632,7 @@ public sealed partial class P2PCoordinator : IDisposable
 
                 if (transport == IntPtr.Zero)
                 {
+                    RetryNetwork();
                     return (false, Tr("Conn_BindFailed", "Unable to bind local UDP transport port"));
                 }
                 bool automaticVideoRecovery = connectionMode == RemoteConnectionMode.Auto && !relayOnly;
@@ -1635,6 +1660,7 @@ public sealed partial class P2PCoordinator : IDisposable
                         Convert.ToBase64String(challenge.BoundAuth || fileTransferOnly ? BindSignalingAuthTag(aesKey, authTag) : authTag),
                         advertisedCandidatesJson, ct, fileWorkspace: fileTransferOnly))
                 {
+                    RetryNetwork();
                     return (false,
                         Tr("Conn_Offline", "Device is offline; please check network connection or server URL"));
                 }
@@ -1664,6 +1690,7 @@ public sealed partial class P2PCoordinator : IDisposable
                                     advertisedCandidatesJson,
                                     ct: ct, fileWorkspace: fileTransferOnly))
                             {
+                                RetryNetwork();
                                 return (false,
                                     Tr("Conn_Offline",
                                         "Device is offline; please check network connection or server URL"));
@@ -1684,11 +1711,17 @@ public sealed partial class P2PCoordinator : IDisposable
                     }
                     catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                     {
+                        RetryNetwork();
                         return (false, Tr("Conn_BridgeTimeout", "Timed out establishing connection bridge"));
                     }
                 }
 
                 NativeMethods.Osmium_SetNatPunchConservative(_settings.Settings.ConservativeNatPunch ? 1 : 0);
+                if (NetworkChanged())
+                {
+                    RetryNetwork();
+                    return (false, Tr("Conn_ReconnectingNetwork", "Reconnecting..."));
+                }
                 NativeMethods.Osmium_SetTransportPunchHint(transport, bridge.PunchDelayMs,
                     bridge.SamePublicNetwork ? 1 : 0);
                 // "Direct only" also refuses the peer's punch-dependent endpoints, otherwise
@@ -1796,7 +1829,8 @@ public sealed partial class P2PCoordinator : IDisposable
 
                 async Task<bool> SwitchToCloudRelayAsync()
                 {
-                    if (NativeMethods.Osmium_GetTransportRoute(transport) == 1) return false;
+                    if (NetworkChanged()) return false;
+                    if (!allowRecoveryRelay || NativeMethods.Osmium_GetTransportRoute(transport) == 1) return false;
                     relayAttempted = true;
 
                     RelayFallbackEventArgs? allocation = null;
@@ -1860,9 +1894,22 @@ public sealed partial class P2PCoordinator : IDisposable
 
                 bool connected = await TryDirectVideoAsync();
                 if (fileTransferOnly && (!connected || !IsFileWorkspaceP2p(transport)))
+                {
+                    if (recovering || NetworkChanged()) RetryNetwork();
                     return (false, FileWorkspaceP2pFailure());
+                }
                 if (!connected)
                 {
+                    if (NetworkChanged())
+                    {
+                        RetryNetwork();
+                        return (false, ConnectionFailure());
+                    }
+                    if (!allowRecoveryRelay)
+                    {
+                        RetryNetwork();
+                        return (false, ConnectionFailure());
+                    }
                     if (!relayFallbackAllowed)
                     {
                         string directState =
@@ -1885,6 +1932,7 @@ public sealed partial class P2PCoordinator : IDisposable
 
                 if (!connected)
                 {
+                    RetryNetwork();
                     return (false, ConnectionFailure());
                 }
 
@@ -1952,7 +2000,11 @@ public sealed partial class P2PCoordinator : IDisposable
                     }
                 }
 
-                if (relayAttempted && transportRoute != 4) return (false, ConnectionFailure());
+                if (relayAttempted && transportRoute != 4)
+                {
+                    RetryNetwork();
+                    return (false, ConnectionFailure());
+                }
                 if (authRes == -1)
                 {
                     return (false, Tr("Conn_InvalidCode", "Incorrect access code"));
@@ -1960,6 +2012,7 @@ public sealed partial class P2PCoordinator : IDisposable
 
                 if (authRes == 0)
                 {
+                    RetryNetwork();
                     return (false, fileTransferOnly ? FileWorkspaceP2pFailure() : Tr("Conn_AuthTimeout", "Verification timed out"));
                 }
 
@@ -1971,6 +2024,11 @@ public sealed partial class P2PCoordinator : IDisposable
                         using var data = CreateFileWorkspaceChannel(transport, controller: true);
                         using var workspace = new FileWorkspace(data, () => true, () => true, () => true);
                         using var sharing = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                        long started = Environment.TickCount64;
+                        lock (_clientLock)
+                        {
+                            if (_clientSessions.TryGetValue(sessionId, out var fileState)) fileState.Transport = transport;
+                        }
                         var pump = PumpFileWorkspaceAsync(transport, data, () => true, sharing.Token);
                         try
                         {
@@ -1978,6 +2036,11 @@ public sealed partial class P2PCoordinator : IDisposable
                             await Task.WhenAny(page, pump);
                             await sharing.CancelAsync();
                             await Task.WhenAll(page, pump);
+                            if (await pump && !ct.IsCancellationRequested)
+                            {
+                                if (Environment.TickCount64 - started >= 30000) uiSink?.Recovery?.Stable();
+                                RetryNetwork();
+                            }
                         }
                         finally
                         {
@@ -2219,10 +2282,13 @@ public sealed partial class P2PCoordinator : IDisposable
         }
         catch (OperationCanceledException)
         {
+            if (!ct.IsCancellationRequested) RetryNetwork();
             return (false, Tr("Conn_Timeout", "Connection timed out or canceled"));
         }
         catch (Exception ex)
         {
+            if (ex is IOException or System.Net.WebSockets.WebSocketException or System.Net.Sockets.SocketException)
+                RetryNetwork();
             _log.Error($"ConnectToRemoteAsync error: {ex}");
             return (false, ex.Message);
         }
@@ -2251,7 +2317,9 @@ public sealed partial class P2PCoordinator : IDisposable
             bool noMoreClientSessions;
             lock (_clientLock)
             {
-                _clientSessions.Remove(sessionId);
+                if (_clientSessions.Remove(sessionId, out var finished) && finished.PeerInterrupted &&
+                    !finished.LocalEnded && (fileTransferOnly || !launchedSessionHandledEnd))
+                    RetryNetwork();
                 noMoreClientSessions = _clientSessions.Count == 0;
             }
 

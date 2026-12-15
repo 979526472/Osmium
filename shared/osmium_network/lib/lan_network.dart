@@ -6,7 +6,8 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
-import 'package:osmium_mobile/services/engine/native_bindings.dart';
+
+import 'lan_native.dart';
 
 enum LanError {
   address,
@@ -59,10 +60,8 @@ class LanNetwork {
   static Uint8List randomBytes(int count) =>
       Uint8List.fromList(List.generate(count, (_) => _random.nextInt(256)));
 
-  static String hex(List<int> bytes) => bytes
-      .map((b) => b.toRadixString(16).padLeft(2, '0'))
-      .join()
-      .toUpperCase();
+  static String hex(List<int> bytes) =>
+      bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join().toUpperCase();
 
   static Uint8List encodeName(String name) {
     final bytes = <int>[];
@@ -79,15 +78,12 @@ class LanNetwork {
     return utf8.decode(encodeName(utf8.decode(bytes)));
   }
 
-  static int number(InternetAddress address) =>
-      ByteData.sublistView(address.rawAddress).getUint32(0);
+  static int number(InternetAddress address) => ByteData.sublistView(address.rawAddress).getUint32(0);
 
-  static InternetAddress addressOf(int ip) => InternetAddress.fromRawAddress(
-    (ByteData(4)..setUint32(0, ip)).buffer.asUint8List(),
-  );
+  static InternetAddress addressOf(int ip) =>
+      InternetAddress.fromRawAddress((ByteData(4)..setUint32(0, ip)).buffer.asUint8List());
 
-  static bool _private(int ip) =>
-      ip >> 24 == 10 || ip >> 20 == 0xac1 || ip >> 16 == 0xc0a8;
+  static bool _private(int ip) => ip >> 24 == 10 || ip >> 20 == 0xac1 || ip >> 16 == 0xc0a8;
 
   bool reaches(int ip) =>
       _private(ip) &&
@@ -98,17 +94,14 @@ class LanNetwork {
   static List<LanNetwork> interfaces() {
     final data = calloc<Uint8>(128);
     try {
-      final count = NativeBindings.tryLoad()?.lanInterfaces(data, 128) ?? 0;
+      final count = LanNative.interfaces(data, 128);
       final buffer = ByteData.sublistView(data.asTypedList(128));
       final result = <LanNetwork>[];
       for (var i = 0; i < count && i < 16; ++i) {
         final local = buffer.getUint32(i * 8);
         final mask = buffer.getUint32(i * 8 + 4);
         final suffix = 0xffffffff ^ mask;
-        if (_private(local) &&
-            mask != 0 &&
-            suffix != 0 &&
-            (suffix & (suffix + 1)) == 0) {
+        if (_private(local) && mask != 0 && suffix != 0 && (suffix & (suffix + 1)) == 0) {
           result.add(LanNetwork(local, mask));
         }
       }
@@ -119,32 +112,47 @@ class LanNetwork {
   }
 
   static (LanNetwork, InternetAddress) endpoint(String address, int port) {
+    final (networks, target) = candidates(address, port);
+    return (networks.first, target);
+  }
+
+  static (List<LanNetwork>, InternetAddress) candidates(String address, int port) {
     if (port < 1024 || port > 65535 || address.length > 15) {
       throw LanError.address;
     }
     final target = InternetAddress.tryParse(address);
-    if (target == null ||
-        target.type != InternetAddressType.IPv4 ||
-        target.address != address) {
+    if (target == null || target.type != InternetAddressType.IPv4 || target.address != address) {
       throw LanError.address;
     }
     final networks = interfaces();
     final ip = number(target);
     if (networks.any((n) => n.local == ip)) throw LanError.address;
-    return (
-      networks.firstWhere(
-        (n) => n.reaches(ip),
-        orElse: () => throw LanError.address,
-      ),
-      target,
-    );
+    final seen = <int>{};
+    final matches = networks.where((n) => n.reaches(ip) && seen.add(n.local)).toList();
+    if (matches.isEmpty) throw LanError.address;
+    return (matches, target);
   }
 
-  static LanPeer? parseReply(
-    Datagram packet,
-    Uint8List query,
-    List<LanNetwork> networks,
-  ) {
+  static Uint8List? discoveryResponse(Datagram query, Uint8List fingerprint, String name) {
+    final data = query.data;
+    if (query.port < 1024 || data.length != _packetSize || data[8] != 1 || fingerprint.length != 32) {
+      return null;
+    }
+    for (var i = 0; i < _magic.length; i++) {
+      if (data[i] != _magic[i]) return null;
+    }
+    final encoded = encodeName(name);
+    return Uint8List(_packetSize)
+      ..setRange(0, 25, data)
+      ..[8] = 2
+      ..setAll(25, fingerprint)
+      ..[57] = port >> 8
+      ..[58] = port & 255
+      ..[59] = encoded.length
+      ..setAll(60, encoded);
+  }
+
+  static LanPeer? parseReply(Datagram packet, Uint8List query, List<LanNetwork> networks) {
     final data = packet.data;
     if (query.length != _packetSize ||
         data.length != _packetSize ||
@@ -154,8 +162,7 @@ class LanNetwork {
       return null;
     }
     final ip = number(packet.address);
-    if (!networks.any((net) => net.reaches(ip)) ||
-        networks.any((net) => net.local == ip)) {
+    if (!networks.any((net) => net.reaches(ip)) || networks.any((net) => net.local == ip)) {
       return null;
     }
     for (var i = 0; i < 25; i++) {
@@ -165,69 +172,63 @@ class LanNetwork {
     if (tcpPort < 1024 || data[59] == 0 || data[59] > 64) return null;
     try {
       final name = decodeName(data.sublist(60, 60 + data[59]));
-      return LanPeer(
-        hex(data.sublist(25, 57)),
-        name,
-        packet.address.address,
-        tcpPort,
-      );
+      return LanPeer(hex(data.sublist(25, 57)), name, packet.address.address, tcpPort);
     } on FormatException {
       return null;
     }
   }
 
-  static Future<List<LanPeer>> discover() async {
+  static Future<List<LanPeer>> discover({String? untilFingerprint}) async {
     final networks = interfaces();
     if (networks.isEmpty) throw LanError.address;
-    final query = Uint8List(_packetSize)
-      ..setAll(0, _magic)
-      ..[8] = 1
-      ..setAll(9, randomBytes(16));
     final peers = <String, LanPeer>{};
-    final socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
     final done = Completer<void>();
     void finish() {
       if (!done.isCompleted) done.complete();
     }
 
     var remaining = 128;
-    final sub = socket.listen(
-      (event) {
-        if (event != RawSocketEvent.read || done.isCompleted) return;
-        while (!done.isCompleted) {
-          final packet = socket.receive();
-          if (packet == null) return;
-          if (--remaining == 0) finish();
-          final peer = parseReply(packet, query, networks);
-          if (peer == null) continue;
-          peers.putIfAbsent(peer.fingerprint, () => peer);
-          if (peers.length == limit) finish();
-        }
-      },
-      onError: (Object _) => finish(),
-      onDone: finish,
-    );
+    Future<void> searchOn(LanNetwork network) async {
+      if (network.mask == 0xfffffffe) return;
+      RawDatagramSocket? socket;
+      StreamSubscription<RawSocketEvent>? sub;
+      try {
+        final bound = socket = await RawDatagramSocket.bind(network.localAddress, 0);
+        if (done.isCompleted) return;
+        final query = Uint8List(_packetSize)
+          ..setAll(0, _magic)
+          ..[8] = 1
+          ..setAll(9, randomBytes(16));
+        bound.writeEventsEnabled = false;
+        bound.broadcastEnabled = true;
+        sub = bound.listen((event) {
+          if (event != RawSocketEvent.read) return;
+          while (!done.isCompleted) {
+            final packet = bound.receive();
+            if (packet == null) return;
+            if (--remaining == 0) finish();
+            final peer = parseReply(packet, query, networks);
+            if (peer == null || !network.reaches(number(packet.address))) continue;
+            peers.putIfAbsent(peer.fingerprint, () => peer);
+            if (peers.length == limit || peer.fingerprint == untilFingerprint) finish();
+          }
+        }, onError: (Object _) {}, cancelOnError: true);
+        bound.send(query, addressOf(network.broadcast), port);
+        await done.future;
+      } on SocketException {
+        return;
+      } finally {
+        socket?.close();
+        await sub?.cancel();
+      }
+    }
+
     final timer = Timer(const Duration(milliseconds: 1800), finish);
     try {
-      socket.writeEventsEnabled = false;
-      socket.broadcastEnabled = true;
-      for (final ip
-          in networks
-              .where((n) => n.mask != 0xfffffffe)
-              .map((n) => n.broadcast)
-              .toSet()) {
-        try {
-          socket.send(query, addressOf(ip), port);
-        } on SocketException {
-          continue;
-        }
-      }
-      await done.future;
+      await Future.wait(networks.map(searchOn));
       return peers.values.toList();
     } finally {
       timer.cancel();
-      socket.close();
-      await sub.cancel();
     }
   }
 }

@@ -45,6 +45,7 @@ namespace osmium
             const std::string& preferredGpuId = {});
 
         void Shutdown();
+        void ReopenOnKeyframe() { m_NeedsKeyframe = true; m_ReopenOnKeyframe = true; }
 
         void OnWindowResized(int width, int height, float dpiScale = 1.0f);
         // True only when a cached frame reaches the swap chain for the first time.
@@ -153,6 +154,7 @@ namespace osmium
 
         std::vector<RenderDeviceCandidate> BuildRenderDeviceCandidates() const;
         bool CreateD3DDeviceForCandidate(const RenderDeviceCandidate& cand, bool requireVideoSupport);
+        bool m_ReopenOnKeyframe = false;
         void ResetD3DDeviceResources();
         bool InitD3D11Hwnd(HWND hwnd);
         bool InitD3D11Composition(IUnknown* panelUnk);

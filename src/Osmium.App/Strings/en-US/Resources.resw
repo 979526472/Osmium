@@ -369,6 +369,10 @@
   <data name="Conn_VersionTimeout" xml:space="preserve"><value>Version compatibility check timed out</value></data>
   <data name="Conn_BridgeTimeout" xml:space="preserve"><value>Timed out establishing connection bridge</value></data>
   <data name="Conn_Punching" xml:space="preserve"><value>Establishing direct channel...</value></data>
+  <data name="Conn_RecoveryElapsed" xml:space="preserve"><value>Reconnecting, {0}s elapsed</value></data>
+  <data name="Conn_ResumeInterrupted" xml:space="preserve"><value>Resume interrupted connection - {0}</value></data>
+  <data name="Conn_ReconnectingNetwork" xml:space="preserve"><value>Connection lost. Reconnecting…</value></data>
+  <data name="Conn_WaitForPairedLan" xml:space="preserve"><value>Waiting for the paired device to return to the local network…</value></data>
   <data name="Conn_PunchFailed" xml:space="preserve"><value>Failed to establish connection (direct and cloud relay unavailable)</value></data>
   <data name="Conn_VerifyingDirect" xml:space="preserve"><value>Direct channel active, verifying access code...</value></data>
   <data name="Conn_InvalidCode" xml:space="preserve"><value>Incorrect access code</value></data>
@@ -1391,8 +1395,8 @@
   <data name="Lan_HostDisabled" xml:space="preserve"><value>Off</value></data>
   <data name="Lan_ListenPort" xml:space="preserve"><value>Local listening port</value></data>
   <data name="Lan_ApplyPort" xml:space="preserve"><value>Apply port</value></data>
-  <data name="Lan_OpenPairing" xml:space="preserve"><value>Allow a new pairing</value></data>
-  <data name="Lan_PairingWindowOpen" xml:space="preserve"><value>Waiting for a new pairing for up to 90 seconds</value></data>
+  <data name="Lan_HostOffHint" xml:space="preserve"><value>Enable LAN control to let devices on the same network discover this computer and request pairing.</value></data>
+  <data name="Lan_HostPairingHint" xml:space="preserve"><value>New pairing requests appear automatically. Check the code before allowing a device.</value></data>
   <data name="Lan_HostControlDisabled" xml:space="preserve"><value>Incoming remote control is turned off on this PC</value></data>
   <data name="Lan_ManualTitle" xml:space="preserve"><value>Find a device manually</value></data>
   <data name="Lan_HostAddress" xml:space="preserve"><value>Host local IPv4 address</value></data>
@@ -1409,14 +1413,14 @@
   <data name="Lan_ControllerOnlyHint" xml:space="preserve"><value>This device can control this PC. It is not available as a host.</value></data>
   <data name="Lan_HostUnavailable" xml:space="preserve"><value>This device is offline or LAN control is disabled.</value></data>
   <data name="Lan_Pair" xml:space="preserve"><value>Pair</value></data>
-  <data name="Lan_PairHint" xml:space="preserve"><value>Enable local network access and allow a new pairing on the host, then compare the codes on both PCs</value></data>
+  <data name="Lan_PairHint" xml:space="preserve"><value>Select Pair, then verify the code and approve on the remote computer.</value></data>
   <data name="Lan_Forget" xml:space="preserve"><value>Forget pairing</value></data>
   <data name="Lan_Revoke" xml:space="preserve"><value>Revoke access</value></data>
   <data name="Lan_ForgetPromptFmt" xml:space="preserve"><value>Remove the pairing with {0}? A new pairing will be required to connect again.</value></data>
   <data name="Lan_PairTitle" xml:space="preserve"><value>Local network pairing</value></data>
-  <data name="Lan_MatchingCodes" xml:space="preserve"><value>Codes match</value></data>
-  <data name="Lan_PairIncomingFmt" xml:space="preserve"><value>{0} ({1}) is requesting permission to control this PC. Compare the codes on both devices before approving.&#10;&#10;Pairing code {2}</value></data>
-  <data name="Lan_PairOutgoingFmt" xml:space="preserve"><value>Pairing with {0} ({1}). Compare the codes on both devices before approving.&#10;&#10;Pairing code {2}</value></data>
+  <data name="Lan_MatchingCodes" xml:space="preserve"><value>Codes match, allow pairing</value></data>
+  <data name="Lan_PairIncomingFmt" xml:space="preserve"><value>{0} ({1}) wants to pair for LAN access to this computer. Allow only if the controlling device shows the same code.&#10;&#10;Pairing code {2}</value></data>
+  <data name="Lan_PairOutgoingFmt" xml:space="preserve"><value>Waiting for {0} ({1}). Check the code on the remote computer and allow pairing there. Cancel if the codes differ.</value></data>
   <data name="Lan_AccessPromptFmt" xml:space="preserve"><value>Allow the paired device {0} ({1}) to control this PC over the local network?</value></data>
   <data name="Lan_ErrorAddress" xml:space="preserve"><value>Enter an IPv4 address on the local subnet and a valid port</value></data>
   <data name="Lan_ErrorBusy" xml:space="preserve"><value>A session or pairing request is already in progress</value></data>
@@ -1425,8 +1429,8 @@
   <data name="Lan_ErrorListenPort" xml:space="preserve"><value>Enter a listening port between 1024 and 65535</value></data>
   <data name="Lan_ErrorMedia" xml:space="preserve"><value>Could not establish an encrypted local stream</value></data>
   <data name="Lan_ErrorNotPaired" xml:space="preserve"><value>Pairing is missing or was revoked. Pair the devices again.</value></data>
-  <data name="Lan_ErrorPairDeclined" xml:space="preserve"><value>Both devices must approve the pairing</value></data>
-  <data name="Lan_ErrorPairingClosed" xml:space="preserve"><value>Allow a new pairing on the host first</value></data>
+  <data name="Lan_ErrorPairDeclined" xml:space="preserve"><value>Pairing was declined or canceled</value></data>
+  <data name="Lan_ErrorPairingClosed" xml:space="preserve"><value>This host requires manual pairing. Allow new pairings on that computer and retry, or update its client.</value></data>
   <data name="Lan_ErrorStorage" xml:space="preserve"><value>Could not read or save the local pairing records</value></data>
   <data name="Lan_ErrorTimeout" xml:space="preserve"><value>The local network request timed out</value></data>
   <data name="Lan_ErrorTrustFull" xml:space="preserve"><value>The pairing list is full. Remove an unused device to continue.</value></data>

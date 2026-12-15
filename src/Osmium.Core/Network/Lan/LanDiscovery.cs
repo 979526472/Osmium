@@ -47,7 +47,7 @@ internal static class LanDiscovery
     private const byte Query = 1;
     private const byte Reply = 2;
 
-    public static async Task<List<LanPeer>> SearchAsync(CancellationToken cancellation)
+    public static async Task<List<LanPeer>> SearchAsync(CancellationToken cancellation, string? untilFingerprint = null)
     {
         var networks = LanNetwork.GetInterfaces();
         var peers = new Dictionary<string, LanPeer>(StringComparer.Ordinal);
@@ -55,49 +55,54 @@ internal static class LanDiscovery
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         deadline.CancelAfter(ScanTimeoutMs);
-        using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp) { EnableBroadcast = true };
-        socket.Bind(new IPEndPoint(IPAddress.Any, 0));
-        var request = new byte[PacketBytes];
-        "OSMLAN01"u8.CopyTo(request);
-        request[KindOffset] = Query;
-        RandomNumberGenerator.Fill(request.AsSpan(NonceOffset, NonceBytes));
-        foreach (var broadcast in networks.Select(network => network.Broadcast).Distinct())
+        int remaining = MaxPacketsPerSearch;
+        async Task SearchOnAsync(LanNetwork.Interface network)
         {
-            if (broadcast.Equals(IPAddress.None)) continue;
+            if (network.Broadcast.Equals(IPAddress.None)) return;
             try
             {
-                await socket.SendToAsync(request.AsMemory(), SocketFlags.None, new IPEndPoint(broadcast, Port), deadline.Token)
-                    .ConfigureAwait(false);
+                using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp)
+                {
+                    EnableBroadcast = true
+                };
+                network.Bind(socket);
+                var request = new byte[PacketBytes];
+                "OSMLAN01"u8.CopyTo(request);
+                request[KindOffset] = Query;
+                RandomNumberGenerator.Fill(request.AsSpan(NonceOffset, NonceBytes));
+                await socket.SendToAsync(request.AsMemory(), SocketFlags.None,
+                    new IPEndPoint(network.Broadcast, Port), deadline.Token).ConfigureAwait(false);
+                var buffer = new byte[PacketBytes + 1];
+                var any = new IPEndPoint(IPAddress.Any, 0);
+                while (!deadline.IsCancellationRequested && Volatile.Read(ref remaining) > 0)
+                {
+                    var result = await ReceiveAsync(socket, buffer, any, deadline.Token).ConfigureAwait(false);
+                    int left = Interlocked.Decrement(ref remaining);
+                    if (left <= 0) deadline.Cancel();
+                    if (left < 0) return;
+                    if (result.ReceivedBytes != PacketBytes || result.RemoteEndPoint is not IPEndPoint source ||
+                        source.Port != Port || !network.Reaches(source.Address) ||
+                        networks.Any(n => n.Address.Equals(source.Address)) || !IsPacket(buffer, Reply) ||
+                        !buffer.AsSpan(NonceOffset, NonceBytes).SequenceEqual(request.AsSpan(NonceOffset, NonceBytes))) continue;
+
+                    var peer = ParseReply(buffer, source.Address);
+                    if (peer == null) continue;
+                    lock (peers)
+                    {
+                        if (peers.Count >= MaxResults) return;
+                        peers.TryAdd(peer.Fingerprint, peer);
+                        if (peers.Count < MaxResults && peer.Fingerprint != untilFingerprint) continue;
+                    }
+                    deadline.Cancel();
+                    break;
+                }
             }
-            catch (SocketException)
-            {
-            }
-            catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
-            {
-                return [];
-            }
+            catch (SocketException) { }
+            catch (OperationCanceledException) when (!cancellation.IsCancellationRequested) { }
         }
 
-        var buffer = new byte[PacketBytes + 1];
-        var any = new IPEndPoint(IPAddress.Any, 0);
-        try
-        {
-            for (int packets = 0; packets < MaxPacketsPerSearch && peers.Count < MaxResults; packets++)
-            {
-                var result = await ReceiveAsync(socket, buffer, any, deadline.Token).ConfigureAwait(false);
-                if (result.ReceivedBytes != PacketBytes || result.RemoteEndPoint is not IPEndPoint source ||
-                    source.Port != Port || networks.Any(network => network.Address.Equals(source.Address)) ||
-                    !networks.Any(network => network.Reaches(source.Address)) || !IsPacket(buffer, Reply) ||
-                    !buffer.AsSpan(NonceOffset, NonceBytes).SequenceEqual(request.AsSpan(NonceOffset, NonceBytes))) continue;
-
-                var peer = ParseReply(buffer, source.Address);
-                if (peer != null) peers.TryAdd(peer.Fingerprint, peer);
-            }
-        }
-        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
-        {
-        }
-
+        await Task.WhenAll(networks.Distinct().Select(SearchOnAsync)).ConfigureAwait(false);
+        cancellation.ThrowIfCancellationRequested();
         return peers.Values.ToList();
     }
 

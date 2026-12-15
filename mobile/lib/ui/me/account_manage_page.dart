@@ -1,7 +1,5 @@
 import 'dart:async';
-import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:osmium_message_center/osmium_message_center.dart';
 import 'package:flutter/services.dart';
@@ -13,11 +11,11 @@ import 'package:osmium_mobile/core/models/account_models.dart';
 import 'package:osmium_mobile/core/theme/osmium_motion.dart';
 import 'package:osmium_mobile/core/theme/osmium_theme.dart';
 import 'package:osmium_mobile/ui/shared/app_background.dart';
-import 'package:osmium_mobile/services/permissions/file_permission_service.dart';
 import 'package:osmium_mobile/state/app_controller.dart';
 import 'package:osmium_mobile/ui/auth/captcha_webview_page.dart';
-import 'package:osmium_mobile/ui/me/avatar_crop_page.dart';
+import 'package:osmium_mobile/ui/me/avatar_preview_page.dart';
 import 'package:osmium_mobile/ui/shared/home_widgets.dart';
+import 'package:osmium_mobile/ui/shared/miuix_dialogs.dart';
 import 'package:osmium_mobile/ui/shared/osmium_text_field.dart';
 import 'package:osmium_mobile/ui/shared/osmium_ui_kit.dart';
 import 'package:osmium_mobile/ui/widgets/osmium_motion_widgets.dart';
@@ -364,104 +362,43 @@ class _AccountManagePageState extends ConsumerState<AccountManagePage> {
     }
   }
 
-  Future<void> _pickAndUploadAvatar() async {
-    if (_avatarBusy) return;
-    if (!ref.read(appControllerProvider).isProfileComplete) return;
-    OsmiumHaptics.selection();
-    setState(() {
-      _avatarBusy = true;
-      _accountError = null;
-    });
-    try {
-      await FilePermissionService.ensureImagePickerAccess(
-        platformBridge: ref.read(platformBridgeProvider),
-      );
-      if (!mounted) return;
-      final result = await FilePicker.platform.pickFiles(
-        type: FileType.image,
-        withData: true,
-      );
-      if (!mounted || result == null || result.files.isEmpty) return;
-
-      final picked = result.files.first;
-      Uint8List? rawBytes = picked.bytes;
-      if ((rawBytes == null || rawBytes.isEmpty) &&
-          picked.path != null &&
-          picked.path!.isNotEmpty) {
-        rawBytes = await File(picked.path!).readAsBytes();
-      }
-      if (rawBytes == null || rawBytes.isEmpty) {
-        if (mounted) {
-          setState(
-            () => _accountError = context.l10n.couldnTReadTheSelectedImage,
-          );
-        }
-        return;
-      }
-
-      if (!mounted) return;
-      final croppedBytes = await showAvatarCropPage(
-        context: context,
-        imageBytes: rawBytes,
-      );
-      if (!mounted || croppedBytes == null || croppedBytes.isEmpty) return;
-
-      final dataUri = await ref
-          .read(platformBridgeProvider)
-          .compressAvatar(croppedBytes);
-      if (!mounted) return;
-      if (dataUri == null || dataUri.isEmpty) {
-        setState(
-          () => _accountError =
-              context.l10n.imageProcessingFailedTryADifferentImage,
-        );
-        return;
-      }
-
-      final res = await ref
-          .read(appControllerProvider)
-          .updateAccountProfile(avatarData: dataUri);
-      if (!mounted) return;
-      if (res.ok) {
-        OsmiumHaptics.confirm();
-        setState(() => _accountError = null);
-      } else {
-        setState(
-          () => _accountError = res.message.isNotEmpty
-              ? res.message
-              : context.l10n.couldnTUpdateTheAvatar,
-        );
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(() => _accountError = context.l10n.avatarUploadFailed);
-      }
-    } finally {
-      if (mounted) setState(() => _avatarBusy = false);
-    }
-  }
-
   Future<void> _clearAvatar() async {
-    if (_avatarBusy) return;
-    if (!ref.read(appControllerProvider).isProfileComplete) return;
-    OsmiumHaptics.confirm();
-    setState(() {
-      _avatarBusy = true;
-      _accountError = null;
-    });
+    final app = ref.read(appControllerProvider);
+    final scope = app.accountService.requestScope;
+    final avatar = app.account?.avatarData;
+    if (_avatarBusy || scope == null || avatar == null || !app.isProfileComplete) {
+      return;
+    }
+    setState(() => _avatarBusy = true);
     try {
-      final res = await ref
-          .read(appControllerProvider)
-          .updateAccountProfile(clearAvatar: true);
-      if (!mounted) return;
-      if (res.ok) {
-        setState(() => _accountError = null);
-      } else {
+      final confirmed = await showMiuixConfirmDialog(
+        context: context,
+        title: context.l10n.removeAvatar,
+        message: context.l10n.removeAvatarConfirm,
+        confirmLabel: context.l10n.remove,
+        destructive: true,
+      );
+      if (!confirmed ||
+          !mounted ||
+          app.accountService.requestScope != scope ||
+          app.account?.avatarData != avatar ||
+          !app.isProfileComplete) {
+        return;
+      }
+      OsmiumHaptics.confirm();
+      setState(() => _accountError = null);
+      final res = await app.updateAccountProfile(clearAvatar: true);
+      if (!mounted || app.accountService.requestScope != scope) return;
+      if (!res.ok) {
         setState(
           () => _accountError = res.message.isNotEmpty
               ? res.message
               : context.l10n.couldnTRemoveTheAvatar,
         );
+      }
+    } catch (_) {
+      if (mounted && app.accountService.requestScope == scope) {
+        setState(() => _accountError = context.l10n.couldnTRemoveTheAvatar);
       }
     } finally {
       if (mounted) setState(() => _avatarBusy = false);
@@ -1342,14 +1279,14 @@ class _AccountManagePageState extends ConsumerState<AccountManagePage> {
                           child: Column(
                             children: [
                               MobileListTile(
-                                icon: Icons.photo_camera_outlined,
-                                title: context.l10n.changeAvatar,
+                                icon: Icons.account_circle_outlined,
+                                title: context.l10n.avatarTitle,
                                 subtitle: acct.avatarReview.pending
                                     ? context.l10n.avatarReviewPending
                                     : acct.avatarReview.state == 'unavailable'
                                         ? context.l10n.avatarReviewUnavailable
                                         : null,
-                                enabled: !_avatarBusy && profileComplete && !acct.avatarReview.pending,
+                                enabled: !_avatarBusy,
                                 trailing: _avatarBusy
                                     ? const MiuixCircularProgressIndicator(
                                         size: 16,
@@ -1362,18 +1299,24 @@ class _AccountManagePageState extends ConsumerState<AccountManagePage> {
                                           dimension: acct.avatarReview.pending ? 52 : 32,
                                           child: ClipOval(
                                             child: avatarBytes != null
-                                                ? Image.memory(avatarBytes, fit: BoxFit.cover)
+                                                ? Image.memory(
+                                                    avatarBytes,
+                                                    fit: BoxFit.cover,
+                                                    errorBuilder: (_, _, _) =>
+                                                        const Icon(Icons.person_outline_rounded),
+                                                  )
                                                 : const Icon(Icons.person_outline_rounded),
                                           ),
                                         ),
                                       ),
-                                onTap: _pickAndUploadAvatar,
+                                onTap: () => showAvatarPreview(context, app),
                               ),
                               if (avatarBytes != null) ...[
                                 const MobileDivider(indent: 52),
                                 MobileListTile(
                                   icon: Icons.hide_image_outlined,
                                   title: context.l10n.removeAvatar,
+                                  danger: true,
                                   enabled: !_avatarBusy && profileComplete,
                                   onTap: _clearAvatar,
                                 ),

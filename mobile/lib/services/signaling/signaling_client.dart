@@ -1243,6 +1243,7 @@ class SignalingClient {
       if (relayOnly) 'relayOnly': true,
       'ltoken': ltoken.isNotEmpty ? ltoken : _ltoken,
       'sameAccountConnect': sameAccountConnect,
+      'requestedProfile': const {'audioMuxOnly': true},
       'viewOnly': viewOnly,
       'candidates': const <dynamic>[],
     };
