@@ -17,8 +17,7 @@ public sealed partial class P2PCoordinator
     private const int MaxLanClientSessions = 4;
     private LanHostSession? _lanHostSession;
 
-    private sealed record LanHostSession(string Fingerprint, CancellationTokenSource Lifetime,
-        OsmiumHostStatsDelegate Stats, OsmiumHostEndedDelegate Ended, OsmiumAuxDataDelegate AuxData);
+    private sealed record LanHostSession(string Fingerprint, CancellationTokenSource Lifetime);
 
     internal async Task RunLanControllerAsync(LanChannel channel, string hostName, Func<bool> isAuthorized, Action openingWindow,
         CancellationTokenSource lifetime, ClientConnectUiSink? uiSink = null)
@@ -163,6 +162,7 @@ public sealed partial class P2PCoordinator
         string sessionId = LanSessionPrefix + Guid.NewGuid().ToString("N");
         string peerId = LanSessionPrefix + channel.PeerFingerprint;
         var pending = new PendingIncomingPeer(peerId, false, lifetime);
+        await WaitForHostStopAsync(setup.Token).ConfigureAwait(false);
         bool reserved;
         lock (_clientLock)
         {
@@ -326,8 +326,9 @@ public sealed partial class P2PCoordinator
                     EffectiveAllowInputControl;
         }
 
-        var host = new LanHostSession(fingerprint, lifetime,
-            (in OsmiumHostStats stats) => RecordHostVideoStats(in stats),
+        var host = new LanHostSession(fingerprint, lifetime);
+        var callbackOwner = new HostCallbacks(
+            (in OsmiumHostStats stats) => RecordHostVideoStats(sessionId, in stats),
             (code, message) =>
             {
                 _ = Task.Run(() => StopHostSession(false, message, expectedSessionId: sessionId));
@@ -339,12 +340,7 @@ public sealed partial class P2PCoordinator
                 Marshal.Copy(data, copy, 0, length);
                 aux.HandleIncomingPacket(copy);
             });
-        var callbacks = new OsmiumHostCallbacks
-        {
-            OnStatsUpdated = Marshal.GetFunctionPointerForDelegate(host.Stats),
-            OnEnded = Marshal.GetFunctionPointerForDelegate(host.Ended),
-            OnAuxData = Marshal.GetFunctionPointerForDelegate(host.AuxData)
-        };
+        var callbacks = callbackOwner.ToNative();
 
         if (NativeMethods.Osmium_StartHostSession(transport, in config, in profile, in callbacks,
                 out var handle, fixedFrameRate: _settings.Settings.HostFixedFrameRate,
@@ -361,6 +357,7 @@ public sealed partial class P2PCoordinator
 
         if (config.AllowInputControl != 0) BindHostClipboard(aux, lan: true);
         _lanHostSession = host;
+        _hostCallbacks = callbackOwner;
         Volatile.Write(ref _hostAuxChannel, aux);
         _activeHostHandle = handle;
         _activeHostTransport = transport;

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
+import 'package:osmium_mobile/core/mobile_platform.dart';
 import 'package:osmium_mobile/services/update/mobile_update_service.dart';
 import 'package:osmium_mobile/ui/shared/miuix_dialogs.dart';
 
@@ -48,7 +49,9 @@ Future<bool> showMobileUpdateDialog(
                 const SizedBox(width: 12),
                 Expanded(
                   child: MiuixTextButton(
-                    Platform.isIOS
+                    isHarmonyOS
+                        ? ctx.l10n.downloadHap
+                        : Platform.isIOS
                         ? ctx.l10n.downloadIpa
                         : ctx.l10n.downloadApk,
                     onPressed: () => Navigator.of(ctx).pop(true),

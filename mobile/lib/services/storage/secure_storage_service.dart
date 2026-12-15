@@ -1,15 +1,16 @@
 import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:osmium_network/device_secrets.dart';
 
 import 'package:osmium_mobile/core/models/account_models.dart';
 
 class SecureStorageService {
   static const _kAccountSessionKey = 'osmium_account_session_v1';
 
-  final FlutterSecureStorage _storage = const FlutterSecureStorage(
+  static const _storage = DeviceSecrets(FlutterSecureStorage(
     aOptions: AndroidOptions(encryptedSharedPreferences: true),
-  );
+  ));
 
   Future<AccountSessionData?> loadAccountSession() async {
     try {

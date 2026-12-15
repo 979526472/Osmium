@@ -1069,6 +1069,7 @@ class _ClipboardStatus extends StatelessWidget {
           ClipboardTransferPhase.failed => l10n.clipboardTransferFailed,
           ClipboardTransferPhase.tooLarge => l10n.clipboardTooLargeToPaste,
           ClipboardTransferPhase.disabled => l10n.clipboardTransferDisabled,
+          ClipboardTransferPhase.hostDenied => l10n.clipboardHostDenied,
         };
         if (label == null) return const SizedBox.shrink();
         return IgnorePointer(

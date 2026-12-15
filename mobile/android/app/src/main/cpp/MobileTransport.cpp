@@ -2954,11 +2954,34 @@ namespace osmium::mobile
         const uint64_t lastMs = m_LastAuthRxMs.load(std::memory_order_relaxed);
         if (lastMs == 0 || nowMs < lastMs || nowMs - lastMs < kMigrationSilenceMs) return;
 
-        // A connected UDP socket pins the source address of the network it connected on and drops
-        // datagrams from any other source; AF_UNSPEC dissolves both.
+        std::lock_guard<std::mutex> lock(m_UpgradeMutex);
+        if (m_Closed.load() || m_ActiveSock.load() != sock || !m_UdpConnected.load()) return;
         sockaddr unspec{};
         unspec.sa_family = AF_UNSPEC;
-        if (::connect(sock, &unspec, sizeof(unspec)) != 0) return;
+        if (::connect(sock, &unspec, sizeof(unspec)) != 0)
+        {
+            // Darwin can return EAFNOSUPPORT after actually disconnecting UDP.
+            // Continuing to use send() on that socket fails with EDESTADDRREQ.
+            sockaddr_storage peer{};
+            socklen_t len = sizeof(peer);
+            if (::getpeername(sock, reinterpret_cast<sockaddr*>(&peer), &len) == 0 || errno != ENOTCONN) return;
+        }
+#if defined(__linux__)
+        // AF_UNSPEC can also release a port assigned by bind(..., 0). Reuse it
+        // before sendto() auto-binds to a port unknown to the peer.
+        sockaddr_storage local{};
+        socklen_t len = sizeof(local);
+        if (::getsockname(sock, reinterpret_cast<sockaddr*>(&local), &len) == 0)
+        {
+            auto& address = reinterpret_cast<sockaddr_in&>(local);
+            auto& address6 = reinterpret_cast<sockaddr_in6&>(local);
+            if (local.ss_family == AF_INET && !address.sin_port) address.sin_port = htons(m_LocalPort4);
+            else if (local.ss_family == AF_INET6 && !address6.sin6_port) address6.sin6_port = htons(m_LocalPort6);
+            else len = 0;
+            if (len && ::bind(sock, reinterpret_cast<const sockaddr*>(&local), len) != 0)
+                LOGW("Unable to retain UDP port for migration: %d", errno);
+        }
+#endif
         m_UdpConnected.store(false, std::memory_order_release);
         LOGW("Peer silent for %llums; direct path open for migration",
              static_cast<unsigned long long>(nowMs - lastMs));
@@ -2973,6 +2996,7 @@ namespace osmium::mobile
         {
             std::lock_guard<std::mutex> pl(m_PeerAddrMutex);
             if (from.ss_family != m_PeerAddr.ss_family) return;
+            if (m_QualityProbe && IsSameAddr(from, m_PeerAddr)) return;
             oldEp = SockAddrToString(m_PeerAddr);
             newEp = SockAddrToString(from);
             changed = (oldEp != newEp);
@@ -2996,6 +3020,9 @@ namespace osmium::mobile
                 }
             }
         }
+        // Keep probes unconnected until the first session packet. Disconnecting
+        // a UDP socket during handoff can release its verified ephemeral port.
+        if (m_QualityProbe) return;
         if (::connect(sock, reinterpret_cast<const sockaddr*>(&from), fromLen) == 0)
         {
             m_UdpConnected.store(true, std::memory_order_release);
@@ -3006,7 +3033,7 @@ namespace osmium::mobile
         }
     }
 
-    int MobileTransport::ReceiveEncrypted(std::vector<uint8_t>& outPlain, int timeoutMs, uint64_t* wireSequence)
+    int MobileTransport::ReceiveEncrypted(std::vector<uint8_t>& outPlain, int timeoutMs, uint64_t* wireSequence, MobileTransport* handoff)
     {
         if (wireSequence) *wireSequence = 0;
         if (m_Closed.load(std::memory_order_acquire)) return -1;
@@ -3162,6 +3189,21 @@ namespace osmium::mobile
 
             if (m_RelayMode.load(std::memory_order_acquire) ||
                 m_ActiveSock.load(std::memory_order_acquire) != activeSock) return 0;
+            // The peer may already be using the session key on this socket.
+            // Ignore its media without feeding it to the probe decoder or starving the standby timer.
+            if (handoff && static_cast<size_t>(n) != sizeof(proto::EncryptedFrameHeader) + sizeof(proto::P2pStandbyPayload))
+            {
+                if (static_cast<size_t>(n) == sizeof(proto::EncryptedFrameHeader) + sizeof(proto::P2pUpgradeHeader) &&
+                    (udpConn || from.ss_family == m_PeerAddr.ss_family) &&
+                    handoff->DecryptFrame(wireBuf, static_cast<size_t>(n), outPlain, false) &&
+                    relaypath::IsDirectCommit(outPlain, m_SessionToken))
+                {
+                    // Roaming may change the source port between the last echo and the commit.
+                    if (!udpConn) AdoptPeerAddress(activeSock, from, fromLen, true);
+                    return static_cast<int>(outPlain.size());
+                }
+                return 0;
+            }
             bool ok = m_EncryptionEnabled.load(std::memory_order_acquire)
                           ? DecryptFrame(wireBuf, static_cast<size_t>(n), outPlain, false)
                           : UnframePlaintext(wireBuf, static_cast<size_t>(n), outPlain, false);
@@ -3217,7 +3259,7 @@ namespace osmium::mobile
         proto::AuthRequestPayload req{};
         req.hdr.type = static_cast<uint8_t>(proto::AppPacketType::AuthRequest);
         req.hdr.flags = proto::kLocalPeerCaps | proto::kPeerCapGamepadRumble | proto::kPeerCapDirectRecovery;
-#if defined(__ANDROID__) || (defined(TARGET_OS_IOS) && TARGET_OS_IOS)
+#if defined(__ANDROID__) || defined(OSMIUM_OHOS_CLIENT) || (defined(TARGET_OS_IOS) && TARGET_OS_IOS)
         req.hdr.flags |= proto::kPeerCapSystemDisplaySettings;
 #endif
         if (authTag) std::memcpy(req.authTag, authTag, 32);
@@ -3284,7 +3326,7 @@ namespace osmium::mobile
             m_RecentReceivedSamples.load(std::memory_order_relaxed)) ? static_cast<int32_t>(GetPacketLossPercentX100()) : -1;
     }
 
-#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT)
+#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT) || defined(OSMIUM_OHOS_CLIENT)
     void MobileTransport::RequestIpv4StandbySwitch(bool enabled)
     {
         {
@@ -3317,7 +3359,7 @@ namespace osmium::mobile
         const auto round = m_ActiveUpgradeProbe && !m_ActiveUpgradeProbe->m_ProbeCancelled.load()
             ? m_ActiveIpv4ProbeRound : 0;
         const bool canProbeIpv4 = route == TransportRoute::PublicIPv6 &&
-            m_Ipv4StandbyEnabled.load(std::memory_order_acquire) && UsesPersistentRoutes() &&
+            m_Ipv4StandbyEnabled.load(std::memory_order_acquire) && CanStartProbe(false) &&
             (GetPeerCaps() & proto::kPeerCapAdaptiveRoute) != 0 &&
             m_UpgradeEnabled && !m_UpgradeStop && !m_UpgradeDeclined;
         const bool ipv4Verified = canProbeIpv4 && round != 0 &&
@@ -3404,7 +3446,7 @@ namespace osmium::mobile
     void MobileTransport::MaybeStartUpgradeLoop()
     {
         if (m_Closed.load(std::memory_order_acquire) || IsLanPath()) return;
-        if (!m_RelayMode.load(std::memory_order_acquire) && !UsesPersistentRoutes()) return;
+        if (!CanStartProbe(m_RelayMode.load(std::memory_order_acquire))) return;
         if (m_LocalRole != proto::PeerRole::Client) return;
         if ((GetPeerCaps() & proto::kPeerCapAdaptiveRoute) == 0) return;
 
@@ -3543,18 +3585,20 @@ namespace osmium::mobile
     bool MobileTransport::WaitForAlternateDirect(MobileTransport& probe, int32_t fromRoute)
     {
         const bool readyToLeaveRelay = fromRoute == static_cast<int32_t>(TransportRoute::CloudRelay);
+        if (!CanStartProbe(readyToLeaveRelay)) return false;
         const bool shouldPromote = relaypath::HoldDirectStandby(
             [] { return NowMillis(); },
-            [&](bool ready)
+            [&](const proto::P2pStandbyPayload& packet)
             {
-                proto::P2pStandbyPayload packet{};
-                packet.ready = ready;
                 probe.SendRawEncrypted(proto::AppPacketType::P2pPathProbe, &packet, sizeof(packet));
             },
-            [&](std::vector<uint8_t>& received) { return probe.ReceiveEncrypted(received, 40); },
+            [&](std::vector<uint8_t>& received, bool switching)
+            {
+                return probe.ReceiveEncrypted(received, 40, nullptr, switching ? this : nullptr);
+            },
             [&]
             {
-#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT)
+#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT) || defined(OSMIUM_OHOS_CLIENT)
                 if (fromRoute == static_cast<int32_t>(TransportRoute::PublicIPv6) &&
                     m_Ipv4StandbySwitchRequested.load(std::memory_order_relaxed)) return true;
 #endif
@@ -3563,7 +3607,8 @@ namespace osmium::mobile
             },
             [&] { return !m_Closed.load(std::memory_order_acquire) &&
                          !probe.m_ProbeCancelled.load() && GetRoute() == fromRoute; },
-            [&](uint64_t seen) { m_DirectStandbyRxMs.store(seen, std::memory_order_relaxed); });
+            [&](uint64_t seen) { m_DirectStandbyRxMs.store(seen, std::memory_order_relaxed); },
+            readyToLeaveRelay ? nullptr : probe.m_SessionToken, m_StandbyPolicy);
         m_DirectStandbyRxMs.store(0, std::memory_order_relaxed);
         return shouldPromote;
     }
@@ -3612,7 +3657,7 @@ namespace osmium::mobile
             !m_AutomaticRelayFallback.load(std::memory_order_acquire)) return;
 
         const auto lastDirect = m_LastAuthRxMs.load(std::memory_order_relaxed);
-#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT)
+#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT) || defined(OSMIUM_OHOS_CLIENT)
         if ((GetPeerCaps() & proto::kPeerCapDirectRecovery) != 0 &&
             (ManagesDirectRecovery() || m_ReceivingVideo.load(std::memory_order_relaxed))) return;
 #endif
@@ -3638,7 +3683,7 @@ namespace osmium::mobile
             std::lock_guard<std::mutex> lock(m_UpgradeMutex);
             if (IsLanPath() || m_RelayMode.load(std::memory_order_acquire) ||
                 m_DirectPromotedAt.load(std::memory_order_acquire) == 0 || epoch != m_RelayEpoch.load(std::memory_order_acquire)) return;
-#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT)
+#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT) || defined(OSMIUM_OHOS_CLIENT)
             const bool useCycleBudget = !ManagesDirectRecovery();
 #else
             const bool useCycleBudget = true;
@@ -3699,7 +3744,7 @@ namespace osmium::mobile
 
     bool MobileTransport::PromoteFromProbeTransport(MobileTransport& probe, int32_t fromRoute, uint16_t round)
     {
-        std::lock_guard<std::mutex> lock(m_UpgradeMutex);
+        std::unique_lock<std::mutex> lock(m_UpgradeMutex);
         if (m_UpgradeDeclined || m_UpgradeStop || m_Closed.load(std::memory_order_acquire) || IsLanPath() ||
             probe.m_ProbeCancelled.load(std::memory_order_acquire) ||
             (m_RelayPreferred && fromRoute == static_cast<int32_t>(TransportRoute::CloudRelay)) ||
@@ -3715,13 +3760,6 @@ namespace osmium::mobile
         portmap::PortMapResult wonPortMap;
         int wonSock = probe.DetachWinningDirectSocket(peerAddr, peerLen, wonRoute, wonLocalPort, wonPortMap);
         if (wonSock < 0) return false;
-
-
-        {
-            sockaddr none{};
-            none.sa_family = AF_UNSPEC;
-            ::connect(wonSock, &none, sizeof(none));
-        }
 
         {
             std::lock_guard<std::mutex> pl(m_PeerAddrMutex);
@@ -3742,7 +3780,7 @@ namespace osmium::mobile
         }
         if (m_PortMap.mapped) portmap::UnmapUdp(m_PortMap);
         m_PortMap = wonPortMap;
-        m_UdpConnected.store(false, std::memory_order_release);
+        m_UdpConnected.store(probe.m_UdpConnected.load(), std::memory_order_release);
         m_LastAuthRxMs.store(NowMillis(), std::memory_order_relaxed);
         m_ActiveSock.store(wonSock, std::memory_order_release);
         const auto now = NowMillis();
@@ -3767,12 +3805,27 @@ namespace osmium::mobile
             StartKcp();
         }
 
-
         proto::PingPongPayload ping{};
         ping.hdr.type = static_cast<uint8_t>(proto::AppPacketType::Ping);
         ping.timestampUs = NowMicros();
         SendRawEncrypted(proto::AppPacketType::Ping, &ping, sizeof(ping));
         SendRawEncrypted(proto::AppPacketType::Ping, &ping, sizeof(ping));
+
+        if (UsesPersistentRoutes() && fromRoute != static_cast<int32_t>(TransportRoute::CloudRelay))
+        {
+            relaypath::AnnounceDirectCommit(round, probe.m_SessionToken,
+                [&](const proto::P2pUpgradeHeader& commit)
+                {
+                    SendRawEncrypted(proto::AppPacketType::P2pUpgradeControl, &commit, sizeof(commit));
+                },
+                [&](unsigned ms)
+                {
+                    return m_UpgradeCv.wait_for(lock, std::chrono::milliseconds(ms), [&] {
+                        return m_UpgradeStop || m_Closed.load() || m_RelayMode.load() ||
+                            m_ActiveSock.load() != wonSock || m_LastAuthRxMs.load() > now;
+                    });
+                });
+        }
 
         const char* routeLabel = wonRoute == 1
                                      ? "LAN-IPv4 Direct"
@@ -3846,7 +3899,7 @@ namespace osmium::mobile
         {
             const int32_t fromRoute = GetRoute();
             const bool fromRelay = fromRoute == static_cast<int32_t>(TransportRoute::CloudRelay);
-            if (hdr->roundId == 0 || (!fromRelay && !UsesPersistentRoutes())) return;
+            if (hdr->roundId == 0 || !CanStartProbe(fromRelay)) return;
             std::string stunHost;
             uint16_t stunPort = 0;
             std::thread oldHostTh;
@@ -3979,13 +4032,14 @@ namespace osmium::mobile
                 std::unique_lock<std::mutex> lock(m_UpgradeMutex);
                 m_UpgradeCv.wait(lock, [this]
                 {
-                    return !m_RelayPreferred || !m_RelayMode.load(std::memory_order_acquire) ||
-                        m_UpgradeStop || m_UpgradeDeclined || m_Closed.load(std::memory_order_acquire);
+                    const bool relay = m_RelayMode.load(std::memory_order_acquire);
+                    return m_UpgradeStop || m_UpgradeDeclined || m_Closed.load(std::memory_order_acquire) ||
+                        (relay ? !m_RelayPreferred : CanStartProbe(false));
                 });
                 if (m_UpgradeStop || m_UpgradeDeclined || m_Closed.load(std::memory_order_acquire) || IsLanPath()) break;
                 fromRoute = GetRoute();
                 fromRelay = fromRoute == static_cast<int32_t>(TransportRoute::CloudRelay);
-#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT)
+#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT) || defined(OSMIUM_OHOS_CLIENT)
                 if (persistent && m_Ipv4StandbyEnabled.load(std::memory_order_acquire) &&
                     fromRoute == static_cast<int32_t>(TransportRoute::PublicIPv6))
                     m_Ipv4StandbyActive.store(true, std::memory_order_release);
@@ -3996,8 +4050,7 @@ namespace osmium::mobile
                 waitMs = persistent
                     ? (firstOnRoute ? (std::max)(m_UpgradeInitialDelayMs, fromRelay ? 1000 : 3500)
                                     : relaypath::RetryDelayMs(m_UpgradeIntervalMs, failures > 0 ? failures - 1 : 0))
-                    : (fromRelay ? (roundId == 0 ? m_UpgradeInitialDelayMs : m_UpgradeIntervalMs)
-                                 : (roundId == 0 ? 1800 : 5000));
+                    : (roundId == 0 ? m_UpgradeInitialDelayMs : m_UpgradeIntervalMs);
                 if (ipv4Standby) waitMs = firstOnRoute ? 0 : (1500 << std::min(failures, 3U));
                 auto stopped = [this, fromRoute]
                 {
@@ -4007,7 +4060,7 @@ namespace osmium::mobile
                 };
                 m_UpgradeCv.wait_for(lock, std::chrono::milliseconds(waitMs), [&]
                 {
-#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT)
+#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT) || defined(OSMIUM_OHOS_CLIENT)
                     if (ipv4Standby && fromRoute == static_cast<int32_t>(TransportRoute::PublicIPv6) &&
                         m_Ipv4StandbyProbeUrgent) return true;
 #endif
@@ -4021,7 +4074,7 @@ namespace osmium::mobile
                     if (!persistent || m_UpgradeStop || m_UpgradeDeclined || m_Closed.load()) break;
                     continue;
                 }
-#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT)
+#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT) || defined(OSMIUM_OHOS_CLIENT)
                 m_Ipv4StandbyProbeUrgent = false;
 #endif
                 previousRoute = fromRoute;
@@ -4044,7 +4097,7 @@ namespace osmium::mobile
                 if (m_UpgradeStop || m_UpgradeDeclined || m_Closed.load(std::memory_order_acquire)) break;
                 if (GetRoute() != fromRoute) continue;
                 m_ActiveUpgradeProbe = probe;
-#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT)
+#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT) || defined(OSMIUM_OHOS_CLIENT)
                 m_ActiveIpv4ProbeRound = ipv4Standby ? roundId : 0;
 #endif
             }

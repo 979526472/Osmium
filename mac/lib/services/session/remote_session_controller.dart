@@ -256,6 +256,7 @@ class RemoteSessionController extends ChangeNotifier {
     this.recoveryToken,
     this.onDesktopWallpaperReceived,
     this.isSessionFocused,
+    this.isClipboardLocked,
     OsmiumEngine Function()? isolateEngineFactory,
     TransportOpRunner? transportOpRunner,
     EngineOpRunner? engineOpRunner,
@@ -276,6 +277,7 @@ class RemoteSessionController extends ChangeNotifier {
   final Future<String?> Function()? refreshAuthToken;
   final Future<String?> Function()? recoveryToken;
   final bool Function()? isSessionFocused;
+  final bool Function()? isClipboardLocked;
   final void Function(String deviceId, Uint8List wallpaperBytes)?
   onDesktopWallpaperReceived;
   final OsmiumEngine Function() _isolateEngineFactory;
@@ -477,11 +479,14 @@ class RemoteSessionController extends ChangeNotifier {
   SessionClipboard? get clipboard =>
       _hasReceivedFirstFrame && !_viewOnly && !_cancelling ? _clipboard : null;
   bool get clipboardSharingPaused => !_settings.sharedClipboardEnabled;
-  bool get watchesLocalClipboard =>
-      clipboard != null &&
-      _host?.windowLocked != true &&
-      _auxChannel?.canSendClipboard == true &&
-      isSessionFocused?.call() == true;
+  // Focus only decides whether the local host should pause its own watcher.
+  // Every enabled controller session can sync locally originated copies.
+  bool get watchesLocalClipboard => canPushClipboard && isSessionFocused?.call() == true;
+  bool get _canShareClipboard =>
+      _hasReceivedFirstFrame && !_viewOnly && !_cancelling &&
+      (_lanChannel == null || _sessionEstablished) &&
+      _host?.windowLocked != true && isClipboardLocked?.call() != true;
+  bool get canPushClipboard => _canShareClipboard && _auxChannel?.canSendClipboard == true;
   StreamSubscription<List<String>>? _auxFilesSub;
   StandaloneFileChannel? _standaloneFileChannel;
   AuxTransferChannel? get standaloneWorkspace => _standaloneFileChannel?.aux;
@@ -1908,9 +1913,8 @@ class RemoteSessionController extends ChangeNotifier {
     _clipboard = SessionClipboard(
       platform: platformBridge,
       channel: aux,
-      canShare: () => _hasReceivedFirstFrame && !_viewOnly && !_cancelling &&
-          (_lanChannel == null || _sessionEstablished),
-      canWatch: () => watchesLocalClipboard,
+      canShare: () => _canShareClipboard,
+      canWatch: () => true,
       onChanged: () {
         if (!_disposed && !_cancelling && identical(_auxChannel, aux)) {
           notifyListeners();
@@ -2066,9 +2070,9 @@ class RemoteSessionController extends ChangeNotifier {
             } catch (_) {}
             break;
           case 3: // AuxData
-            final previousFilePolicy = canSendFiles;
+            final previous = (canSendFiles, canPushClipboard);
             _auxChannel?.handleIncomingPacket(ev.payload);
-            if (previousFilePolicy != canSendFiles) notifyListeners();
+            if (previous != (canSendFiles, canPushClipboard)) notifyListeners();
             break;
           case 6: // HostTextFocus
             final next = HostTextFocus.fromBytes(ev.payload);
@@ -2948,7 +2952,7 @@ class RemoteSessionController extends ChangeNotifier {
   }
 
   Future<void> pushLocalClipboard() async {
-    if (_auxChannel?.canSendClipboard != true || _viewOnly) return;
+    if (!canPushClipboard) return;
     final clipboard = _clipboard;
     final sent = await clipboard?.push();
     if (identical(_clipboard, clipboard) && !_viewOnly) {

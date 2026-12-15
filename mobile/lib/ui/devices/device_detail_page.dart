@@ -330,7 +330,12 @@ class _DeviceDetailPageState extends ConsumerState<DeviceDetailPage> {
 
     final String? alertTitle;
     final String? alertBody;
-    if (device.isOnline && !device.allowRemote) {
+    if (!device.supportsRemoteHost) {
+      alertTitle = isZh ? '该设备不支持被控' : 'Host mode unavailable';
+      alertBody = isZh
+          ? '当前设备类型为移动端或网页端，仅电脑端设备支持远程控制。'
+          : 'Only desktop hosts can accept incoming remote control sessions.';
+    } else if (device.isOnline && !device.allowRemote) {
       alertTitle = isZh ? '该设备不允许被控' : 'Remote control disabled';
       alertBody = isZh
           ? '请在该设备的 Osmium【设置】-【安全】中进行权限设置。'
@@ -340,11 +345,6 @@ class _DeviceDetailPageState extends ConsumerState<DeviceDetailPage> {
       alertBody = isZh
           ? '请确认目标电脑已开机并登录 Osmium，或通过下方「远程开机」唤醒设备。'
           : 'Make sure the host is powered on and signed into Osmium, or use Wake-on-LAN below.';
-    } else if (!device.supportsRemoteHost) {
-      alertTitle = isZh ? '该设备不支持被控' : 'Host mode unavailable';
-      alertBody = isZh
-          ? '当前设备类型为移动端或网页端，仅电脑端设备支持远程控制。'
-          : 'Only desktop hosts can accept incoming remote control sessions.';
     } else if (!device.allowInput) {
       alertTitle = context.l10n.viewOnly;
       alertBody = context.l10n.hostInputNotAllowed;

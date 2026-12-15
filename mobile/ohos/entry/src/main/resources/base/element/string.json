@@ -1,0 +1,32 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Osmium Remote Desktop"
+    },
+    {
+      "name": "microphone",
+      "value": "Forward your microphone to the connected device when you enable microphone sharing."
+    },
+    {
+      "name": "read_pasteboard",
+      "value": "Read the clipboard when clipboard sync is enabled."
+    },
+    {
+      "name": "remote_session",
+      "value": "Remote session active"
+    },
+    {
+      "name": "end_session",
+      "value": "Disconnect"
+    },
+    {
+      "name": "open_app",
+      "value": "Open app"
+    },
+    {
+      "name": "captcha_title",
+      "value": "Security verification"
+    }
+  ]
+}

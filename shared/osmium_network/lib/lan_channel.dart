@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:ffi/ffi.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:osmium_network/device_secrets.dart';
 
 import 'lan_native.dart';
 import 'lan_network.dart';
@@ -32,11 +33,11 @@ class LanIdentity {
   LanIdentity._(this.context, this.fingerprint);
   final SecurityContext context;
   final Uint8List fingerprint;
-  static const storage = FlutterSecureStorage(
+  static const storage = DeviceSecrets(FlutterSecureStorage(
     aOptions: AndroidOptions(encryptedSharedPreferences: true),
     mOptions: MacOsOptions(useDataProtectionKeyChain: false),
     iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device),
-  );
+  ));
   static const _identityKey = 'osmium_lan_controller_identity_v1';
   static const peersKey = 'osmium_lan_hosts_v1';
 

@@ -107,7 +107,7 @@ namespace osmium
 
         int ReceiveEncrypted(
             std::vector<uint8_t>& outPlaintext,
-            int timeoutMs);
+            int timeoutMs, OsmiumTransport* handoff = nullptr);
 
         void Close();
 
@@ -196,7 +196,11 @@ namespace osmium
         bool ConfirmProbeOnRelay(uint16_t round, const uint8_t token[16]);
         bool WaitForAlternateDirect(OsmiumTransport& probe, int32_t fromRoute);
         bool UsesPersistentRoutes() const;
-        bool CanProbeOnDirect() const;
+        bool CanStartProbe(bool fromRelay) const
+        {
+            return m_StandbyPolicy.CanProbe(fromRelay, m_EncryptionEnabled.load(std::memory_order_acquire), GetPeerCaps());
+        }
+        bool CanUseDirectControl() const;
         void TickDirectPath();
         bool IsLanPath() const;
         bool HasSevereDirectLoss(uint64_t now, bool ipv6) const;
@@ -369,6 +373,7 @@ namespace osmium
 
         std::mutex m_UpgradeMutex;
         std::condition_variable m_UpgradeCv;
+        relaypath::StandbyPolicy m_StandbyPolicy;
         bool m_UpgradeEnabled = false;
         bool m_RelayPreferred = false;
         bool m_UpgradeStop = false;

@@ -822,6 +822,8 @@
   <data name="Set_DeviceRenameCleared" xml:space="preserve"><value>Restored default device name</value></data>
   <data name="Host_AlertConnectedTitle" xml:space="preserve"><value>Remote Control Connected</value></data>
   <data name="Host_AlertConnectedBodyFmt" xml:space="preserve"><value>{0} is now remotely controlling this computer</value></data>
+  <data name="Host_CleanupDeferredTitle" xml:space="preserve"><value>Remote session ended</value></data>
+  <data name="Host_CleanupDeferredBody" xml:space="preserve"><value>Osmium is still releasing resources in the background. You can reconnect now without restarting the app.</value></data>
   <data name="Session_ClipboardTransferTitle" xml:space="preserve"><value>Clipboard</value></data>
   <data name="Session_SharedClipboardHeader" xml:space="preserve"><value>Shared clipboard</value></data>
   <data name="Session_FileTransferHeader" xml:space="preserve"><value>Clipboard file pasting</value></data>
@@ -845,6 +847,8 @@
   <data name="Session_ShowClipboardStatus" xml:space="preserve"><value>Show clipboard sync status</value></data>
   <data name="Session_ClipboardIndicator" xml:space="preserve"><value>Clipboard sync</value></data>
   <data name="Session_ClipboardEnabled" xml:space="preserve"><value>Clipboard sync on</value></data>
+  <data name="Session_ClipboardPending" xml:space="preserve"><value>Clipboard sync on locally, remote permission unconfirmed</value></data>
+  <data name="Session_ClipboardHostDenied" xml:space="preserve"><value>Clipboard sync is disabled on the remote device</value></data>
   <data name="Session_ClipboardDisabled" xml:space="preserve"><value>Clipboard sync off</value></data>
   <data name="Session_ClipboardFileDone" xml:space="preserve"><value>File transfer complete</value></data>
   <data name="Session_ClipboardTooLarge" xml:space="preserve"><value>Clipboard too large to paste</value></data>

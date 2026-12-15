@@ -6,7 +6,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:osmium_mobile/app.dart';
+import 'package:osmium_mobile/core/mobile_platform.dart';
 import 'package:osmium_mobile/core/models/account_models.dart';
+import 'package:osmium_mobile/services/engine/harmony_platform.dart';
 import 'package:osmium_mobile/services/storage/crash_log.dart';
 import 'package:osmium_mobile/services/storage/secure_storage_service.dart';
 import 'package:osmium_mobile/state/app_controller.dart';
@@ -14,6 +16,7 @@ import 'package:osmium_mobile/ui/shell/mobile_launch_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (isHarmonyOS) HarmonyPlatform.registerPlugins();
   LicenseRegistry.addLicense(() async* {
     for (final project in ['Osmium', 'Touch2Key', 'TouchPort', 'FufuLauncher']) {
       final license = await rootBundle.loadString(

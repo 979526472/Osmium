@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:osmium_mobile/core/constants/osmium_constants.dart';
+import 'package:osmium_mobile/core/mobile_platform.dart';
 import 'package:osmium_mobile/core/models/account_models.dart';
 import 'package:osmium_mobile/core/models/device_identity.dart';
 import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
@@ -463,7 +464,7 @@ class SignalingClient {
         'deviceName': _deviceName,
         'allowRemote': false,
         'clientVersion': OsmiumConstants.protocolVersion,
-        'osVersion': Platform.isAndroid ? 'Android' : Platform.operatingSystem,
+        'osVersion': mobilePlatformName,
         'ltoken': _ltoken,
       });
     }
@@ -683,7 +684,7 @@ class SignalingClient {
         'deviceName': _deviceName,
         'allowRemote': false,
         'clientVersion': OsmiumConstants.protocolVersion,
-        'osVersion': Platform.isAndroid ? 'Android' : Platform.operatingSystem,
+        'osVersion': mobilePlatformName,
         'ltoken': _ltoken,
       });
 

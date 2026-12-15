@@ -388,7 +388,6 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
       MaterialPageRoute(
         builder: (_) => TouchLayoutWorkspacePage(
           initial: draft,
-          lockLandscape: preset == null || copy,
           onSave: (updated) async {
             if (utf8.encode(jsonEncode(updated.toJson())).length > TouchLayoutPreset.maxBytes) {
               return l10n.touchLayoutTooLarge;

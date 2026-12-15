@@ -92,6 +92,8 @@ public sealed partial class MainWindow : Window
         App.Engine.Coordinator.HostSessionStarted += info =>
             DispatcherQueue.TryEnqueue(() => OnHostSessionStarted(info));
         App.Engine.Coordinator.HostSessionEnded += _ => DispatcherQueue.TryEnqueue(OnHostSessionEnded);
+        App.Engine.Coordinator.HostCleanupDeferred += () => DispatcherQueue.TryEnqueue(() =>
+            ShowHostNotification(HostConnectionNotification.GetCleanupMessage()));
         App.Engine.QuickLaunch.AppLaunchedOnHost += args =>
             DispatcherQueue.TryEnqueue(() => OnQuickLaunchAppStartedOnHost(args));
         App.Engine.AccountService.SessionChanged += () => DispatcherQueue.TryEnqueue(() =>
@@ -600,12 +602,8 @@ public sealed partial class MainWindow : Window
 
         if (settings.HostNotifyOnConnect)
         {
-            EnsureTrayIcon();
             string who = HostConnectionNotification.ResolveControllerName(App.Engine, info);
-            var (title, body) = HostConnectionNotification.GetMessage(who);
-            bool sent = (Application.Current as App)?.TryShowHostConnectionNotification(title, body) ??
-                        (_trayIcon?.ShowNotification(title, body) == true);
-            if (!sent) App.Engine.Logging.Warn("Windows did not accept the host connection notification.");
+            ShowHostNotification(HostConnectionNotification.GetMessage(who));
         }
 
         if (settings.HostFlashTaskbarOnConnect)
@@ -743,6 +741,14 @@ public sealed partial class MainWindow : Window
         }
 
         _trayIcon?.ShowNotification(title, body);
+    }
+
+    private void ShowHostNotification((string Title, string Body) message)
+    {
+        EnsureTrayIcon();
+        bool sent = (Application.Current as App)?.TryShowHostConnectionNotification(message.Title, message.Body) ??
+                    (_trayIcon?.ShowNotification(message.Title, message.Body) == true);
+        if (!sent) App.Engine.Logging.Warn("Windows did not accept the host session notification.");
     }
 
     private void OnHostSessionEnded()

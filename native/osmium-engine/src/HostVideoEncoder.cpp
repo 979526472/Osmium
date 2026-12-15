@@ -458,6 +458,7 @@ namespace osmium
         {
             avcodec_free_context(&m_CodecCtx);
         }
+        m_UsingQsv.store(false, std::memory_order_relaxed);
         if (m_OwnedEncoderDevice)
         {
             m_OwnedEncoderDevice->Release();
@@ -999,6 +1000,7 @@ namespace osmium
         const bool isNvenc = (name.find("nvenc") != std::string::npos);
         const bool isAmf = (name.find("amf") != std::string::npos);
         const bool isQsv = (name.find("qsv") != std::string::npos);
+        m_UsingQsv.store(isQsv, std::memory_order_relaxed);
         const bool qsvCompatibility = isQsv && m_QsvCompatibility;
         bool intraRefreshEnabled = false;
         if (isNvenc)
@@ -1147,6 +1149,7 @@ namespace osmium
                 usedHwFrames ? 1 : 0, compatMode ? 1 : 0, errBuf, openErr);
             av_buffer_unref(&pendingD3dFrames);
             avcodec_free_context(&ctx);
+            m_UsingQsv.store(false, std::memory_order_relaxed);
             if (isNvenc && !compatMode)
             {
                 if (TryOpenCandidate(cand, fps, bitrateKbps, wantHdr, wantYuv444, gpuTarget,

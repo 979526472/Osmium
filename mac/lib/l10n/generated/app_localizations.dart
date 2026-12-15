@@ -1004,6 +1004,10 @@ abstract class AppLocalizations {
   /// **'Clipboard sync canceled'**
   String get clipboardSyncCanceled;
 
+  String get clipboardSyncDenied;
+
+  String get clipboardSyncEnabled;
+
   /// No description provided for @clipboardSyncFailed.
   ///
   /// In en, this message translates to:
@@ -1021,6 +1025,8 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Clipboard sync paused'**
   String get clipboardSyncPaused;
+
+  String get clipboardSyncPending;
 
   /// No description provided for @clipboardSyncStatusLabel.
   ///

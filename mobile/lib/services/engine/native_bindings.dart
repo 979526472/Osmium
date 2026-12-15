@@ -2,6 +2,7 @@ import 'dart:ffi';
 import 'dart:io';
 
 import 'package:ffi/ffi.dart';
+import 'package:osmium_mobile/core/mobile_platform.dart';
 
 final class OsmiumMobileClientConfigStruct extends Struct {
   @Int32()
@@ -540,7 +541,7 @@ class NativeBindings {
 
   static NativeBindings? tryLoad() {
     if (_instance != null) return _instance;
-    if (!Platform.isAndroid && !Platform.isIOS) return null;
+    if (!Platform.isAndroid && !Platform.isIOS && !isHarmonyOS) return null;
     try {
       final lib = Platform.isIOS
           ? DynamicLibrary.process()
@@ -552,12 +553,12 @@ class NativeBindings {
     }
   }
 
-  late final bool supportsAv1 =
-      !Platform.isIOS ||
-      _lib.lookupFunction<Int32 Function(Int32), int Function(int)>(
-            'OsmiumMac_IsHardwareDecodeSupported',
-          )(3) !=
-          0;
+  late final _hasDecoder = _lib.lookupFunction<Int32 Function(Int32), int Function(int)>(
+    isHarmonyOS ? 'OsmiumMobile_HasDecoder' : 'OsmiumMac_IsHardwareDecodeSupported',
+  );
+
+  late final bool supportsAv1 = (!isHarmonyOS && !Platform.isIOS) || _hasDecoder(3) != 0;
+  late final bool supportsHevc = !isHarmonyOS || _hasDecoder(2) != 0;
 
   late final int Function(
     Pointer<Uint8>,

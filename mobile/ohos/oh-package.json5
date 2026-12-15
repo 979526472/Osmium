@@ -1,0 +1,8 @@
+{
+  "modelVersion": "5.1.0",
+  "name": "osmium_mobile",
+  "version": "1.3.5",
+  "description": "Osmium for HarmonyOS",
+  "license": "Apache-2.0",
+  "dependencies": {}
+}

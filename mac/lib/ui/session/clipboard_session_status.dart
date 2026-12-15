@@ -181,7 +181,8 @@ class _ClipboardSessionStatusState extends State<ClipboardSessionStatus> {
 
   Widget _detailsContent() {
     final clipboard = widget.clipboard;
-    final offer = widget.paused ? null : clipboard.pendingFileOfferToken;
+    if (widget.paused || clipboard.hostClipboardDenied) return Text(_contentLabel());
+    final offer = clipboard.pendingFileOfferToken;
     final progress = clipboard.fileProgress;
     final status = clipboard.fileStatus;
     final entries =
@@ -295,6 +296,7 @@ class _ClipboardSessionStatusState extends State<ClipboardSessionStatus> {
 
   String _contentLabel() {
     if (widget.paused) return appStrings.clipboardSyncPaused;
+    if (widget.clipboard.hostClipboardDenied) return appStrings.clipboardSyncDenied;
     return switch (widget.clipboard.contentStatus) {
       (phase: 'tooLarge', incoming: _, file: _) => appStrings.clipboardTooLargeToPaste,
       (phase: 'transferring', incoming: _, file: _) => appStrings.syncingClipboard,
@@ -303,6 +305,9 @@ class _ClipboardSessionStatusState extends State<ClipboardSessionStatus> {
       (phase: 'failed', incoming: _, file: _) => appStrings.clipboardSyncFailed,
       (phase: 'paused', incoming: _, file: _) => appStrings.clipboardSyncPaused,
       (phase: 'cancelled', incoming: _, file: _) => appStrings.clipboardSyncCanceled,
+      null => widget.clipboard.hostConfirmed
+          ? appStrings.clipboardSyncEnabled
+          : appStrings.clipboardSyncPending,
       _ => appStrings.clipboardTransferFailed,
     };
   }

@@ -58,14 +58,9 @@ class _OsmiumAppState extends ConsumerState<OsmiumApp> {
     }
   }
 
-  static const PageTransitionsTheme _pageTransitions = PageTransitionsTheme(
+  static final PageTransitionsTheme _pageTransitions = PageTransitionsTheme(
     builders: {
-      TargetPlatform.android: OsmiumPageTransitionsBuilder(),
-      TargetPlatform.iOS: OsmiumPageTransitionsBuilder(),
-      TargetPlatform.macOS: OsmiumPageTransitionsBuilder(),
-      TargetPlatform.windows: OsmiumPageTransitionsBuilder(),
-      TargetPlatform.linux: OsmiumPageTransitionsBuilder(),
-      TargetPlatform.fuchsia: OsmiumPageTransitionsBuilder(),
+      for (final platform in TargetPlatform.values) platform: const OsmiumPageTransitionsBuilder(),
     },
   );
 

@@ -5,6 +5,7 @@ import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:osmium_mobile/core/constants/osmium_constants.dart';
+import 'package:osmium_mobile/core/mobile_platform.dart';
 import 'package:osmium_mobile/core/models/account_models.dart';
 import 'package:osmium_mobile/core/theme/osmium_motion.dart';
 import 'package:osmium_mobile/core/theme/osmium_theme.dart';
@@ -140,8 +141,15 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       _oauthProviders = const OAuthProvidersData();
     });
 
-    final res = await ref.read(accountServiceProvider).fetchOAuthProviders();
+    final account = ref.read(accountServiceProvider);
+    var res = await account.fetchOAuthProviders();
     if (!mounted) return;
+    if (isHarmonyOS && !res.ok && res.httpStatusCode == 0) {
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      if (!mounted) return;
+      res = await account.fetchOAuthProviders();
+      if (!mounted) return;
+    }
     if (res.ok && res.data != null) {
       setState(() {
         _checkingAuthApi = false;

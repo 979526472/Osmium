@@ -515,6 +515,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get clipboardSyncCanceled => 'Clipboard sync canceled';
 
   @override
+  String get clipboardSyncDenied => 'The host has not allowed clipboard sync';
+
+  @override
+  String get clipboardSyncEnabled => 'Clipboard sync is on';
+
+  @override
   String get clipboardSyncFailed => 'Clipboard sync failed';
 
   @override
@@ -523,6 +529,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get clipboardSyncPaused => 'Clipboard sync paused';
+
+  @override
+  String get clipboardSyncPending => 'Enabled locally, waiting for the host to confirm';
 
   @override
   String clipboardSyncStatusLabel(Object prefix) {

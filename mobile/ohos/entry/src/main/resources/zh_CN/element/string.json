@@ -1,0 +1,32 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Osmium远程控制"
+    },
+    {
+      "name": "microphone",
+      "value": "仅在你开启麦克风转发后，将声音传给正在远程控制的设备。"
+    },
+    {
+      "name": "read_pasteboard",
+      "value": "在你启用剪贴板同步时读取剪贴板内容。"
+    },
+    {
+      "name": "remote_session",
+      "value": "正在远程控制"
+    },
+    {
+      "name": "end_session",
+      "value": "断开连接"
+    },
+    {
+      "name": "open_app",
+      "value": "打开应用"
+    },
+    {
+      "name": "captcha_title",
+      "value": "安全验证"
+    }
+  ]
+}

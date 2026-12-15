@@ -482,6 +482,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get clipboardSyncCanceled => '剪贴板同步已取消';
 
   @override
+  String get clipboardSyncDenied => '被控端未允许同步剪贴板';
+
+  @override
+  String get clipboardSyncEnabled => '剪贴板同步已开启';
+
+  @override
   String get clipboardSyncFailed => '剪贴板同步失败';
 
   @override
@@ -489,6 +495,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get clipboardSyncPaused => '剪贴板同步已暂停';
+
+  @override
+  String get clipboardSyncPending => '本机已开启，对端未确认';
 
   @override
   String clipboardSyncStatusLabel(Object prefix) {

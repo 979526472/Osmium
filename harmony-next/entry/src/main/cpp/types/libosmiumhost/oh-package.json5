@@ -1,6 +1,0 @@
-{
-  "name": "libosmiumhost",
-  "version": "1.0.0",
-  "description": "Osmium native screen encoder for HarmonyOS",
-  "types": "./Index.d.ts"
-}

@@ -17,6 +17,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'package:osmium_mobile/core/constants/osmium_constants.dart';
+import 'package:osmium_mobile/core/mobile_platform.dart';
 import 'package:osmium_mobile/core/models/account_models.dart';
 import 'package:osmium_mobile/core/models/device_identity.dart';
 import 'package:osmium_mobile/core/models/host_status.dart';
@@ -24,6 +25,7 @@ import 'package:osmium_mobile/core/models/osmium_settings.dart';
 import 'package:osmium_mobile/core/models/port_mapping_rule.dart';
 import 'package:osmium_mobile/core/models/remote_session_profile.dart';
 import 'package:osmium_mobile/core/models/stream_display_options.dart';
+import 'package:osmium_mobile/services/engine/harmony_platform.dart';
 import 'package:osmium_mobile/services/engine/osmium_engine.dart';
 import 'package:osmium_mobile/services/engine/platform_bridge.dart';
 import 'package:osmium_network/lan_channel.dart';
@@ -542,6 +544,10 @@ class RemoteSessionController extends ChangeNotifier {
 
   void _setClipboardStatus(ClipboardTransferPhase phase) {
     if (_disposed || _cancelling) return;
+    if (phase == ClipboardTransferPhase.disabled && _settings.sharedClipboardEnabled &&
+        _auxChannel?.hostClipboardDenied == true) {
+      phase = ClipboardTransferPhase.hostDenied;
+    }
     if (_clipboardStatus == phase && _clipboardHintTimer != null) return;
     _clipboardHintTimer?.cancel();
     _clipboardStatus = phase;
@@ -631,7 +637,7 @@ class RemoteSessionController extends ChangeNotifier {
     _recovery.reset();
     _resumeAttempts = 0;
     _resumeMappings = const [];
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid || isHarmonyOS) {
       _defaultNetwork ??= platformBridge.defaultNetworkChanges.listen((_) {
         if (_disposed || _phase == SessionPhase.idle ||
             _phase == SessionPhase.ended || _phase == SessionPhase.failed) {
@@ -680,7 +686,7 @@ class RemoteSessionController extends ChangeNotifier {
           'requestedBitrateKbps': _settings.streamBitrateKbps,
           'codecPreference': _settings.codecPref.name,
           'extendedDisplay': req.extendedDisplay,
-          'hdrRequested': !Platform.isAndroid && _settings.enableHdr,
+          'hdrRequested': !usesAndroidVideoPolicy && _settings.enableHdr,
           'yuv444Requested': _settings.enableYuv444,
         });
     }
@@ -761,7 +767,7 @@ class RemoteSessionController extends ChangeNotifier {
       return;
     }
 
-    unawaited(WakelockPlus.enable().catchError((_) {}));
+    unawaited(_keepAwake(true).catchError((_) {}));
     unawaited(platformBridge.setImmersiveMode(true));
 
     // Generate 16-byte session token & uppercase hex sessionId (matches Osmium C# Convert.ToHexString)
@@ -1618,7 +1624,7 @@ class RemoteSessionController extends ChangeNotifier {
       Future<Uint8List?> clipboardSource) async {
     bool aborted() => _isStale(epoch);
     try {
-      unawaited(WakelockPlus.enable().catchError((_) {}));
+      unawaited(_keepAwake(true).catchError((_) {}));
       unawaited(platformBridge.setImmersiveMode(true));
       _sessionId = LanNetwork.hex(LanNetwork.randomBytes(16));
       _setPhase(SessionPhase.requesting, _recovery.active
@@ -3414,7 +3420,7 @@ class RemoteSessionController extends ChangeNotifier {
               yuv444: settings.enableYuv444,
             )
           : null,
-      enableHdr: !Platform.isAndroid && settings.enableHdr,
+      enableHdr: !usesAndroidVideoPolicy && settings.enableHdr,
     );
   }
 
@@ -3662,9 +3668,11 @@ class RemoteSessionController extends ChangeNotifier {
           _sessionHandle != session ||
           !canUseMic ||
           generation != _micGeneration;
-      final status = await Permission.microphone.request();
+      final granted = isHarmonyOS
+          ? await HarmonyPlatform.requestMicrophone()
+          : (await Permission.microphone.request()).isGranted;
       if (stale()) return;
-      if (!status.isGranted) {
+      if (!granted) {
         _emitToast(OsmiumI18n.current.grantMicrophoneAccess);
         return;
       }
@@ -3701,13 +3709,17 @@ class RemoteSessionController extends ChangeNotifier {
     unawaited(platformBridge.setMicrophoneAudioSession(false));
   }
 
+  Future<void> _keepAwake(bool enabled) => isHarmonyOS
+      ? HarmonyPlatform.keepAwake(enabled)
+      : WakelockPlus.toggle(enable: enabled);
+
   Future<void> togglePointerCapture() async {
     final next = !_pointerCaptureActive;
     if (next && (viewOnlyLocked || _hostStatus.requiresSecureDesktopInput)) return;
     final ok = await platformBridge.setPointerCapture(next);
     if (_disposed || _sessionHandle == null) return;
     // Both platforms report the actual lock through NativePointerCaptureEvent.
-    if (Platform.isIOS && next && !ok) {
+    if ((Platform.isIOS || isHarmonyOS) && next && !ok) {
       _emitToast(OsmiumI18n.current.connectAnExternalMouseThatSupportsCapture);
     }
   }
@@ -4174,7 +4186,7 @@ class RemoteSessionController extends ChangeNotifier {
     await clearFrameRate;
     await platformBridge.setImmersiveMode(false);
     try {
-      await WakelockPlus.disable();
+      await _keepAwake(false);
     } catch (_) {}
   }
 

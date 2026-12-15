@@ -2,13 +2,16 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_miuix/miuix.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import 'package:osmium_mobile/core/mobile_platform.dart';
 import 'package:osmium_mobile/core/models/account_models.dart';
 import 'package:osmium_mobile/core/theme/osmium_motion.dart';
 import 'package:osmium_mobile/services/account/account_service.dart';
 import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
+import 'package:osmium_mobile/services/engine/harmony_platform.dart';
 
 /// Displays the server-issued Captcha page and polls until verification completes.
 class CaptchaWebViewPage extends StatefulWidget {
@@ -51,6 +54,11 @@ class _CaptchaWebViewPageState extends State<CaptchaWebViewPage> {
       Duration(seconds: (expiresIn > 0 ? expiresIn : 300) + 30),
     );
 
+    if (isHarmonyOS) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _showHarmonyChallenge());
+      unawaited(_pollOnce());
+      return;
+    }
     _webController = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setNavigationDelegate(
@@ -76,6 +84,21 @@ class _CaptchaWebViewPageState extends State<CaptchaWebViewPage> {
       ..loadRequest(_captchaUri);
 
     unawaited(_pollOnce());
+  }
+
+  Future<void> _showHarmonyChallenge() async {
+    if (!mounted || _completed) return;
+    try {
+      final verified = await HarmonyPlatform.verify(_captchaUri);
+      if (!mounted || _completed) return;
+      if (verified) {
+        _onResultNavigation();
+      } else {
+        Navigator.of(context).pop();
+      }
+    } on PlatformException {
+      if (mounted) _fail(context.l10n.verificationExpiredPleaseTryAgain);
+    }
   }
 
   NavigationDecision _onNavigationRequest(NavigationRequest request) {
@@ -172,6 +195,7 @@ class _CaptchaWebViewPageState extends State<CaptchaWebViewPage> {
   void dispose() {
     _pollTimer?.cancel();
     _pollCancellation.cancel();
+    if (isHarmonyOS) unawaited(HarmonyPlatform.channel.invokeMethod<void>('dismissVerification'));
     super.dispose();
   }
 
@@ -190,7 +214,7 @@ class _CaptchaWebViewPageState extends State<CaptchaWebViewPage> {
         actions: [
           IconButton(
             icon: Icon(Icons.refresh_rounded, color: colors.onSurface),
-            onPressed: () => _webController.reload(),
+            onPressed: isHarmonyOS ? _showHarmonyChallenge : () => _webController.reload(),
           ),
         ],
       ),
@@ -199,7 +223,7 @@ class _CaptchaWebViewPageState extends State<CaptchaWebViewPage> {
           padding: contentPadding,
           child: Stack(
             children: [
-              WebViewWidget(controller: _webController),
+              if (!isHarmonyOS) WebViewWidget(controller: _webController),
               Positioned(
                 top: 0,
                 left: 0,

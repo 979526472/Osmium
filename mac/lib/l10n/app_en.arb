@@ -210,9 +210,12 @@
   "clipboardSizeLimit": "Clipboard size limit",
   "clipboardSync": "Clipboard sync",
   "clipboardSyncCanceled": "Clipboard sync canceled",
+  "clipboardSyncDenied": "The host has not allowed clipboard sync",
+  "clipboardSyncEnabled": "Clipboard sync is on",
   "clipboardSyncFailed": "Clipboard sync failed",
   "clipboardSyncHint": "Text, images and other clipboard content over the limit cannot be pasted.",
   "clipboardSyncPaused": "Clipboard sync paused",
+  "clipboardSyncPending": "Enabled locally, waiting for the host to confirm",
   "clipboardSyncStatusLabel": "{prefix}Show clipboard sync status",
   "@clipboardSyncStatusLabel": {
     "placeholders": {

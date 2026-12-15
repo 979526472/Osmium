@@ -9,11 +9,13 @@ import 'package:flutter_miuix/miuix.dart';
 
 import 'package:osmium_mobile/core/constants/osmium_strings.dart';
 import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
+import 'package:osmium_mobile/core/mobile_platform.dart';
 import 'package:osmium_mobile/core/models/host_status.dart';
 import 'package:osmium_mobile/core/models/osmium_settings.dart';
 import 'package:osmium_mobile/core/models/stream_display_options.dart';
 import 'package:osmium_mobile/core/theme/osmium_motion.dart';
 import 'package:osmium_mobile/core/theme/osmium_theme.dart';
+import 'package:osmium_mobile/services/engine/harmony_platform.dart';
 import 'package:osmium_mobile/services/permissions/file_permission_service.dart';
 import 'package:osmium_mobile/services/session/aux_channel.dart';
 import 'package:osmium_mobile/services/session/lock_pin.dart';
@@ -177,6 +179,42 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
     _dragSpring.animateWith(
       SpringSimulation(OsmiumMotion.sheetExit, _dragExtent, 0, velocity * 0.35),
     );
+  }
+
+  Future<void> _exportReceivedFile() async {
+    final text = context.l10n;
+    try {
+      final files = await HarmonyPlatform.receivedFiles();
+      if (!mounted) return;
+      if (files.isEmpty) {
+        widget.controller.showToast(text.noReceivedFiles);
+        return;
+      }
+      final file = await showMiuixModalDialog<File>(
+        context: context,
+        title: text.exportReceivedFile,
+        scrollContent: false,
+        contentBuilder: (dialog) => SizedBox(
+          height: MediaQuery.sizeOf(dialog).height * 0.48,
+          child: ListView.builder(
+            itemCount: files.length,
+            itemBuilder: (context, index) {
+              final file = files[index];
+              return ListTile(
+                title: Text(file.uri.pathSegments.last, maxLines: 2, overflow: TextOverflow.ellipsis),
+                trailing: const Icon(Icons.download_outlined),
+                onTap: () => Navigator.of(dialog).pop(file),
+              );
+            },
+          ),
+        ),
+      );
+      if (!mounted || file == null) return;
+      final saved = await HarmonyPlatform.exportFile(file);
+      if (mounted && saved) widget.controller.showToast(text.receivedFileSaved);
+    } catch (_) {
+      if (mounted) widget.controller.showToast(text.receivedFileExportFailed);
+    }
   }
 
   Future<void> _pickAndSendFile() async {
@@ -1078,11 +1116,11 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
             onChanged: (v) =>
                 applyVideo(s.copyWith(desiredBitrateKbps: v.round() * 1000)),
           ),
-        if (Platform.isAndroid)
+        if (usesAndroidVideoPolicy)
           _LabeledRow(
             label: 'HDR',
             child: Text(
-              context.l10n.androidHdrToneMapping,
+              isHarmonyOS ? context.l10n.harmonySdrHint : context.l10n.androidHdrToneMapping,
               style: TextStyle(
                 fontFamily: OsmiumTheme.fontFamily,
                 fontSize: 12,
@@ -1217,6 +1255,15 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
               icon: Icons.drive_file_move_outlined,
               title: isZh ? '文件传输' : context.l10n.sendFile,
               onTap: _pickAndSendFile,
+            ),
+          if (isHarmonyOS)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: _MoreActionCard(
+                icon: Icons.file_download_outlined,
+                title: context.l10n.exportReceivedFile,
+                onTap: _exportReceivedFile,
+              ),
             ),
           ValueListenableBuilder<AuxTransferProgressEvent?>(
             valueListenable: widget.signals.transfer,

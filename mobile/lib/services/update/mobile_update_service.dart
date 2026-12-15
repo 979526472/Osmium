@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 
 import 'package:osmium_mobile/core/constants/osmium_constants.dart';
+import 'package:osmium_mobile/core/mobile_platform.dart';
 
 class MobileUpdate {
   const MobileUpdate(
@@ -45,7 +46,7 @@ class MobileUpdateService {
     }
     final response = await _client.get<Map<String, dynamic>>(
       '$effectiveBase/api/update',
-      queryParameters: {'platform': isIos ? 'ios' : 'android', 'lang': 'zh-CN'},
+      queryParameters: {'platform': isHarmonyOS ? 'harmonyos' : isIos ? 'ios' : 'android', 'lang': 'zh-CN'},
       options: isIos
           ? Options(validateStatus: (status) => status == 200 || status == 400)
           : null,
@@ -81,7 +82,7 @@ class MobileUpdateService {
 
     final downloads = release['downloads'];
     final link = downloads is Map<String, dynamic>
-        ? downloads[isIos ? 'ipa' : 'apk']
+        ? downloads[isHarmonyOS ? 'hap' : isIos ? 'ipa' : 'apk']
         : null;
     final uri = link is String ? Uri.tryParse(link) : null;
     final notes = release['notes'];
