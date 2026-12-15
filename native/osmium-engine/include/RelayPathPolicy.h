@@ -3,6 +3,7 @@
 #include "OsmiumProtocol.h"
 
 #include <array>
+#include <atomic>
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -162,44 +163,182 @@ namespace osmium::relaypath
         return false;
     }
 
+    inline bool IsDirectCommit(const std::vector<uint8_t>& bytes, const uint8_t* token)
+    {
+        if (!token || bytes.size() != sizeof(proto::P2pUpgradeHeader)) return false;
+        proto::P2pUpgradeHeader message{};
+        std::memcpy(&message, bytes.data(), sizeof(message));
+        return message.hdr.type == static_cast<uint8_t>(proto::AppPacketType::P2pUpgradeControl) &&
+            message.op == static_cast<uint8_t>(proto::P2pUpgradeOp::DirectCommitted) &&
+            message.roundId != 0 && !message.jsonLen &&
+            std::memcmp(message.probeToken, token, sizeof(message.probeToken)) == 0;
+    }
+
+    // Per session. A missing echo disables only direct-to-direct probing.
+    // Relay upgrades use their existing handshake, even for older peers.
+    class StandbyPolicy
+    {
+    public:
+        bool CanProbe(bool fromRelay, bool encrypted, uint8_t peerCaps) const
+        {
+            return fromRelay || (encrypted && (peerCaps & proto::kPeerCapPersistentRoutes) != 0 &&
+                !missingEcho.load(std::memory_order_relaxed));
+        }
+
+        static constexpr uint8_t echoProtocol = 0x53;
+
+        bool AcceptEcho(uint8_t marker)
+        {
+            if (marker == echoProtocol) return true;
+            missingEcho.store(true, std::memory_order_relaxed);
+            return false;
+        }
+
+    private:
+        std::atomic<bool> missingEcho{false};
+    };
+
+    // A legacy ready bit does not prove receipt by the other endpoint.
+    // Only the existing upgrade from relay can use this exchange.
+    template <typename Clock, typename Send, typename Receive, typename Active>
+    bool ConfirmLegacyRelayUpgrade(bool fromRelay, proto::PeerRole role, Clock nowMs, Send send,
+                                   Receive receive, Active active)
+    {
+        if (!fromRelay) return false;
+        constexpr uint16_t standbySample = UINT16_MAX;
+        const bool controlsSwitch = role == proto::PeerRole::Client;
+        uint64_t lastRx = nowMs(), nextSend = 0, committedAt = 0;
+        bool localReady = false, peerReady = false;
+        std::vector<uint8_t> received;
+        while (active())
+        {
+            const auto now = nowMs();
+            if (!localReady && (controlsSwitch || peerReady))
+            {
+                localReady = true;
+                nextSend = 0;
+            }
+            if (now - lastRx >= 1800) return false;
+            if (localReady && peerReady && committedAt == 0) committedAt = now;
+            if (committedAt != 0 && now - committedAt >= 220)
+                return true;
+            if (now >= nextSend)
+            {
+                proto::P2pPathProbePayload packet{};
+                packet.sample = standbySample;
+                packet.ready = localReady;
+                send(packet);
+                nextSend = now + (localReady ? 40 : 600);
+            }
+            const int size = receive(received);
+            if (size < 0) return false;
+            if (size != sizeof(proto::P2pPathProbePayload) ||
+                received[0] != static_cast<uint8_t>(proto::AppPacketType::P2pPathProbe)) continue;
+            proto::P2pPathProbePayload packet{};
+            std::memcpy(&packet, received.data(), sizeof(packet));
+            if (packet.sample != standbySample) continue;
+            lastRx = nowMs();
+            peerReady |= packet.ready != 0;
+        }
+        return false;
+    }
+
     template <typename Clock, typename Send, typename Receive, typename WantsSwitch, typename Active, typename Report>
     bool HoldDirectStandby(Clock nowMs, Send send, Receive receive, WantsSwitch wantsSwitch, Active active,
-                           Report reportFresh)
+                           Report reportFresh, const uint8_t* directToken, StandbyPolicy& policy)
     {
+        // A new probe has its own key and token. Exchange advancing echoes before
+        // retiring a direct socket. Relay upgrades keep their existing handshake.
+        constexpr uint64_t spacingMs = 60;
+        constexpr uint64_t echoWindowMs = 750;
         uint64_t lastRx = nowMs(), nextSend = 0, bothReadyAt = 0, peerReadyAt = 0;
-        bool ready = false;
+        bool ready = false, peerSupportsEcho = false;
+        uint8_t serial = 0, echo = 0, acknowledged = 0;
+        std::array<uint64_t, kStandbyFreshMs / spacingMs + 1> sentAt{};
         std::vector<uint8_t> received;
         while (active())
         {
             const uint64_t now = nowMs();
-            if (now - lastRx >= kStandbyFreshMs) return false;
+            if (!serial && now - lastRx >= kStandbyFreshMs) return false;
             if (!ready && (wantsSwitch() || peerReadyAt != 0))
             {
                 ready = true;
                 nextSend = 0;
             }
-            if (ready && peerReadyAt != 0 && now - peerReadyAt < 250)
+            // Stop advertising before giving up, leaving time for an in-flight commit.
+            const bool draining = serial && now - sentAt[1] >= kStandbyFreshMs;
+            if (draining && now - sentAt[1] >= kStandbyFreshMs + echoWindowMs) return false;
+            if (!draining && ready && peerReadyAt != 0 && now - peerReadyAt < 250)
             {
                 if (bothReadyAt == 0) bothReadyAt = now;
-                if (now - bothReadyAt >= 300) return true;
+                if (now - bothReadyAt >= 300 && (!directToken || peerReadyAt >= bothReadyAt + 250)) return true;
             }
             else bothReadyAt = 0;
-            if (now >= nextSend)
+            if (!draining && now >= nextSend)
             {
-                send(ready);
-                nextSend = now + (ready ? 60 : kDirectStandbyKeepaliveMs);
+                proto::P2pStandbyPayload packet{};
+                packet.ready = ready && (!directToken || peerSupportsEcho);
+                if (directToken)
+                {
+                    packet.hdr.flags = StandbyPolicy::echoProtocol;
+                    if (packet.ready) sentAt[++serial] = now;
+                    packet.hdr.reserved = static_cast<uint16_t>((echo << 8) | serial);
+                }
+                send(packet);
+                nextSend = now + (ready ? spacingMs : kDirectStandbyKeepaliveMs);
             }
-            const int size = receive(received);
+            const int size = receive(received, serial != 0);
             if (size < 0) return false;
-            if (received.size() != sizeof(proto::P2pStandbyPayload) || size == 0 ||
+            if (size == 0) continue;
+            if (serial && IsDirectCommit(received, directToken)) return active();
+            if (received.size() != sizeof(proto::P2pStandbyPayload) ||
                 received[0] != static_cast<uint8_t>(proto::AppPacketType::P2pPathProbe)) continue;
             proto::P2pStandbyPayload packet{};
             std::memcpy(&packet, received.data(), sizeof(packet));
             lastRx = nowMs();
+            if (directToken && !policy.AcceptEcho(packet.hdr.flags)) return false;
             reportFresh(lastRx);
-            peerReadyAt = packet.ready ? lastRx : 0;
+            if (!directToken)
+            {
+                peerReadyAt = packet.ready ? lastRx : 0;
+                continue;
+            }
+            if (!peerSupportsEcho && ready) nextSend = 0;
+            peerSupportsEcho = true;
+            const auto incoming = static_cast<uint8_t>(packet.hdr.reserved);
+            if (!packet.ready || incoming <= echo) continue;
+            echo = incoming;
+            if (!ready)
+            {
+                ready = true;
+                nextSend = 0;
+            }
+            const auto ack = static_cast<uint8_t>(packet.hdr.reserved >> 8);
+            if (ack > acknowledged && ack <= serial && lastRx - sentAt[ack] < echoWindowMs)
+            {
+                acknowledged = ack;
+                peerReadyAt = lastRx;
+            }
         }
         return false;
+    }
+
+    // Send under the session key after the socket handoff. A peer that missed
+    // the last standby echo can still finish without accepting any media as proof.
+    template <typename Send, typename Wait>
+    void AnnounceDirectCommit(uint16_t round, const uint8_t* token, Send send, Wait done)
+    {
+        proto::P2pUpgradeHeader commit{};
+        commit.hdr.type = static_cast<uint8_t>(proto::AppPacketType::P2pUpgradeControl);
+        commit.op = static_cast<uint8_t>(proto::P2pUpgradeOp::DirectCommitted);
+        commit.roundId = round;
+        std::memcpy(commit.probeToken, token, sizeof(commit.probeToken));
+        constexpr unsigned intervalMs = 100;
+        for (unsigned elapsed = 0; elapsed < kStandbyFreshMs; elapsed += intervalMs)
+        {
+            send(commit);
+            if (done(intervalMs)) break;
+        }
     }
 
     struct DirectHealth

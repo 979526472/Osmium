@@ -118,7 +118,8 @@ namespace osmium::mobile
 
         bool SendEncrypted(proto::AppPacketType type, const void* appPayload, size_t len);
         // KCP messages have no individual wire sequence and report zero.
-        int ReceiveEncrypted(std::vector<uint8_t>& outPlain, int timeoutMs, uint64_t* wireSequence = nullptr);
+        int ReceiveEncrypted(std::vector<uint8_t>& outPlain, int timeoutMs, uint64_t* wireSequence = nullptr,
+                             MobileTransport* handoff = nullptr);
 
         int32_t AuthenticateClient(
             const uint8_t authTag[32],
@@ -199,6 +200,10 @@ namespace osmium::mobile
             const std::string& candidatesJson, bool standby = false, uint8_t flags = 0);
         bool VerifyProbeDirectEncrypted(MobileTransport& probe, bool separateKey);
         bool UsesPersistentRoutes() const;
+        bool CanStartProbe(bool fromRelay) const
+        {
+            return m_StandbyPolicy.CanProbe(fromRelay, m_EncryptionEnabled.load(std::memory_order_acquire), GetPeerCaps());
+        }
         bool IsLanPath() const;
         bool WaitForAlternateDirect(MobileTransport& probe, int32_t fromRoute);
         bool ConfirmProbeOnRelay(uint16_t round, const uint8_t token[16]);
@@ -330,6 +335,7 @@ namespace osmium::mobile
 
         std::mutex m_UpgradeMutex;
         std::condition_variable m_UpgradeCv;
+        relaypath::StandbyPolicy m_StandbyPolicy;
         bool m_UpgradeEnabled = false;
         bool m_RelayPreferred = false;
         bool m_AutomaticRelayRequested = false;
