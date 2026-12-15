@@ -2135,9 +2135,14 @@ class RemoteSessionController extends ChangeNotifier {
       if (next.firstFrameRendered && !_hasReceivedFirstFrame) {
         _onFirstFrameRendered();
       }
+      final enteredYuv420Fallback =
+          next.yuv420FallbackActive && !_stats.yuv420FallbackActive;
       _stats = next.transportRoute == 4 && _videoRelayLocation.isNotEmpty
           ? next.withRelayLocation(_videoRelayLocation)
           : next;
+      if (enteredYuv420Fallback && _settings.enableYuv444) {
+        _emitToast('当前解码器不支持 YUV 4:4:4，已自动回退至 YUV 4:2:0');
+      }
       final now = networkClock.elapsedMilliseconds;
       final hasNetworkData = _phase == SessionPhase.streaming &&
           _hasReceivedFirstFrame && next.sessionActive &&

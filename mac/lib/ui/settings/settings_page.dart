@@ -1250,6 +1250,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               onChanged: (v) => save(s.copyWith(enableHdr: v)),
             ),
           ),
+          _Row(
+            icon: CupertinoIcons.color_filter,
+            title: 'YUV 4:4:4',
+            caption: '保留完整色度细节，文字与代码更锐利；需更高码率，解码器不支持时自动回退至 4:2:0',
+            trailing: _Switch(
+              label: 'YUV 4:4:4',
+              value: s.enableYuv444,
+              onChanged: (v) => save(s.copyWith(enableYuv444: v)),
+            ),
+          ),
         ],
       ),
       _Group(

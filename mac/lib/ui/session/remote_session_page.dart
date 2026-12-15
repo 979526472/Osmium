@@ -953,6 +953,12 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
               () => _settings(s.copyWith(enableHdr: !s.enableHdr)),
               selected: s.enableHdr,
             ),
+          _item(
+            'YUV 4:4:4'
+            '${s.enableYuv444 && _session.stats.yuv420FallbackActive ? " (已回退 4:2:0)" : status.yuv444 ? " (生效中)" : ''}',
+            () => _settings(s.copyWith(enableYuv444: !s.enableYuv444)),
+            selected: s.enableYuv444,
+          ),
         ]),
         _submenu(context.l10n.mouseInput, material.Icons.mouse_outlined, [
           _item(

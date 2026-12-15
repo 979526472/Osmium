@@ -303,4 +303,5 @@ class SessionStatsSnapshot {
 
   bool get isHdr => (colorFlags & 0x01) != 0;
   bool get isYuv444 => (colorFlags & 0x02) != 0;
+  bool get yuv420FallbackActive => (colorFlags & 0x100) != 0;
 }
