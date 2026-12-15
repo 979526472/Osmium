@@ -3175,12 +3175,28 @@ abstract class AppLocalizations {
   /// **'Can only control this computer'**
   String get lanHostOnly;
 
+  /// No description provided for @lanShowPairingQr.
+  ///
+  /// In en, this message translates to:
+  /// **'Pair a phone by QR code'**
   String get lanShowPairingQr;
 
+  /// No description provided for @lanHidePairingQr.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide QR code'**
   String get lanHidePairingQr;
 
+  /// No description provided for @lanPairingQrHint.
+  ///
+  /// In en, this message translates to:
+  /// **'On a phone on the same network, open Osmium and tap Scan QR code. Check that both codes match, then approve pairing on this computer.'**
   String get lanPairingQrHint;
 
+  /// No description provided for @lanPairingQrNoNetwork.
+  ///
+  /// In en, this message translates to:
+  /// **'No local IPv4 address available. Connect to a local network.'**
   String get lanPairingQrNoNetwork;
 
   /// No description provided for @lanIdentityMismatch.
@@ -7368,6 +7384,138 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Enter 0 or {min}–{max}.'**
   String zeroOrRange(Object min, Object max);
+
+  /// No description provided for @lockPinMenu.
+  ///
+  /// In en, this message translates to:
+  /// **'Lock screen PIN…'**
+  String get lockPinMenu;
+
+  /// No description provided for @lockPinTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Windows Lock Screen PIN'**
+  String get lockPinTitle;
+
+  /// No description provided for @lockPinPausedHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic unlock did not complete last time and is paused. Save your PIN again to resume.'**
+  String get lockPinPausedHint;
+
+  /// No description provided for @lockPinSavedHint.
+  ///
+  /// In en, this message translates to:
+  /// **'A Windows lock screen PIN is encrypted and saved for this device and will be filled automatically when the lock screen is detected.'**
+  String get lockPinSavedHint;
+
+  /// No description provided for @lockPinEmptyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Encrypted and stored only in this Mac\'s Keychain to automatically unlock locked Windows devices under the same account.'**
+  String get lockPinEmptyHint;
+
+  /// No description provided for @lockPinPlaceholder.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a 4–127 digit PIN'**
+  String get lockPinPlaceholder;
+
+  /// No description provided for @lockPinInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a numeric PIN of 4 to 127 digits'**
+  String get lockPinInvalid;
+
+  /// No description provided for @lockPinRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'Lock screen PIN removed for this device'**
+  String get lockPinRemoved;
+
+  /// No description provided for @lockPinSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Lock screen PIN saved for this device'**
+  String get lockPinSaved;
+
+  /// No description provided for @lockPinKeychainError.
+  ///
+  /// In en, this message translates to:
+  /// **'Unable to access Keychain to save the lock screen PIN'**
+  String get lockPinKeychainError;
+
+  /// No description provided for @lockPinOpenInputFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not bring up the Windows lock screen PIN field; please unlock manually'**
+  String get lockPinOpenInputFailed;
+
+  /// No description provided for @lockPinAutofillFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic lock screen PIN entry failed; please enter it manually'**
+  String get lockPinAutofillFailed;
+
+  /// No description provided for @lockPinAutofillPausedNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic unlock did not complete last time; PIN autofill is paused until you save it again'**
+  String get lockPinAutofillPausedNotice;
+
+  /// No description provided for @lockPinStateUpdateFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Unable to update the local lock screen PIN state'**
+  String get lockPinStateUpdateFailed;
+
+  /// No description provided for @yuv444FallbackSuffix.
+  ///
+  /// In en, this message translates to:
+  /// **' (Fallback 4:2:0)'**
+  String get yuv444FallbackSuffix;
+
+  /// No description provided for @yuv444FallbackToast.
+  ///
+  /// In en, this message translates to:
+  /// **'This decoder does not support YUV 4:4:4; fell back to YUV 4:2:0'**
+  String get yuv444FallbackToast;
+
+  /// No description provided for @yuv444Hint.
+  ///
+  /// In en, this message translates to:
+  /// **'Preserves full chroma detail for sharper text and code; uses more bitrate and falls back to 4:2:0 if unsupported'**
+  String get yuv444Hint;
+
+  /// No description provided for @outputVolume.
+  ///
+  /// In en, this message translates to:
+  /// **'Output volume'**
+  String get outputVolume;
+
+  /// No description provided for @nativeResolutionOption.
+  ///
+  /// In en, this message translates to:
+  /// **'{width} × {height} (Native)'**
+  String nativeResolutionOption(Object width, Object height);
+
+  /// No description provided for @nativeFpsOption.
+  ///
+  /// In en, this message translates to:
+  /// **'{fps} FPS (Native)'**
+  String nativeFpsOption(Object fps);
+
+  /// No description provided for @confirmTargetAction.
+  ///
+  /// In en, this message translates to:
+  /// **'{action} “{target}”?'**
+  String confirmTargetAction(Object action, Object target);
+
+  /// No description provided for @listSeparator.
+  ///
+  /// In en, this message translates to:
+  /// **', '**
+  String get listSeparator;
 }
 
 class _AppLocalizationsDelegate

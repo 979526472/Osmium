@@ -1650,7 +1650,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lanHidePairingQr => '收起二维码';
 
   @override
-  String get lanPairingQrHint => '用同一局域网内的手机打开Osmium，点击“扫一扫”。核对两端的配对码后，在本机允许配对。';
+  String get lanPairingQrHint =>
+      '用同一局域网内的手机打开Osmium，点击“扫一扫”。核对两端的配对码后，在本机允许配对。';
 
   @override
   String get lanPairingQrNoNetwork => '未找到可用的局域网IPv4地址，请连接局域网。';
@@ -3881,4 +3882,76 @@ class AppLocalizationsZh extends AppLocalizations {
   String zeroOrRange(Object min, Object max) {
     return '请输入 0 或 $min–$max。';
   }
+
+  @override
+  String get lockPinMenu => '锁屏 PIN…';
+
+  @override
+  String get lockPinTitle => 'Windows 锁屏 PIN';
+
+  @override
+  String get lockPinPausedHint => '上次自动解锁未完成，已暂停自动填写。重新保存 PIN 后恢复。';
+
+  @override
+  String get lockPinSavedHint => '已为此设备加密保存 Windows 锁屏 PIN，将在检测到锁屏时自动填写。';
+
+  @override
+  String get lockPinEmptyHint => '仅加密保存在本机钥匙串中，用于同账号连接到已锁屏的 Windows 设备时自动解锁。';
+
+  @override
+  String get lockPinPlaceholder => '输入 4-127 位数字 PIN';
+
+  @override
+  String get lockPinInvalid => '请输入 4-127 位纯数字 PIN';
+
+  @override
+  String get lockPinRemoved => '已删除此设备的锁屏 PIN';
+
+  @override
+  String get lockPinSaved => '已保存此设备的锁屏 PIN';
+
+  @override
+  String get lockPinKeychainError => '无法访问本机钥匙串保存锁屏 PIN';
+
+  @override
+  String get lockPinOpenInputFailed => '未能唤起 Windows 锁屏 PIN 输入框，请手动解锁';
+
+  @override
+  String get lockPinAutofillFailed => '自动填写锁屏 PIN 失败，请手动输入';
+
+  @override
+  String get lockPinAutofillPausedNotice => '上次自动解锁未完成，已暂停锁屏 PIN 自动填写，重新保存后恢复';
+
+  @override
+  String get lockPinStateUpdateFailed => '无法更新本机锁屏 PIN 状态';
+
+  @override
+  String get yuv444FallbackSuffix => ' (已回退 4:2:0)';
+
+  @override
+  String get yuv444FallbackToast => '当前解码器不支持 YUV 4:4:4，已自动回退至 YUV 4:2:0';
+
+  @override
+  String get yuv444Hint => '保留完整色度细节，文字与代码更锐利；需更高码率，解码器不支持时自动回退至 4:2:0';
+
+  @override
+  String get outputVolume => '输出音量';
+
+  @override
+  String nativeResolutionOption(Object width, Object height) {
+    return '$width × $height（原生）';
+  }
+
+  @override
+  String nativeFpsOption(Object fps) {
+    return '$fps FPS（原生）';
+  }
+
+  @override
+  String confirmTargetAction(Object action, Object target) {
+    return '$action「$target」？';
+  }
+
+  @override
+  String get listSeparator => '、';
 }

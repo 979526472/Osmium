@@ -683,7 +683,7 @@ class _AccountPageState extends ConsumerState<AccountPage> {
     if (action != 'wake' &&
         !await showOsmiumConfirm(
           context,
-          title: '$label「${device.displayName}」？',
+          title: context.l10n.confirmTargetAction(label, device.displayName),
           confirmLabel: label,
           destructive: true,
         )) {

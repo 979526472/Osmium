@@ -279,7 +279,10 @@ class HostSessionController extends ChangeNotifier {
       if (_settings().hostAllowInputControl && !permissions.input) appStrings.keyboardAndMouse,
     ];
     if (missing.isEmpty) return _enabled ? null : appStrings.authorizeRemoteAccess;
-    return appStrings.remotePermissionsRequired(missing.length, missing.join('、'));
+    return appStrings.remotePermissionsRequired(
+      missing.length,
+      missing.join(appStrings.listSeparator),
+    );
   }
   String get code => _enabled ? _code : '';
   String? get error => _error;

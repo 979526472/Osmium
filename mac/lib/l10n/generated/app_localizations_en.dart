@@ -1761,10 +1761,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lanHidePairingQr => 'Hide QR code';
 
   @override
-  String get lanPairingQrHint => 'On a phone on the same network, open Osmium and tap Scan QR code. Check that both codes match, then approve pairing on this computer.';
+  String get lanPairingQrHint =>
+      'On a phone on the same network, open Osmium and tap Scan QR code. Check that both codes match, then approve pairing on this computer.';
 
   @override
-  String get lanPairingQrNoNetwork => 'No local IPv4 address available. Connect to a local network.';
+  String get lanPairingQrNoNetwork =>
+      'No local IPv4 address available. Connect to a local network.';
 
   @override
   String get lanIdentityMismatch =>
@@ -4180,4 +4182,86 @@ class AppLocalizationsEn extends AppLocalizations {
   String zeroOrRange(Object min, Object max) {
     return 'Enter 0 or $min–$max.';
   }
+
+  @override
+  String get lockPinMenu => 'Lock screen PIN…';
+
+  @override
+  String get lockPinTitle => 'Windows Lock Screen PIN';
+
+  @override
+  String get lockPinPausedHint =>
+      'Automatic unlock did not complete last time and is paused. Save your PIN again to resume.';
+
+  @override
+  String get lockPinSavedHint =>
+      'A Windows lock screen PIN is encrypted and saved for this device and will be filled automatically when the lock screen is detected.';
+
+  @override
+  String get lockPinEmptyHint =>
+      'Encrypted and stored only in this Mac\'s Keychain to automatically unlock locked Windows devices under the same account.';
+
+  @override
+  String get lockPinPlaceholder => 'Enter a 4–127 digit PIN';
+
+  @override
+  String get lockPinInvalid => 'Enter a numeric PIN of 4 to 127 digits';
+
+  @override
+  String get lockPinRemoved => 'Lock screen PIN removed for this device';
+
+  @override
+  String get lockPinSaved => 'Lock screen PIN saved for this device';
+
+  @override
+  String get lockPinKeychainError =>
+      'Unable to access Keychain to save the lock screen PIN';
+
+  @override
+  String get lockPinOpenInputFailed =>
+      'Could not bring up the Windows lock screen PIN field; please unlock manually';
+
+  @override
+  String get lockPinAutofillFailed =>
+      'Automatic lock screen PIN entry failed; please enter it manually';
+
+  @override
+  String get lockPinAutofillPausedNotice =>
+      'Automatic unlock did not complete last time; PIN autofill is paused until you save it again';
+
+  @override
+  String get lockPinStateUpdateFailed =>
+      'Unable to update the local lock screen PIN state';
+
+  @override
+  String get yuv444FallbackSuffix => ' (Fallback 4:2:0)';
+
+  @override
+  String get yuv444FallbackToast =>
+      'This decoder does not support YUV 4:4:4; fell back to YUV 4:2:0';
+
+  @override
+  String get yuv444Hint =>
+      'Preserves full chroma detail for sharper text and code; uses more bitrate and falls back to 4:2:0 if unsupported';
+
+  @override
+  String get outputVolume => 'Output volume';
+
+  @override
+  String nativeResolutionOption(Object width, Object height) {
+    return '$width × $height (Native)';
+  }
+
+  @override
+  String nativeFpsOption(Object fps) {
+    return '$fps FPS (Native)';
+  }
+
+  @override
+  String confirmTargetAction(Object action, Object target) {
+    return '$action “$target”?';
+  }
+
+  @override
+  String get listSeparator => ', ';
 }

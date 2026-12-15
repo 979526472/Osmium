@@ -575,7 +575,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     context.l10n.noFoldersAvailable
                   else ...[
                     context.l10n.startFolder(roots.first),
-                    context.l10n.accessibleFoldersHint(roots.join('、')),
+                    context.l10n.accessibleFoldersHint(
+                      roots.join(context.l10n.listSeparator),
+                    ),
                     if (Platform.isLinux && roots.contains('/'))
                       context.l10n.accessibleRootHint,
                   ],
@@ -1319,7 +1321,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   options: {
                     for (final (w, h) in presets)
                       (w, h): nativeSizes.contains((w, h))
-                          ? '$w × $h（原生）'
+                          ? context.l10n.nativeResolutionOption(w, h)
                           : '$w × $h',
                     if (!presets.contains(selected))
                       selected: context.l10n.customResolutionLabel(selected.$1, selected.$2),
@@ -1354,7 +1356,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   value: s.desiredFps,
                   options: {
                     for (final v in rates)
-                      v: nativeRates.contains(v) ? '$v FPS（原生）' : '$v FPS',
+                      v: nativeRates.contains(v)
+                          ? context.l10n.nativeFpsOption(v)
+                          : '$v FPS',
                   },
                   onChanged: (v) => save(app.settings.copyWith(desiredFps: v)),
                 ),
@@ -1490,7 +1494,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           _Row(
             icon: CupertinoIcons.color_filter,
             title: 'YUV 4:4:4',
-            caption: '保留完整色度细节，文字与代码更锐利；需更高码率，解码器不支持时自动回退至 4:2:0',
+            caption: context.l10n.yuv444Hint,
             trailing: _Switch(
               label: 'YUV 4:4:4',
               value: s.enableYuv444,
@@ -2210,7 +2214,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     if (action != 'wake' &&
         !await showOsmiumConfirm(
           context,
-          title: '$label「$name」？',
+          title: context.l10n.confirmTargetAction(label, name),
           confirmLabel: label,
           destructive: true,
         )) {

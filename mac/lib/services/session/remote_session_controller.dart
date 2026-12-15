@@ -2300,7 +2300,7 @@ class RemoteSessionController extends ChangeNotifier {
           ? next.withRelayLocation(_videoRelayLocation)
           : next;
       if (enteredYuv420Fallback && _settings.enableYuv444) {
-        _emitToast('当前解码器不支持 YUV 4:4:4，已自动回退至 YUV 4:2:0');
+        _emitToast(appStrings.yuv444FallbackToast);
       }
       final now = networkClock.elapsedMilliseconds;
       final hasNetworkData = _phase == SessionPhase.streaming &&

@@ -166,7 +166,7 @@ class _PeerDevicePageState extends ConsumerState<PeerDevicePage> {
     if (action != 'wake' &&
         !await showOsmiumConfirm(
           context,
-          title: '$label「${device.displayName}」？',
+          title: context.l10n.confirmTargetAction(label, device.displayName),
           confirmLabel: label,
           destructive: true,
         )) {

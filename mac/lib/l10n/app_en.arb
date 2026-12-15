@@ -2036,5 +2036,54 @@
         "type": "Object"
       }
     }
-  }
+  },
+  "lockPinMenu": "Lock screen PIN…",
+  "lockPinTitle": "Windows Lock Screen PIN",
+  "lockPinPausedHint": "Automatic unlock did not complete last time and is paused. Save your PIN again to resume.",
+  "lockPinSavedHint": "A Windows lock screen PIN is encrypted and saved for this device and will be filled automatically when the lock screen is detected.",
+  "lockPinEmptyHint": "Encrypted and stored only in this Mac's Keychain to automatically unlock locked Windows devices under the same account.",
+  "lockPinPlaceholder": "Enter a 4–127 digit PIN",
+  "lockPinInvalid": "Enter a numeric PIN of 4 to 127 digits",
+  "lockPinRemoved": "Lock screen PIN removed for this device",
+  "lockPinSaved": "Lock screen PIN saved for this device",
+  "lockPinKeychainError": "Unable to access Keychain to save the lock screen PIN",
+  "lockPinOpenInputFailed": "Could not bring up the Windows lock screen PIN field; please unlock manually",
+  "lockPinAutofillFailed": "Automatic lock screen PIN entry failed; please enter it manually",
+  "lockPinAutofillPausedNotice": "Automatic unlock did not complete last time; PIN autofill is paused until you save it again",
+  "lockPinStateUpdateFailed": "Unable to update the local lock screen PIN state",
+  "yuv444FallbackSuffix": " (Fallback 4:2:0)",
+  "yuv444FallbackToast": "This decoder does not support YUV 4:4:4; fell back to YUV 4:2:0",
+  "yuv444Hint": "Preserves full chroma detail for sharper text and code; uses more bitrate and falls back to 4:2:0 if unsupported",
+  "outputVolume": "Output volume",
+  "nativeResolutionOption": "{width} × {height} (Native)",
+  "@nativeResolutionOption": {
+    "placeholders": {
+      "width": {
+        "type": "Object"
+      },
+      "height": {
+        "type": "Object"
+      }
+    }
+  },
+  "nativeFpsOption": "{fps} FPS (Native)",
+  "@nativeFpsOption": {
+    "placeholders": {
+      "fps": {
+        "type": "Object"
+      }
+    }
+  },
+  "confirmTargetAction": "{action} “{target}”?",
+  "@confirmTargetAction": {
+    "placeholders": {
+      "action": {
+        "type": "Object"
+      },
+      "target": {
+        "type": "Object"
+      }
+    }
+  },
+  "listSeparator": ", "
 }

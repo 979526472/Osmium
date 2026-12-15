@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:osmium_network/device_secrets.dart';
 
 import '../../core/models/host_status.dart';
+import '../../core/strings.dart';
 import '../account/account_service.dart';
 
 abstract interface class LockPinSecretBackend {
@@ -132,8 +133,8 @@ class LockPinAutofill {
     if (active()) {
       notice(
         preparing
-            ? '未能唤起 Windows 锁屏 PIN 输入框，请手动解锁'
-            : '自动填写锁屏 PIN 失败，请手动输入',
+            ? appStrings.lockPinOpenInputFailed
+            : appStrings.lockPinAutofillFailed,
       );
     }
   }
@@ -169,7 +170,7 @@ class LockPinAutofill {
       if (!await store.hasPin()) return stop();
       if (await store.isPaused()) {
         if (_stage == _Stage.checking && active()) {
-          notice('上次自动解锁未完成，已暂停锁屏 PIN 自动填写，重新保存后恢复');
+          notice(appStrings.lockPinAutofillPausedNotice);
         }
         return stop();
       }
@@ -196,7 +197,7 @@ class LockPinAutofill {
     try {
       await store._resume();
     } catch (_) {
-      if (active()) notice('无法更新本机锁屏 PIN 状态');
+      if (active()) notice(appStrings.lockPinStateUpdateFailed);
     }
   }
 }

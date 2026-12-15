@@ -457,6 +457,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       if (!mounted || _closing || !_session.canConfigureLockPin) return;
       final ctrl = TextEditingController();
       String? errorText;
+      final l10n = context.l10n;
       final result = await showMacosSheet<String>(
         context: context,
         barrierDismissible: true,
@@ -471,16 +472,19 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 12,
                   children: [
-                    const OsmiumText(
-                      'Windows 锁屏 PIN',
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                    OsmiumText(
+                      l10n.lockPinTitle,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                     OsmiumText(
                       paused
-                          ? '上次自动解锁未完成，已暂停自动填写。重新保存 PIN 后恢复。'
+                          ? l10n.lockPinPausedHint
                           : saved
-                          ? '已为此设备加密保存 Windows 锁屏 PIN，将在检测到锁屏时自动填写。'
-                          : '仅加密保存在本机钥匙串中，用于同账号连接到已锁屏的 Windows 设备时自动解锁。',
+                          ? l10n.lockPinSavedHint
+                          : l10n.lockPinEmptyHint,
                       style: MacosTheme.of(ctx).typography.footnote.copyWith(
                         color: OsmiumMacTheme.secondaryText(ctx),
                       ),
@@ -490,7 +494,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                       autofocus: true,
                       obscureText: true,
                       maxLength: 127,
-                      placeholder: '输入 4-127 位数字 PIN',
+                      placeholder: l10n.lockPinPlaceholder,
                       onChanged: (_) {
                         if (errorText != null) {
                           setSheetState(() => errorText = null);
@@ -499,7 +503,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                       onSubmitted: (_) {
                         final pin = ctrl.text.trim();
                         if (!LockPinStore.valid(pin)) {
-                          setSheetState(() => errorText = '请输入 4-127 位纯数字 PIN');
+                          setSheetState(() => errorText = l10n.lockPinInvalid);
                           return;
                         }
                         Navigator.of(ctx).pop(pin);
@@ -521,23 +525,25 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                           OsmiumButton(
                             secondary: true,
                             onPressed: () => Navigator.of(ctx).pop(''),
-                            child: const Text('删除'),
+                            child: Text(l10n.actionDelete),
                           ),
                         OsmiumButton(
                           secondary: true,
                           onPressed: () => Navigator.of(ctx).pop(),
-                          child: const Text('取消'),
+                          child: Text(l10n.actionCancel),
                         ),
                         OsmiumButton(
                           onPressed: () {
                             final pin = ctrl.text.trim();
                             if (!LockPinStore.valid(pin)) {
-                              setSheetState(() => errorText = '请输入 4-127 位纯数字 PIN');
+                              setSheetState(
+                                () => errorText = l10n.lockPinInvalid,
+                              );
                               return;
                             }
                             Navigator.of(ctx).pop(pin);
                           },
-                          child: const Text('保存'),
+                          child: Text(l10n.actionSave),
                         ),
                       ],
                     ),
@@ -555,17 +561,17 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       if (result.isEmpty) {
         await store.remove();
         if (mounted && store.current) {
-          OsmiumToast.show(context, '已删除此设备的锁屏 PIN');
+          OsmiumToast.show(context, context.l10n.lockPinRemoved);
         }
       } else {
         await store.save(result);
         if (mounted && store.current) {
-          OsmiumToast.show(context, '已保存此设备的锁屏 PIN');
+          OsmiumToast.show(context, context.l10n.lockPinSaved);
         }
       }
     } catch (_) {
       if (mounted && !_closing) {
-        OsmiumToast.show(context, '无法访问本机钥匙串保存锁屏 PIN');
+        OsmiumToast.show(context, context.l10n.lockPinKeychainError);
       }
     }
   }
@@ -1118,7 +1124,10 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       if (peer == null ||
           !await showOsmiumConfirm(
             context,
-            title: '$label「${widget.request.targetDeviceName}」？',
+            title: context.l10n.confirmTargetAction(
+              label,
+              widget.request.targetDeviceName,
+            ),
             confirmLabel: label,
             destructive: true,
           ) ||
@@ -1310,7 +1319,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
             ),
           _item(
             'YUV 4:4:4'
-            '${s.enableYuv444 && _session.stats.yuv420FallbackActive ? " (已回退 4:2:0)" : status.yuv444 ? " (生效中)" : ''}',
+            '${s.enableYuv444 && _session.stats.yuv420FallbackActive ? context.l10n.yuv444FallbackSuffix : status.yuv444 ? context.l10n.active : ''}',
             () => _settings(s.copyWith(enableYuv444: !s.enableYuv444)),
             selected: s.enableYuv444,
           ),
@@ -1384,7 +1393,10 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            const Text('输出音量', style: TextStyle(fontSize: 12)),
+                            Text(
+                              context.l10n.outputVolume,
+                              style: const TextStyle(fontSize: 12),
+                            ),
                             Text(
                               '$vol%',
                               style: const TextStyle(
@@ -1451,7 +1463,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
               ),
             if (_session.canConfigureLockPin)
               _item(
-                '锁屏 PIN…',
+                context.l10n.lockPinMenu,
                 () => unawaited(_configureLockPin()),
               ),
             _item(
