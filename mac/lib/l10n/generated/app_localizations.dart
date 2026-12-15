@@ -1484,12 +1484,6 @@ abstract class AppLocalizations {
   /// **'Could not read image. Choose a different image.'**
   String get couldNotReadImageChooseADifferentImage;
 
-  /// No description provided for @couldNotSendLanDiscoveryRequest.
-  ///
-  /// In en, this message translates to:
-  /// **'Could not send LAN discovery request.'**
-  String get couldNotSendLanDiscoveryRequest;
-
   /// No description provided for @couldNotSignOutThisDevice.
   ///
   /// In en, this message translates to:
@@ -3046,7 +3040,7 @@ abstract class AppLocalizations {
   /// No description provided for @lanAllowControl.
   ///
   /// In en, this message translates to:
-  /// **'Allow devices on this network to control this Mac'**
+  /// **'Allow devices on this network to control this computer'**
   String get lanAllowControl;
 
   /// No description provided for @lanAuthorized.
@@ -3097,12 +3091,6 @@ abstract class AppLocalizations {
   /// **'LAN disconnected'**
   String get lanDisconnected;
 
-  /// No description provided for @lanDiscoveryHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Find nearby Osmium devices. Select LAN pairing to pair devices or allow remote control of this Mac.'**
-  String get lanDiscoveryHint;
-
   /// No description provided for @lanEnableHostFirst.
   ///
   /// In en, this message translates to:
@@ -3124,7 +3112,7 @@ abstract class AppLocalizations {
   /// No description provided for @lanHostOnly.
   ///
   /// In en, this message translates to:
-  /// **'Can only control this Mac'**
+  /// **'Can only control this computer'**
   String get lanHostOnly;
 
   /// No description provided for @lanIdentityMismatch.
@@ -3142,7 +3130,7 @@ abstract class AppLocalizations {
   /// No description provided for @lanIncomingHint.
   ///
   /// In en, this message translates to:
-  /// **'Pairing allows this device to access your Mac over the local network. Only allow pairing if both devices show the same code.'**
+  /// **'Pairing allows this device to access this computer over the local network. Only allow pairing if both devices show the same code.'**
   String get lanIncomingHint;
 
   /// No description provided for @lanInvalidAddress.
@@ -3186,12 +3174,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This host requires manual pairing. Allow new pairings on the computer and retry, or update its client.'**
   String get lanPairClosed;
-
-  /// No description provided for @lanPairing.
-  ///
-  /// In en, this message translates to:
-  /// **'LAN pairing'**
-  String get lanPairing;
 
   /// No description provided for @lanPort.
   ///
@@ -3966,12 +3948,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No folders available.'**
   String get noFoldersAvailable;
-
-  /// No description provided for @noLanDevicesFound.
-  ///
-  /// In en, this message translates to:
-  /// **'No LAN devices found'**
-  String get noLanDevicesFound;
 
   /// No description provided for @noLoginKeys.
   ///
@@ -5214,12 +5190,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Sharing screen · {controller}'**
   String screenSharingWith(Object controller);
-
-  /// No description provided for @searchDevices.
-  ///
-  /// In en, this message translates to:
-  /// **'Search devices'**
-  String get searchDevices;
 
   /// No description provided for @secureAccountHint.
   ///

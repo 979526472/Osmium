@@ -6,7 +6,6 @@ enum ShellSection {
   localDevice,
   peerDevice,
   connect,
-  lanPairing,
   quickLaunch,
   gamepad,
   portMapping,
@@ -24,7 +23,6 @@ class ShellDestination {
 
   static const localDevice = ShellDestination(ShellSection.localDevice);
   static const connect = ShellDestination(ShellSection.connect);
-  static const lanPairing = ShellDestination(ShellSection.lanPairing);
   static const quickLaunch = ShellDestination(ShellSection.quickLaunch);
   static const gamepad = ShellDestination(ShellSection.gamepad);
   static const portMapping = ShellDestination(ShellSection.portMapping);

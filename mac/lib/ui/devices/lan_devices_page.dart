@@ -67,24 +67,41 @@ Future<bool> showLanPairing(
 }
 
 class LanDevicesPage extends StatefulWidget {
-  const LanDevicesPage({super.key, required this.service, required this.localName});
+  const LanDevicesPage({
+    super.key,
+    required this.service,
+    required this.localName,
+    this.selected,
+    this.onResults,
+    this.client,
+    this.discover = LanNetwork.discover,
+  });
   final LanHostService service;
   final String localName;
+  final String? selected;
+  final ValueChanged<List<LanPeer>>? onResults;
+  final LanClient? client;
+  final Future<List<LanPeer>> Function() discover;
 
   @override
   State<LanDevicesPage> createState() => _LanDevicesPageState();
 }
 
 class _LanDevicesPageState extends State<LanDevicesPage> {
-  final _client = LanClient.instance;
+  LanClient get _client => widget.client ?? LanClient.instance;
   final _address = TextEditingController();
   final _port = TextEditingController(text: LanNetwork.port.toString());
   Map<String, LanPeer> _paired = {}, _found = {};
   Timer? _timer;
   bool _busy = false, _scanning = false;
   int _scan = 0;
-  String? _error;
+  Object? _error;
   LanPeer? _manual;
+
+  List<LanPeer> get _devices => [
+    for (final saved in _paired.values) _found[saved.fingerprint]?.withName(saved.name) ?? saved,
+    ..._found.values.where((p) => !_paired.containsKey(p.fingerprint)),
+  ];
 
   @override
   void initState() {
@@ -111,7 +128,7 @@ class _LanDevicesPageState extends State<LanDevicesPage> {
       final paired = await _client.savedHosts();
       if (!mounted || _scan != id) return;
       setState(() => _paired = paired);
-      final peers = await LanNetwork.discover();
+      final peers = await widget.discover();
       if (!mounted || _scan != id) return;
       final found = {for (final peer in peers) peer.fingerprint: peer};
       final manual = _manual;
@@ -132,12 +149,15 @@ class _LanDevicesPageState extends State<LanDevicesPage> {
     } catch (error) {
       if (mounted && _scan == id) {
         setState(() {
-          _error = lanErrorText(error);
+          _error = error;
           _found = {};
         });
       }
     } finally {
-      if (mounted) setState(() => _scanning = false);
+      if (mounted && _scan == id) {
+        setState(() => _scanning = false);
+        widget.onResults?.call(_devices);
+      }
     }
   }
 
@@ -146,6 +166,7 @@ class _LanDevicesPageState extends State<LanDevicesPage> {
     _scan++;
     setState(() {
       _busy = true;
+      _scanning = false;
       _error = null;
     });
     try {
@@ -153,7 +174,10 @@ class _LanDevicesPageState extends State<LanDevicesPage> {
     } catch (error) {
       if (mounted) OsmiumToast.show(context, lanErrorText(error));
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() => _busy = false);
+        widget.onResults?.call(_devices);
+      }
     }
   }
 
@@ -164,6 +188,7 @@ class _LanDevicesPageState extends State<LanDevicesPage> {
     _found.remove(peer.fingerprint);
     _found = Map.fromEntries({peer.fingerprint: peer, ..._found}.entries.take(LanNetwork.limit));
     _address.clear();
+    if (widget.selected != null) ShellScope.of(context).navigate(ShellDestination.lan);
   });
 
   Future<void> _pair(LanPeer peer) => _perform(() async {
@@ -217,10 +242,9 @@ class _LanDevicesPageState extends State<LanDevicesPage> {
     );
   }
 
-  Widget _peer(LanPeer peer) {
-    final pin = peer.fingerprint;
+  Widget _peer(LanPeer target) {
+    final pin = target.fingerprint;
     final saved = _paired[pin];
-    final target = (_found[pin] ?? peer).withName(saved?.name ?? peer.name);
     final shell = ShellScope.of(context);
     final disabled = _busy || shell.sessionOpen || widget.service.host.streaming;
     final state = saved == null
@@ -228,38 +252,43 @@ class _LanDevicesPageState extends State<LanDevicesPage> {
         : _found.containsKey(pin)
         ? context.l10n.lanSaved
         : context.l10n.lanDirectHint;
-    return _device(target.name, '${target.endpoint} - $state', [
-      if (saved != null)
+    final subtitle = '${target.endpoint} - $state';
+    return _device(
+      target.name,
+      widget.selected == pin ? '$subtitle\n${context.l10n.deviceFingerprint(pin)}' : subtitle,
+      [
+        if (saved != null)
+          OsmiumButton(
+            secondary: true,
+            onPressed: disabled
+                ? null
+                : () => _forget(target.name, () async {
+                    await _client.forget(saved);
+                    _paired.remove(pin);
+                  }),
+            child: OsmiumText(context.l10n.lanReject),
+          ),
+        const SizedBox(width: 8),
         OsmiumButton(
-          secondary: true,
           onPressed: disabled
               ? null
-              : () => _forget(target.name, () async {
-                  await _client.forget(saved);
-                  _paired.remove(pin);
-                }),
-          child: OsmiumText(context.l10n.lanReject),
+              : () {
+                  if (saved == null) {
+                    unawaited(_pair(target));
+                  } else {
+                    shell.openSession(
+                      SessionConnectRequest(
+                        targetDeviceId: target.id,
+                        targetDeviceName: target.name,
+                        lanPeer: target,
+                      ),
+                    );
+                  }
+                },
+          child: OsmiumText(saved == null ? context.l10n.lanPair : context.l10n.connect),
         ),
-      const SizedBox(width: 8),
-      OsmiumButton(
-        onPressed: disabled
-            ? null
-            : () {
-                if (saved == null) {
-                  unawaited(_pair(target));
-                } else {
-                  shell.openSession(
-                    SessionConnectRequest(
-                      targetDeviceId: target.id,
-                      targetDeviceName: target.name,
-                      lanPeer: target,
-                    ),
-                  );
-                }
-              },
-        child: OsmiumText(saved == null ? context.l10n.lanPair : context.l10n.connect),
-      ),
-    ]);
+      ],
+    );
   }
 
   @override
@@ -268,10 +297,7 @@ class _LanDevicesPageState extends State<LanDevicesPage> {
     return ListenableBuilder(
       listenable: Listenable.merge([service, service.host]),
       builder: (context, _) {
-        final devices = [
-          ..._paired.values,
-          ..._found.values.where((p) => !_paired.containsKey(p.fingerprint)),
-        ];
+        final devices = _devices;
         return OsmiumPage(
           title: context.l10n.localNetworkDevices,
           children: [
@@ -283,7 +309,10 @@ class _LanDevicesPageState extends State<LanDevicesPage> {
                   Row(
                     children: [
                       Expanded(
-                        child: OsmiumText(context.l10n.lanNearbyAndPaired, style: const TextStyle(fontWeight: FontWeight.w600)),
+                        child: OsmiumText(
+                          context.l10n.lanNearbyAndPaired,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
                       ),
                       OsmiumButton(
                         secondary: true,
@@ -292,10 +321,11 @@ class _LanDevicesPageState extends State<LanDevicesPage> {
                       ),
                     ],
                   ),
-                  if (_error != null) OsmiumText(_error!),
-                  if (devices.isEmpty && !_scanning && _error == null)
-                    OsmiumText(context.l10n.lanNoPeers),
-                  for (final device in devices) _peer(device),
+                  if (_error case final error?)
+                    OsmiumText(error is LanError ? lanErrorText(error) : context.l10n.lanSearchFailed),
+                  if (devices.isEmpty && !_scanning && _error == null) OsmiumText(context.l10n.lanNoPeers),
+                  for (final device in devices)
+                    if (widget.selected == null || widget.selected == device.fingerprint) _peer(device),
                   Row(
                     spacing: 8,
                     children: [
@@ -342,7 +372,10 @@ class _LanDevicesPageState extends State<LanDevicesPage> {
                   ),
                   if (service.error != null) OsmiumText(service.error!),
                   if (service.controllers.isNotEmpty)
-                    OsmiumText(context.l10n.lanAuthorized, style: const TextStyle(fontWeight: FontWeight.w600)),
+                    OsmiumText(
+                      context.l10n.lanAuthorized,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
                   for (final entry in service.controllers.entries)
                     _device(entry.value, context.l10n.lanHostOnly, [
                       OsmiumButton(

@@ -30,7 +30,10 @@ class _PortMappingPageState extends ConsumerState<PortMappingPage> {
     if (old != null) widget.windows?.toggle(old, false);
     await app.updateSettings(
       app.settings.copyWith(
-        portRules: [...app.settings.portRules.where((r) => r != old), rule],
+        portRules: [
+          ...app.settings.portRules.where((r) => r.key != old?.key),
+          rule,
+        ],
       ),
     );
     if (old == null && mounted) widget.windows?.toggle(rule, true);
@@ -50,7 +53,9 @@ class _PortMappingPageState extends ConsumerState<PortMappingPage> {
     widget.windows?.toggle(rule, false);
     await app.updateSettings(
       app.settings.copyWith(
-        portRules: app.settings.portRules.where((r) => r != rule).toList(),
+        portRules: app.settings.portRules
+            .where((r) => r.key != rule.key)
+            .toList(),
       ),
     );
   }
@@ -109,7 +114,9 @@ class _PortMappingPageState extends ConsumerState<PortMappingPage> {
             if (visible.isEmpty)
               OsmiumCard(
                 child: Text(
-                  device == null ? context.l10n.connectADeviceToAddAMapping : context.l10n.thisDeviceHasNoMappings,
+                  device == null
+                      ? context.l10n.connectADeviceToAddAMapping
+                      : context.l10n.thisDeviceHasNoMappings,
                 ),
               )
             else
@@ -118,7 +125,8 @@ class _PortMappingPageState extends ConsumerState<PortMappingPage> {
                   for (final rule in visible)
                     Builder(
                       builder: (context) {
-                        final status = windows?.status(rule) ?? context.l10n.offLabel;
+                        final status =
+                            windows?.status(rule) ?? context.l10n.offLabel;
                         final statusLabel = switch (status) {
                           '已启用' => context.l10n.portEnabled,
                           '等待确认' => context.l10n.portPending,
@@ -148,7 +156,9 @@ class _PortMappingPageState extends ConsumerState<PortMappingPage> {
                                     ? null
                                     : () => windows?.toggle(rule, !running),
                                 child: Semantics(
-                                  label: context.l10n.enableGamepadMapping(rule.name),
+                                  label: context.l10n.enableGamepadMapping(
+                                    rule.name,
+                                  ),
                                   child: OsmiumSwitch(
                                     value: running,
                                     onChanged: route == null
@@ -211,7 +221,7 @@ class _EditorState extends ConsumerState<_Editor> {
         .read(appControllerProvider)
         .settings
         .portRules
-        .any((r) => r != widget.old && r.key == rule.key)) {
+        .any((r) => r.key != widget.old?.key && r.key == rule.key)) {
       setState(() => error = appStrings.portRuleAlreadyExists);
       return;
     }
@@ -220,7 +230,9 @@ class _EditorState extends ConsumerState<_Editor> {
 
   @override
   Widget build(BuildContext context) => OsmiumSheet(
-    title: widget.old == null ? context.l10n.addMapping : context.l10n.editMapping,
+    title: widget.old == null
+        ? context.l10n.addMapping
+        : context.l10n.editMapping,
     width: 420,
     actions: [
       OsmiumButton(

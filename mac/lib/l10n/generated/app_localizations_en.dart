@@ -786,10 +786,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Could not read image. Choose a different image.';
 
   @override
-  String get couldNotSendLanDiscoveryRequest =>
-      'Could not send LAN discovery request.';
-
-  @override
   String get couldNotSignOutThisDevice => 'Could not sign out this device';
 
   @override
@@ -1691,7 +1687,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lanAllowControl =>
-      'Allow devices on this network to control this Mac';
+      'Allow devices on this network to control this computer';
 
   @override
   String get lanAuthorized => 'Authorized controllers';
@@ -1719,10 +1715,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lanDisconnected => 'LAN disconnected';
 
   @override
-  String get lanDiscoveryHint =>
-      'Find nearby Osmium devices. Select LAN pairing to pair devices or allow remote control of this Mac.';
-
-  @override
   String get lanEnableHostFirst =>
       'Enable remote control and grant the required system permissions first.';
 
@@ -1734,7 +1726,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'The pairing list is full. Remove an unused device first.';
 
   @override
-  String get lanHostOnly => 'Can only control this Mac';
+  String get lanHostOnly => 'Can only control this computer';
 
   @override
   String get lanIdentityMismatch =>
@@ -1745,7 +1737,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lanIncomingHint =>
-      'Pairing allows this device to access your Mac over the local network. Only allow pairing if both devices show the same code.';
+      'Pairing allows this device to access this computer over the local network. Only allow pairing if both devices show the same code.';
 
   @override
   String get lanInvalidAddress =>
@@ -1771,9 +1763,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get lanPairClosed =>
       'This host requires manual pairing. Allow new pairings on the computer and retry, or update its client.';
-
-  @override
-  String get lanPairing => 'LAN pairing';
 
   @override
   String get lanPort => 'Port';
@@ -2204,9 +2193,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get noFoldersAvailable => 'No folders available.';
-
-  @override
-  String get noLanDevicesFound => 'No LAN devices found';
 
   @override
   String get noLoginKeys => 'No login keys';
@@ -2926,9 +2912,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String screenSharingWith(Object controller) {
     return 'Sharing screen · $controller';
   }
-
-  @override
-  String get searchDevices => 'Search devices';
 
   @override
   String get secureAccountHint =>

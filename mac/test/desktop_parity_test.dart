@@ -6,19 +6,50 @@ import 'dart:typed_data';
 import 'package:osmium_mac/core/strings.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:flutter/widgets.dart' show Locale;
+import 'package:flutter/widgets.dart' show ChangeNotifier, Locale, SizedBox;
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:osmium_mac/app.dart';
 import 'package:osmium_mac/core/models/osmium_settings.dart';
 import 'package:osmium_mac/core/models/port_rule.dart';
-import 'package:osmium_mac/services/network/lan_discovery.dart';
+import 'package:osmium_mac/services/network/lan_host_service.dart';
 import 'package:osmium_mac/services/session/aux_channel.dart';
 import 'package:osmium_mac/services/session/host_port_mapping.dart';
+import 'package:osmium_mac/services/session/host_session_controller.dart';
 import 'package:osmium_mac/services/session/port_mapping_client.dart';
-import 'package:osmium_mac/ui/network/lan_page.dart';
+import 'package:osmium_mac/ui/devices/lan_devices_page.dart';
 import 'package:osmium_mac/ui/shell/shell_scope.dart';
 import 'package:osmium_mac/ui/shell/window_language.dart';
 import 'package:osmium_mac/ui/widgets/osmium_card.dart';
+import 'package:osmium_network/lan_client.dart';
+import 'package:osmium_network/lan_network.dart';
+
+class _IdleHost extends ChangeNotifier implements HostSessionController {
+  @override
+  bool get streaming => false;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _PairingClient implements LanClient {
+  final saved = <String, LanPeer>{};
+
+  @override
+  Future<Map<String, LanPeer>> savedHosts() async => Map.of(saved);
+
+  @override
+  Future<LanPeer> pair(
+    LanPeer peer,
+    String localName,
+    LanWaitingDialog showCode,
+  ) async {
+    saved[peer.fingerprint] = peer;
+    return peer;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 void main() {
   test('language settings persist and placeholders preserve user text', () {
@@ -85,9 +116,22 @@ void main() {
       ..[59] = 3
       ..setAll(60, ascii.encode('Mac'));
     ByteData.sublistView(bytes).setUint16(57, 47642);
-    LanPeer? parse() => LanDiscovery.parse(bytes, nonce, '192.168.1.25');
+    final query = Uint8List.fromList(bytes)..[8] = 1;
+    LanPeer? parse({
+      String ip = '192.168.1.25',
+      int port = LanNetwork.port,
+      Uint8List? data,
+    }) => LanNetwork.parseReply(
+      Datagram(data ?? bytes, InternetAddress(ip), port),
+      query,
+      const [LanNetwork(0xc0a80101, 0xffffff00)],
+    );
     expect(parse()?.name, 'Mac');
     expect(parse()?.port, 47642);
+    expect(parse(ip: '192.168.1.1'), isNull);
+    expect(parse(ip: '192.168.2.25'), isNull);
+    expect(parse(port: 47643), isNull);
+    expect(parse(data: Uint8List(3)), isNull);
     bytes[8] = 1;
     expect(parse(), isNull);
     bytes[8] = 2;
@@ -96,7 +140,6 @@ void main() {
     bytes[10]--;
     bytes[59] = 65;
     expect(parse(), isNull);
-    expect(LanDiscovery.parse(Uint8List(3), nonce, '127.0.0.1'), isNull);
   });
 
   test(
@@ -193,7 +236,7 @@ void main() {
     timeout: const Timeout(Duration(seconds: 15)),
   );
 
-  testWidgets('LAN search shows empty, failure, retry and assist navigation', (
+  testWidgets('LAN search retries, pairs and connects from a single result', (
     tester,
   ) async {
     final previousLanguage = windowLanguage.value;
@@ -208,27 +251,37 @@ void main() {
       (call) async => {'hueComponent': 0.6085324903200698},
     );
     var attempts = 0;
-    ShellDestination? selected;
+    final host = _IdleHost();
+    final service = LanHostService(
+      host,
+      () => 'Local',
+      (_, _, _, _) async => false,
+    );
+    addTearDown(host.dispose);
+    addTearDown(service.dispose);
+    final client = _PairingClient();
+    final peer = LanPeer('A' * 64, 'Studio PC', '192.168.1.25', 47642);
+    List<LanPeer> sidebar = [];
+    LanPeer? connected;
     await tester.pumpWidget(
       ProviderScope(
         child: OsmiumMacApp(
           sessionTheme: ThemePreference.light,
           sessionPage: ShellScope(
             sessionOpen: false,
-            openSession: (_) async {},
-            navigate: (dest) => selected = dest,
-            child: LanPage(
+            openSession: (request) async {
+              connected = request.lanPeer;
+            },
+            navigate: (_) {},
+            child: LanDevicesPage(
+              localName: 'Local',
+              service: service,
+              client: client,
+              onResults: (peers) => sidebar = peers,
               discover: () async {
                 if (++attempts == 1) return [];
                 if (attempts == 2) throw const SocketException('Denied');
-                return [
-                  (
-                    name: 'Studio PC',
-                    address: '192.168.1.25',
-                    port: 47642,
-                    fingerprint: 'A' * 64,
-                  ),
-                ];
+                return [peer];
               },
             ),
           ),
@@ -237,23 +290,27 @@ void main() {
     );
     updateWindowLanguage('zh');
     await tester.pumpAndSettle();
-    expect(find.text('搜索设备'), findsOneWidget);
-    expect(appStrings.searchDevices, '搜索设备');
+    expect(find.text('重新探测'), findsOneWidget);
+    expect(appStrings.lanSearch, '重新探测');
     updateWindowLanguage('en');
     await tester.pumpAndSettle();
-    expect(find.text('Search devices'), findsOneWidget);
-    for (final expected in [
-      'No LAN devices found',
-      'Search failed',
-      'Studio PC',
-    ]) {
-      await tester.tap(
-        find.widgetWithText(OsmiumButton, appStrings.searchDevices),
-      );
+    expect(find.text('Scan again'), findsOneWidget);
+    expect(find.text(appStrings.lanNoPeers), findsOneWidget);
+    for (final expected in [appStrings.lanSearchFailed, peer.name]) {
+      await tester.tap(find.widgetWithText(OsmiumButton, appStrings.lanSearch));
       await tester.pumpAndSettle();
       expect(find.textContaining(expected), findsOneWidget);
     }
-    await tester.tap(find.text(appStrings.connectDevice));
-    expect(selected, ShellDestination.connect);
+    expect(sidebar.single.fingerprint, peer.fingerprint);
+    await tester.tap(find.text(appStrings.lanPair));
+    await tester.pumpAndSettle();
+    expect(client.saved[peer.fingerprint], same(peer));
+    expect(sidebar.single.fingerprint, peer.fingerprint);
+    await tester.tap(find.widgetWithText(OsmiumButton, appStrings.connect));
+    await tester.pump();
+    expect(connected?.toJson(), peer.toJson());
+    expect(attempts, 3);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 }

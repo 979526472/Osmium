@@ -6,15 +6,12 @@ import 'package:flutter/cupertino.dart' show CupertinoIcons, CupertinoPageRoute;
 import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
-import '../../core/strings.dart';
-import '../../services/network/lan_discovery.dart';
-import '../network/lan_page.dart';
-import '../network/port_mapping_page.dart';
-
 import 'package:macos_ui/macos_ui.dart';
 import 'package:osmium_message_center/osmium_message_center.dart';
+import 'package:osmium_network/lan_network.dart' show LanPeer;
 
+import '../../core/strings.dart';
+import '../network/port_mapping_page.dart';
 import '../theme/osmium_typography.dart';
 import '../../core/constants/osmium_constants.dart';
 import '../../core/models/account_models.dart';
@@ -72,7 +69,7 @@ class _MacShellState extends ConsumerState<MacShell>
   final ScrollController _sideScrollController = ScrollController();
   ShellDestination _destination = ShellDestination.localDevice;
   late final FileTransferWindows _fileWindows;
-  List<LanPeer>? _lanPeers;
+  List<LanPeer> _lanPeers = const [];
   bool _sessionOpen = false;
   late final SessionWindows? _sessionWindows;
   bool get _hasSession => _sessionOpen || _sessionWindows?.isNotEmpty == true;
@@ -546,7 +543,7 @@ class _MacShellState extends ConsumerState<MacShell>
                           Expanded(
                             child: _SidebarList(
                               showLocal: showLocal,
-                              lanPeers: _lanPeers ?? const [],
+                              lanPeers: _lanPeers,
                               scrollController: _sideScrollController,
                               peers: peers,
                               destination: _destination,
@@ -715,21 +712,21 @@ class _MacShellState extends ConsumerState<MacShell>
       ),
       ShellSection.localDevice => const LocalDevicePage(),
       ShellSection.connect => const ConnectPage(),
-      ShellSection.lanPairing => LanDevicesPage(
-        service: _lan,
-        localName: ref.read(appControllerProvider).identity.deviceName,
-      ),
       ShellSection.quickLaunch => const QuickLaunchPage(),
       ShellSection.gamepad => const GamepadPage(),
-      ShellSection.lan => LanPage(
-        peers: _lanPeers,
+      ShellSection.lan => LanDevicesPage(
+        service: _lan,
+        localName: ref.read(appControllerProvider).identity.deviceName,
         selected: _destination.deviceId,
-        onResults: (peers) => setState(() {
-          _lanPeers = peers;
-          if (!peers.any((p) => p.fingerprint == _destination.deviceId)) {
-            _destination = ShellDestination.lan;
-          }
-        }),
+        onResults: (peers) {
+          if (!mounted || _destination.section != ShellSection.lan) return;
+          setState(() {
+            _lanPeers = peers;
+            if (!peers.any((p) => p.fingerprint == _destination.deviceId)) {
+              _destination = ShellDestination.lan;
+            }
+          });
+        },
       ),
       ShellSection.portMapping => PortMappingPage(windows: _sessionWindows),
       ShellSection.messages => MacMessageCenterPage(
@@ -881,7 +878,7 @@ class _SidebarList extends ConsumerWidget {
           selected: destination == ShellDestination.gamepad,
           onTap: () => onSelect(ShellDestination.gamepad),
         ),
-        if (Platform.isMacOS) ...[
+        if (Platform.isMacOS)
           SidebarTile(
             icon: CupertinoIcons.arrow_right_arrow_left,
             label: context.l10n.portMapping,
@@ -889,28 +886,20 @@ class _SidebarList extends ConsumerWidget {
             selected: destination == ShellDestination.portMapping,
             onTap: () => onSelect(ShellDestination.portMapping),
           ),
-          _SidebarHeader(context.l10n.localNetworkDevices),
+        _SidebarHeader(context.l10n.localNetworkDevices),
+        SidebarTile(
+          icon: CupertinoIcons.plus,
+          label: context.l10n.addAndManage,
+          selected: destination == ShellDestination.lan,
+          onTap: () => onSelect(ShellDestination.lan),
+        ),
+        for (final peer in lanPeers)
           SidebarTile(
-            icon: CupertinoIcons.antenna_radiowaves_left_right,
-            label: context.l10n.lanPairing,
-            selected: destination == ShellDestination.lanPairing,
-            onTap: () => onSelect(ShellDestination.lanPairing),
+            icon: const IconData(0xf35a, fontFamily: 'OsmiumFluent'),
+            label: peer.name,
+            selected: destination == ShellDestination.lanPeer(peer.fingerprint),
+            onTap: () => onSelect(ShellDestination.lanPeer(peer.fingerprint)),
           ),
-          SidebarTile(
-            icon: CupertinoIcons.plus,
-            label: context.l10n.addAndManage,
-            selected: destination == ShellDestination.lan,
-            onTap: () => onSelect(ShellDestination.lan),
-          ),
-          for (final peer in lanPeers)
-            SidebarTile(
-              icon: const IconData(0xf35a, fontFamily: 'OsmiumFluent'),
-              label: peer.name,
-              selected:
-                  destination == ShellDestination.lanPeer(peer.fingerprint),
-              onTap: () => onSelect(ShellDestination.lanPeer(peer.fingerprint)),
-            ),
-        ],
       ],
     );
   }

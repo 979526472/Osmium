@@ -740,9 +740,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get couldNotReadImageChooseADifferentImage => '无法读取所选图片，请更换其他图片重试';
 
   @override
-  String get couldNotSendLanDiscoveryRequest => '无法发送局域网发现请求';
-
-  @override
   String get couldNotSignOutThisDevice => '退出设备失败';
 
   @override
@@ -1611,9 +1608,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lanDisconnected => '局域网连接已断开';
 
   @override
-  String get lanDiscoveryHint => '搜索附近的 Osmium 设备。要配对或允许其他设备控制本机，请选择“局域网配对”。';
-
-  @override
   String get lanEnableHostFirst => '请先开启本机远程控制并完成系统授权。';
 
   @override
@@ -1654,9 +1648,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get lanPairClosed => '请在旧版被控电脑上允许新设备配对，或更新客户端。';
-
-  @override
-  String get lanPairing => '局域网配对';
 
   @override
   String get lanPort => '端口';
@@ -2061,9 +2052,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get noFoldersAvailable => '当前没有可用目录。';
-
-  @override
-  String get noLanDevicesFound => '未发现局域网设备';
 
   @override
   String get noLoginKeys => '暂无登录密钥';
@@ -2723,9 +2711,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String screenSharingWith(Object controller) {
     return '正在共享屏幕 · $controller';
   }
-
-  @override
-  String get searchDevices => '搜索设备';
 
   @override
   String get secureAccountHint => '为了保障设备安全，请先在「我的」中绑定邮箱并设置登录密码，完成后即可使用远程开关机功能';
