@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 
 import '../../core/constants/osmium_constants.dart';
+import '../storage/unattended_host_snapshot.dart';
 
 typedef HostDisplayOption = ({
   String label,
@@ -384,6 +385,40 @@ class PlatformBridge {
 
   Future<void> openLoginItemsSettings() =>
       _invoke<void>('openLoginItemsSettings');
+
+  Future<MacSystemServiceStatus> systemServiceStatus() async {
+    if (!Platform.isMacOS) return MacSystemServiceStatus.unsupported;
+    return MacSystemServiceStatus.fromMap(
+      await _invoke<Map<Object?, Object?>>('systemServiceStatus'),
+    );
+  }
+
+  Future<MacSystemServiceActionResult> installSystemService({
+    required String loginWindowPlist,
+    required String aquaAgentPlist,
+    String? snapshotJson,
+  }) async {
+    if (!Platform.isMacOS) {
+      return const MacSystemServiceActionResult(ok: false, code: 'unsupported');
+    }
+    return MacSystemServiceActionResult.fromMap(
+      await _invoke<Map<Object?, Object?>>('installSystemService', {
+        'loginWindowPlist': loginWindowPlist,
+        'aquaAgentPlist': aquaAgentPlist,
+        if (snapshotJson != null && snapshotJson.isNotEmpty)
+          'snapshotJson': snapshotJson,
+      }),
+    );
+  }
+
+  Future<MacSystemServiceActionResult> uninstallSystemService() async {
+    if (!Platform.isMacOS) {
+      return const MacSystemServiceActionResult(ok: false, code: 'unsupported');
+    }
+    return MacSystemServiceActionResult.fromMap(
+      await _invoke<Map<Object?, Object?>>('uninstallSystemService'),
+    );
+  }
 
   Future<Map<Object?, Object?>?> ethernetWakeAddresses() =>
       _invoke<Map<Object?, Object?>>('ethernetWakeAddresses');

@@ -727,6 +727,26 @@ final class OsmiumNativePlugin: NSObject, FlutterPlugin {
     case "openLoginItemsSettings":
       if #available(macOS 13.0, *) { SMAppService.openSystemSettingsLoginItems() }
       result(nil)
+    case "systemServiceStatus":
+      result(Self.systemServiceStatusPayload())
+    case "installSystemService":
+      guard let loginPlist = args["loginWindowPlist"] as? String, !loginPlist.isEmpty,
+            let aquaPlist = args["aquaAgentPlist"] as? String, !aquaPlist.isEmpty else {
+        result(["ok": false, "code": "invalid_args", "message": "Missing LaunchAgent plist payload."])
+        return
+      }
+      let snapshotJson = args["snapshotJson"] as? String
+      Self.installSystemService(
+        loginWindowPlist: loginPlist,
+        aquaAgentPlist: aquaPlist,
+        snapshotJson: snapshotJson
+      ) { payload in
+        DispatchQueue.main.async { result(payload) }
+      }
+    case "uninstallSystemService":
+      Self.uninstallSystemService { payload in
+        DispatchQueue.main.async { result(payload) }
+      }
     case "requestPowerAuthorization":
       result(runSystemEvents("get name"))
     case "performPowerAction":
@@ -1147,6 +1167,219 @@ final class OsmiumNativePlugin: NSObject, FlutterPlugin {
     var error: NSDictionary?
     let script = NSAppleScript(source: "tell application \"System Events\" to \(command)")
     return script?.executeAndReturnError(&error) != nil && error == nil
+  }
+
+  private static let systemServiceLoginWindowLabel = "com.osmium.osmiumMac.loginwindow"
+  private static let systemServiceAquaAgentLabel = "com.osmium.osmiumMac.agent"
+  private static let systemServiceLaunchAgentsDir = "/Library/LaunchAgents"
+  private static let systemServiceLoginWindowPlistPath =
+    "/Library/LaunchAgents/com.osmium.osmiumMac.loginwindow.plist"
+  private static let systemServiceAquaAgentPlistPath =
+    "/Library/LaunchAgents/com.osmium.osmiumMac.agent.plist"
+  private static let systemServiceSupportDir = "/Library/Application Support/Osmium"
+  private static let systemServiceSnapshotPath =
+    "/Library/Application Support/Osmium/unattended-host.json"
+
+  private static func isPermanentAppBundlePath(_ path: String) -> Bool {
+    let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return false }
+    if trimmed.contains("AppTranslocation") ||
+       trimmed.hasPrefix("/Volumes/") ||
+       trimmed.hasPrefix("/private/var/folders/") ||
+       trimmed.hasPrefix("/var/folders/") {
+      return false
+    }
+    return trimmed.hasPrefix("/Applications/") && trimmed.hasSuffix(".app")
+  }
+
+  private static func executablePathFromPlist(at path: String) -> String? {
+    guard let dict = NSDictionary(contentsOfFile: path) as? [String: Any],
+          let args = dict["ProgramArguments"] as? [String],
+          let first = args.first, !first.isEmpty else {
+      return nil
+    }
+    return first
+  }
+
+  private static func systemServiceStatusPayload() -> [String: Any] {
+    let fm = FileManager.default
+    let bundlePath = Bundle.main.bundlePath
+    let executablePath = Bundle.main.executablePath ?? (bundlePath + "/Contents/MacOS/Osmium")
+    let loginInstalled = fm.fileExists(atPath: systemServiceLoginWindowPlistPath)
+    let aquaInstalled = fm.fileExists(atPath: systemServiceAquaAgentPlistPath)
+    let anyInstalled = loginInstalled || aquaInstalled
+    let installed = loginInstalled && aquaInstalled
+    let snapshotPresent = fm.fileExists(atPath: systemServiceSnapshotPath)
+    let loginExe = executablePathFromPlist(at: systemServiceLoginWindowPlistPath)
+    let aquaExe = executablePathFromPlist(at: systemServiceAquaAgentPlistPath)
+    let installedExe = loginExe ?? aquaExe ?? ""
+    let bundleInApplications = isPermanentAppBundlePath(bundlePath)
+    let pathMismatch = anyInstalled &&
+      ((loginInstalled && loginExe != executablePath) || (aquaInstalled && aquaExe != executablePath))
+    let needsRepair = anyInstalled && (!installed || pathMismatch || !snapshotPresent)
+    return [
+      "supported": true,
+      "installed": installed,
+      "loginWindowInstalled": loginInstalled,
+      "aquaAgentInstalled": aquaInstalled,
+      "snapshotPresent": snapshotPresent,
+      "bundlePath": bundlePath,
+      "executablePath": executablePath,
+      "bundleInApplications": bundleInApplications,
+      "installedExecutablePath": installedExe,
+      "needsRepair": needsRepair,
+      "isLoginWindowAgent": AppDelegate.isLoginWindowAgent,
+      "isBackgroundAgent": AppDelegate.isBackgroundAgent,
+    ]
+  }
+
+  private static func shellQuote(_ value: String) -> String {
+    "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+  }
+
+  private static func escapeAppleScriptString(_ value: String) -> String {
+    value
+      .replacingOccurrences(of: "\\", with: "\\\\")
+      .replacingOccurrences(of: "\"", with: "\\\"")
+  }
+
+  private static func runPrivilegedShellScript(_ shellCommand: String) -> (ok: Bool, cancelled: Bool, message: String) {
+    let appleScript = "do shell script \"\(escapeAppleScriptString(shellCommand))\" with administrator privileges\n"
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+    process.arguments = ["-"]
+    let stdinPipe = Pipe()
+    let stdoutPipe = Pipe()
+    let stderrPipe = Pipe()
+    process.standardInput = stdinPipe
+    process.standardOutput = stdoutPipe
+    process.standardError = stderrPipe
+    do {
+      try process.run()
+    } catch {
+      return (false, false, error.localizedDescription)
+    }
+    if let data = appleScript.data(using: .utf8) {
+      stdinPipe.fileHandleForWriting.write(data)
+    }
+    try? stdinPipe.fileHandleForWriting.close()
+    process.waitUntilExit()
+    let errData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+    let errText = String(data: errData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    if process.terminationStatus == 0 {
+      return (true, false, "")
+    }
+    let lowered = errText.lowercased()
+    let cancelled = errText.contains("-128") || lowered.contains("user canceled") || lowered.contains("user cancelled")
+    return (false, cancelled, errText)
+  }
+
+  private static func installSystemService(
+    loginWindowPlist: String,
+    aquaAgentPlist: String,
+    snapshotJson: String?,
+    completion: @escaping ([String: Any]) -> Void
+  ) {
+    let bundlePath = Bundle.main.bundlePath
+    guard isPermanentAppBundlePath(bundlePath) else {
+      completion([
+        "ok": false,
+        "code": "not_in_applications",
+        "message": "Osmium must be installed in /Applications before enabling the system service.",
+        "status": systemServiceStatusPayload(),
+      ])
+      return
+    }
+
+    DispatchQueue.global(qos: .userInitiated).async {
+      let fm = FileManager.default
+      let stagingDir = fm.temporaryDirectory.appendingPathComponent("osmium-svc-\(UUID().uuidString)", isDirectory: true)
+      defer { try? fm.removeItem(at: stagingDir) }
+
+      do {
+        try fm.createDirectory(at: stagingDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let stagedLogin = stagingDir.appendingPathComponent("\(systemServiceLoginWindowLabel).plist")
+        let stagedAqua = stagingDir.appendingPathComponent("\(systemServiceAquaAgentLabel).plist")
+        try loginWindowPlist.write(to: stagedLogin, atomically: true, encoding: .utf8)
+        try aquaAgentPlist.write(to: stagedAqua, atomically: true, encoding: .utf8)
+
+        let uid = getuid()
+        var commands: [String] = [
+          "set -e",
+          "mkdir -p \(shellQuote(systemServiceLaunchAgentsDir)) \(shellQuote(systemServiceSupportDir))",
+          "chown \(uid):0 \(shellQuote(systemServiceSupportDir))",
+          "chmod 700 \(shellQuote(systemServiceSupportDir))",
+        ]
+
+        if let snapshotJson, !snapshotJson.isEmpty {
+          let stagedSnapshot = stagingDir.appendingPathComponent("unattended-host.json")
+          try snapshotJson.write(to: stagedSnapshot, atomically: true, encoding: .utf8)
+          commands.append("cp \(shellQuote(stagedSnapshot.path)) \(shellQuote(systemServiceSnapshotPath))")
+          commands.append("chown \(uid):0 \(shellQuote(systemServiceSnapshotPath))")
+          commands.append("chmod 600 \(shellQuote(systemServiceSnapshotPath))")
+        }
+
+        commands.append("cp \(shellQuote(stagedLogin.path)) \(shellQuote(systemServiceLoginWindowPlistPath))")
+        commands.append("chown 0:0 \(shellQuote(systemServiceLoginWindowPlistPath))")
+        commands.append("chmod 644 \(shellQuote(systemServiceLoginWindowPlistPath))")
+
+        commands.append("cp \(shellQuote(stagedAqua.path)) \(shellQuote(systemServiceAquaAgentPlistPath))")
+        commands.append("chown 0:0 \(shellQuote(systemServiceAquaAgentPlistPath))")
+        commands.append("chmod 644 \(shellQuote(systemServiceAquaAgentPlistPath))")
+
+        commands.append(
+          "/bin/launchctl bootout gui/\(uid)/\(systemServiceAquaAgentLabel) >/dev/null 2>&1 || true"
+        )
+        commands.append(
+          "/bin/launchctl bootstrap gui/\(uid) \(shellQuote(systemServiceAquaAgentPlistPath)) >/dev/null 2>&1 || true"
+        )
+
+        let outcome = runPrivilegedShellScript(commands.joined(separator: "; "))
+        let status = systemServiceStatusPayload()
+        if outcome.ok {
+          completion(["ok": true, "code": "ok", "message": "", "status": status])
+        } else {
+          completion([
+            "ok": false,
+            "code": outcome.cancelled ? "cancelled" : "failed",
+            "message": outcome.message,
+            "status": status,
+          ])
+        }
+      } catch {
+        completion([
+          "ok": false,
+          "code": "staging_failed",
+          "message": error.localizedDescription,
+          "status": systemServiceStatusPayload(),
+        ])
+      }
+    }
+  }
+
+  private static func uninstallSystemService(completion: @escaping ([String: Any]) -> Void) {
+    DispatchQueue.global(qos: .userInitiated).async {
+      let uid = getuid()
+      let commands: [String] = [
+        "set -e",
+        "/bin/launchctl bootout gui/\(uid)/\(systemServiceAquaAgentLabel) >/dev/null 2>&1 || true",
+        "/bin/launchctl bootout loginwindow/\(systemServiceLoginWindowLabel) >/dev/null 2>&1 || true",
+        "rm -f \(shellQuote(systemServiceLoginWindowPlistPath)) \(shellQuote(systemServiceAquaAgentPlistPath))",
+        "rm -rf \(shellQuote(systemServiceSupportDir))",
+      ]
+      let outcome = runPrivilegedShellScript(commands.joined(separator: "; "))
+      let status = systemServiceStatusPayload()
+      if outcome.ok {
+        completion(["ok": true, "code": "ok", "message": "", "status": status])
+      } else {
+        completion([
+          "ok": false,
+          "code": outcome.cancelled ? "cancelled" : "failed",
+          "message": outcome.message,
+          "status": status,
+        ])
+      }
+    }
   }
 
   private func setPreventSleep(_ enabled: Bool) {

@@ -179,6 +179,24 @@ private final class BossKeyHotKey {
 
 @main
 class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate {
+  static let loginWindowArg = "--osmium-loginwindow-agent"
+  static let backgroundArg = "--osmium-background"
+  static let isLoginWindowAgent = CommandLine.arguments.contains(loginWindowArg)
+  static let isBackgroundAgent = !isLoginWindowAgent && CommandLine.arguments.contains(backgroundArg)
+  static var isHeadlessLaunch: Bool { isLoginWindowAgent || isBackgroundAgent }
+
+  static func exitIfDuplicateBackgroundAgent() {
+    guard isBackgroundAgent, let bundleId = Bundle.main.bundleIdentifier else { return }
+    let currentPid = ProcessInfo.processInfo.processIdentifier
+    let hasRunningPeer = NSRunningApplication
+      .runningApplications(withBundleIdentifier: bundleId)
+      .contains { $0.processIdentifier != currentPid && !$0.isTerminated }
+    if hasRunningPeer {
+      // Exit cleanly (code 0) so launchd KeepAlive(SuccessfulExit=false) does not respawn.
+      exit(0)
+    }
+  }
+
   private var fileTransferWindows: [String: FileTransferWindow] = [:]
   private var statusItem: NSStatusItem?
   private var sessionWindows: [String: SessionWindow] = [:]
@@ -192,12 +210,31 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate {
   var keepsMenuBarItem: Bool { UserDefaults.standard.bool(forKey: "keepInMenuBar") }
 
   override func applicationWillFinishLaunching(_ notification: Notification) {
+    Self.exitIfDuplicateBackgroundAgent()
+
     super.applicationWillFinishLaunching(notification)
-    UNUserNotificationCenter.current().delegate = self
     retainedWindow = mainFlutterWindow
-    updateMenuBar(keepsMenuBarItem)
+
+    if Self.isLoginWindowAgent {
+      NSApp.setActivationPolicy(.prohibited)
+      mainFlutterWindow?.orderOut(nil)
+      return
+    }
+
+    UNUserNotificationCenter.current().delegate = self
+    updateMenuBar(keepsMenuBarItem || Self.isBackgroundAgent)
     bossKeyHotKey = BossKeyHotKey { [weak self] in
       self?.toggleBossKey()
+    }
+    if Self.isBackgroundAgent {
+      mainFlutterWindow?.orderOut(nil)
+    }
+  }
+
+  override func applicationDidFinishLaunching(_ notification: Notification) {
+    super.applicationDidFinishLaunching(notification)
+    if Self.isHeadlessLaunch {
+      mainFlutterWindow?.orderOut(nil)
     }
   }
 
@@ -223,6 +260,9 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate {
   }
 
   override func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+    if Self.isLoginWindowAgent {
+      return false
+    }
     if bossKeyHidden {
       restoreFromBossKey()
     } else if mainFlutterWindow?.isVisible == false {
@@ -296,6 +336,9 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate {
   }
 
   func setBossKey(modifiers: Int, keyCode: Int) -> Bool {
+    if Self.isLoginWindowAgent {
+      return false
+    }
     if bossKeyHotKey == nil {
       bossKeyHotKey = BossKeyHotKey { [weak self] in
         self?.toggleBossKey()
@@ -376,11 +419,15 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate {
   }
 
   @objc func showWindow() {
+    if Self.isLoginWindowAgent {
+      return
+    }
     if bossKeyHidden {
       restoreFromBossKey()
       return
     }
     let window = retainedWindow ?? mainFlutterWindow
+    (window as? MainFlutterWindow)?.allowPresentation()
     if window?.isMiniaturized == true { window?.deminiaturize(nil) }
     window?.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)

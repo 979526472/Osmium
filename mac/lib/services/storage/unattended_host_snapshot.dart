@@ -382,3 +382,92 @@ class EphemeralSecureStorageService extends SecureStorageService {
     _fixedCode = code;
   }
 }
+
+/// Native installation state of the macOS `LoginWindow` + `Aqua` system service.
+class MacSystemServiceStatus {
+  const MacSystemServiceStatus({
+    this.supported = false,
+    this.installed = false,
+    this.loginWindowInstalled = false,
+    this.aquaAgentInstalled = false,
+    this.snapshotPresent = false,
+    this.bundlePath = '',
+    this.executablePath = '',
+    this.bundleInApplications = false,
+    this.installedExecutablePath = '',
+    this.needsRepair = false,
+    this.isLoginWindowAgent = false,
+    this.isBackgroundAgent = false,
+  });
+
+  static const unsupported = MacSystemServiceStatus();
+
+  final bool supported;
+  final bool installed;
+  final bool loginWindowInstalled;
+  final bool aquaAgentInstalled;
+  final bool snapshotPresent;
+  final String bundlePath;
+  final String executablePath;
+  final bool bundleInApplications;
+  final String installedExecutablePath;
+  final bool needsRepair;
+  final bool isLoginWindowAgent;
+  final bool isBackgroundAgent;
+
+  bool get anyPlistInstalled => loginWindowInstalled || aquaAgentInstalled;
+
+  factory MacSystemServiceStatus.fromMap(Map<Object?, Object?>? raw) {
+    if (raw == null) return unsupported;
+    return MacSystemServiceStatus(
+      supported: raw['supported'] == true,
+      installed: raw['installed'] == true,
+      loginWindowInstalled: raw['loginWindowInstalled'] == true,
+      aquaAgentInstalled: raw['aquaAgentInstalled'] == true,
+      snapshotPresent: raw['snapshotPresent'] == true,
+      bundlePath: (raw['bundlePath'] ?? '').toString(),
+      executablePath: (raw['executablePath'] ?? '').toString(),
+      bundleInApplications: raw['bundleInApplications'] == true,
+      installedExecutablePath: (raw['installedExecutablePath'] ?? '').toString(),
+      needsRepair: raw['needsRepair'] == true,
+      isLoginWindowAgent: raw['isLoginWindowAgent'] == true,
+      isBackgroundAgent: raw['isBackgroundAgent'] == true,
+    );
+  }
+}
+
+/// Result returned by native `installSystemService` / `uninstallSystemService`.
+class MacSystemServiceActionResult {
+  const MacSystemServiceActionResult({
+    required this.ok,
+    required this.code,
+    this.message = '',
+    this.status,
+  });
+
+  final bool ok;
+  final String code;
+  final String message;
+  final MacSystemServiceStatus? status;
+
+  bool get cancelled => code == 'cancelled';
+  bool get notInApplications => code == 'not_in_applications';
+
+  factory MacSystemServiceActionResult.fromMap(Map<Object?, Object?>? raw) {
+    if (raw == null) {
+      return const MacSystemServiceActionResult(
+        ok: false,
+        code: 'unsupported',
+      );
+    }
+    final statusRaw = raw['status'];
+    return MacSystemServiceActionResult(
+      ok: raw['ok'] == true,
+      code: (raw['code'] ?? (raw['ok'] == true ? 'ok' : 'failed')).toString(),
+      message: (raw['message'] ?? '').toString(),
+      status: statusRaw is Map<Object?, Object?>
+          ? MacSystemServiceStatus.fromMap(statusRaw)
+          : null,
+    );
+  }
+}

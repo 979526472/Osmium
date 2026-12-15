@@ -283,4 +283,49 @@ void main() {
       expect(await storage.loadFixedAccessCode(), 'Fixed02');
     });
   });
+
+  group('MacSystemServiceStatus & ActionResult', () {
+    test('parses native status and action result maps', () {
+      expect(MacSystemServiceStatus.fromMap(null).supported, isFalse);
+
+      final status = MacSystemServiceStatus.fromMap({
+        'supported': true,
+        'installed': true,
+        'loginWindowInstalled': true,
+        'aquaAgentInstalled': true,
+        'snapshotPresent': true,
+        'bundlePath': '/Applications/Osmium.app',
+        'executablePath': '/Applications/Osmium.app/Contents/MacOS/Osmium',
+        'bundleInApplications': true,
+        'installedExecutablePath': '/Applications/Osmium.app/Contents/MacOS/Osmium',
+        'needsRepair': false,
+        'isLoginWindowAgent': false,
+        'isBackgroundAgent': true,
+      });
+      expect(status.supported, isTrue);
+      expect(status.installed, isTrue);
+      expect(status.anyPlistInstalled, isTrue);
+      expect(status.bundleInApplications, isTrue);
+      expect(status.needsRepair, isFalse);
+      expect(status.isBackgroundAgent, isTrue);
+
+      final cancelled = MacSystemServiceActionResult.fromMap({
+        'ok': false,
+        'code': 'cancelled',
+        'message': 'User canceled.',
+      });
+      expect(cancelled.ok, isFalse);
+      expect(cancelled.cancelled, isTrue);
+      expect(cancelled.notInApplications, isFalse);
+
+      final notInApps = MacSystemServiceActionResult.fromMap({
+        'ok': false,
+        'code': 'not_in_applications',
+        'status': {'supported': true, 'bundleInApplications': false},
+      });
+      expect(notInApps.notInApplications, isTrue);
+      expect(notInApps.status?.supported, isTrue);
+      expect(notInApps.status?.bundleInApplications, isFalse);
+    });
+  });
 }
