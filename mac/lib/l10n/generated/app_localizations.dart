@@ -6743,6 +6743,72 @@ abstract class AppLocalizations {
   /// **'Your sign-in credentials expired'**
   String get yourSignInCredentialsExpired;
 
+  /// No description provided for @hostDisplaySettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote Windows display settings'**
+  String get hostDisplaySettings;
+
+  /// No description provided for @hostDisplayScale.
+  ///
+  /// In en, this message translates to:
+  /// **'System display scale'**
+  String get hostDisplayScale;
+
+  /// No description provided for @hostDisplayRefreshRate.
+  ///
+  /// In en, this message translates to:
+  /// **'Display refresh rate'**
+  String get hostDisplayRefreshRate;
+
+  /// No description provided for @hostDisplayOrientation.
+  ///
+  /// In en, this message translates to:
+  /// **'Host display orientation'**
+  String get hostDisplayOrientation;
+
+  /// No description provided for @hostDisplayHdr.
+  ///
+  /// In en, this message translates to:
+  /// **'System HDR'**
+  String get hostDisplayHdr;
+
+  /// No description provided for @hostDisplayUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'Updated remote display settings'**
+  String get hostDisplayUpdated;
+
+  /// No description provided for @hostDisplayFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not change the remote display settings'**
+  String get hostDisplayFailed;
+
+  /// No description provided for @rotateDefault.
+  ///
+  /// In en, this message translates to:
+  /// **'Default orientation'**
+  String get rotateDefault;
+
+  /// No description provided for @rotateClockwise.
+  ///
+  /// In en, this message translates to:
+  /// **'90° clockwise'**
+  String get rotateClockwise;
+
+  /// No description provided for @rotateHalfTurn.
+  ///
+  /// In en, this message translates to:
+  /// **'180° rotation'**
+  String get rotateHalfTurn;
+
+  /// No description provided for @rotateCounterclockwise.
+  ///
+  /// In en, this message translates to:
+  /// **'90° counterclockwise'**
+  String get rotateCounterclockwise;
+
   /// No description provided for @zeroOrRange.
   ///
   /// In en, this message translates to:

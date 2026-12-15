@@ -85,6 +85,7 @@ typedef struct OsmiumMobileGamepadState
 // 6 = HostTextFocus (u8 active, u8 hasRect, u16 serial, f32 x/y/w/h; little-endian)
 // 7 = RequestSurfaceRebind (no payload)
 // 8 = HostCursorShape (flags = Win32 IDC_* standard cursor id, 0 = hidden; no payload)
+// 10 = HostDisplaySettings (UTF-8 JSON payload)
 typedef struct OsmiumMobileEvent
 {
     int32_t type;
@@ -349,6 +350,13 @@ OSMIUM_MOBILE_API int32_t OsmiumMobile_SetHostDisplayScale(
     uint32_t displayToken,
     int32_t displayIndex,
     int32_t scale);
+
+OSMIUM_MOBILE_API int32_t OsmiumMobile_SetHostDisplaySetting(
+    void* session,
+    uint32_t displayToken,
+    int32_t displayIndex,
+    int32_t setting,
+    int32_t value);
 
 OSMIUM_MOBILE_API void OsmiumMobile_UpdateVideoParams(
     void* session,

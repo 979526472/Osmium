@@ -430,6 +430,26 @@ class NativeBindings {
           void Function(Pointer<Void>, int)
         >('OsmiumMobile_SwitchDisplay');
 
+    try {
+      setHostDisplaySetting = _lib
+          .lookupFunction<
+            Int32 Function(Pointer<Void>, Uint32, Int32, Int32, Int32),
+            int Function(Pointer<Void>, int, int, int, int)
+          >('OsmiumMobile_SetHostDisplaySetting');
+    } on ArgumentError {
+      setHostDisplaySetting = null;
+    }
+
+    try {
+      setHostDisplayScale = _lib
+          .lookupFunction<
+            Int32 Function(Pointer<Void>, Uint32, Int32, Int32),
+            int Function(Pointer<Void>, int, int, int)
+          >('OsmiumMobile_SetHostDisplayScale');
+    } on ArgumentError {
+      setHostDisplayScale = null;
+    }
+
     updateVideoParams = _lib
         .lookupFunction<
           Void Function(
@@ -822,6 +842,9 @@ class NativeBindings {
   sendGamepad;
   late final void Function(Pointer<Void>, int, Pointer<Uint8>, int) sendTouch;
   late final void Function(Pointer<Void>, int) switchDisplay;
+  late final int Function(Pointer<Void>, int, int, int, int)?
+  setHostDisplaySetting;
+  late final int Function(Pointer<Void>, int, int, int)? setHostDisplayScale;
   late final void Function(Pointer<Void>, int, int, int, int, int, int)
   updateVideoParams;
   late final void Function(Pointer<Void>, int, int) setMouseMode;

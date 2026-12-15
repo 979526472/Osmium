@@ -401,6 +401,21 @@ class RemoteSessionController extends ChangeNotifier {
   ({int requested, int max})? _shownWindowsFpsLimit;
   HostSessionStatusDto get hostStatus => _hostStatus;
 
+  HostSystemDisplayDto? _systemDisplay;
+  HostSystemDisplayDto? get systemDisplay => _systemDisplay;
+
+  bool get canChangeHostDisplay {
+    final d = _systemDisplay;
+    return d != null &&
+        d.isValid &&
+        !_viewOnly &&
+        !isExtendedDisplay &&
+        _phase == SessionPhase.streaming &&
+        _sessionHandle != null &&
+        d.index == _hostStatus.activeDisplayIndex &&
+        !_hostStatus.requiresSecureDesktopInput;
+  }
+
   HostTextFocus _textFocus = HostTextFocus.none;
   HostTextFocus get textFocus => _textFocus;
   bool _textFocusAnswered = false;
@@ -696,6 +711,7 @@ class RemoteSessionController extends ChangeNotifier {
     _viewOnly = req.viewOnly;
     _viewOnlyLocked = req.viewOnly;
     _hostStatus = const HostSessionStatusDto();
+    _systemDisplay = null;
     _shownWindowsFpsLimit = null;
     _virtualSpeaker = false;
     _speakerPreferenceApplied = false;
@@ -2108,6 +2124,10 @@ class RemoteSessionController extends ChangeNotifier {
                   _emitToast(appStrings.virtualAudioAttachFailed);
                 } else if (next.lastAction == 'AUDIO_DRIVER_UNAVAILABLE') {
                   _emitToast(appStrings.hostVirtualAudioDriverIsUnavailable);
+                } else if (next.lastAction == 'DISPLAY_SETTING_UPDATED') {
+                  _emitToast(appStrings.hostDisplayUpdated);
+                } else if (next.lastAction == 'DISPLAY_SETTING_FAILED') {
+                  _emitToast(appStrings.hostDisplayFailed);
                 }
               }
               if (next.requiresSecureDesktopInput && _pointerCaptureActive) {
@@ -2203,6 +2223,17 @@ class RemoteSessionController extends ChangeNotifier {
               _remoteCursorShape = ev.flags;
               notifyListeners();
             }
+            break;
+          case 10: // HostDisplaySettings
+            try {
+              final map =
+                  jsonDecode(utf8.decode(ev.payload)) as Map<String, dynamic>;
+              final parsed = HostSystemDisplayDto.fromEnvelopeJson(map);
+              if (parsed != _systemDisplay) {
+                _systemDisplay = parsed;
+                notifyListeners();
+              }
+            } catch (_) {}
             break;
         }
       }
@@ -2867,6 +2898,18 @@ class RemoteSessionController extends ChangeNotifier {
     _emitToast(appStrings.switchingDisplay(displayIndex + 1));
   }
 
+  bool setHostDisplaySetting(HostDisplaySetting setting, int value) {
+    final display = _systemDisplay;
+    if (!canChangeHostDisplay || display == null) return false;
+    return engine.setHostDisplaySetting(
+      _sessionHandle,
+      displayToken: display.token,
+      displayIndex: display.index,
+      setting: setting,
+      value: value,
+    );
+  }
+
   void toggleMute() {
     if (isExtendedDisplay) return;
     _audioMuted = !_audioMuted;
@@ -3213,6 +3256,7 @@ class RemoteSessionController extends ChangeNotifier {
     _textFocusAnswered = false;
     _textFocus = HostTextFocus.none;
     _remoteCursorShape = 32512;
+    _systemDisplay = null;
     _statsTimer?.cancel();
     _statsTimer = null;
     _firstFrameTimer?.cancel();

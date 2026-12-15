@@ -1030,6 +1030,41 @@ class OsmiumEngine {
     _bindings?.switchDisplay(session, displayIndex);
   }
 
+  bool setHostDisplaySetting(
+    Pointer<Void>? session, {
+    required int displayToken,
+    required int displayIndex,
+    required HostDisplaySetting setting,
+    required int value,
+  }) {
+    final b = _bindings;
+    if (b == null ||
+        session == null ||
+        session == nullptr ||
+        displayToken == 0 ||
+        displayIndex < 0) {
+      return false;
+    }
+    final setSetting = b.setHostDisplaySetting;
+    if (setSetting != null) {
+      return setSetting(
+            session,
+            displayToken,
+            displayIndex,
+            setting.wireValue,
+            value,
+          ) !=
+          0;
+    }
+    if (setting == HostDisplaySetting.scale) {
+      final setScale = b.setHostDisplayScale;
+      if (setScale != null) {
+        return setScale(session, displayToken, displayIndex, value) != 0;
+      }
+    }
+    return false;
+  }
+
   void updateVideoParams(
     Pointer<Void>? session, {
     required int width,

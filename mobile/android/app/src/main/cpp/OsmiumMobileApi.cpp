@@ -2047,21 +2047,45 @@ extern "C"
         ctx->SendMustExecuteAction(osmium::proto::AppPacketType::ControlSwitchDisplay, &pkt, sizeof(pkt));
     }
 
-    int32_t OsmiumMobile_SetHostDisplayScale(void* session, uint32_t displayToken, int32_t displayIndex, int32_t scale)
+    int32_t OsmiumMobile_SetHostDisplaySetting(
+        void* session,
+        uint32_t displayToken,
+        int32_t displayIndex,
+        int32_t setting,
+        int32_t value)
     {
-        if (!session || displayToken == 0 || displayIndex < 0 || scale <= 0) return 0;
+        if (!session || displayToken == 0 || displayIndex < 0) return 0;
+        switch (setting)
+        {
+            case 1: // Scale
+            case 2: // RefreshRate
+                if (value <= 0) return 0;
+                break;
+            case 3: // Hdr
+                value = value != 0 ? 1 : 0;
+                break;
+            case 4: // Orientation (DMDO_DEFAULT..DMDO_270)
+                if (value < 0 || value > 3) return 0;
+                break;
+            default:
+                return 0;
+        }
         auto* ctx = static_cast<MobileSessionContext*>(session);
         if (!ctx->sessionActive.load() || !ctx->transport ||
             (ctx->transport->GetPeerCaps() & osmium::proto::kPeerCapSystemDisplaySettings) == 0) return 0;
 
-        constexpr int32_t scaleSetting = 1;
         osmium::proto::ControlDisplaySettingsPayload pkt{};
         pkt.displayToken = displayToken;
         pkt.displayIndex = displayIndex;
-        pkt.setting = scaleSetting;
-        pkt.value = scale;
+        pkt.setting = setting;
+        pkt.value = value;
         ctx->SendMustExecuteAction(osmium::proto::AppPacketType::ControlDisplaySettings, &pkt, sizeof(pkt));
         return 1;
+    }
+
+    int32_t OsmiumMobile_SetHostDisplayScale(void* session, uint32_t displayToken, int32_t displayIndex, int32_t scale)
+    {
+        return OsmiumMobile_SetHostDisplaySetting(session, displayToken, displayIndex, 1, scale);
     }
 
     void OsmiumMobile_UpdateVideoParams(

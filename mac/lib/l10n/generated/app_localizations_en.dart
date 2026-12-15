@@ -3824,6 +3824,40 @@ class AppLocalizationsEn extends AppLocalizations {
   String get yourSignInCredentialsExpired => 'Your sign-in credentials expired';
 
   @override
+  String get hostDisplaySettings => 'Remote Windows display settings';
+
+  @override
+  String get hostDisplayScale => 'System display scale';
+
+  @override
+  String get hostDisplayRefreshRate => 'Display refresh rate';
+
+  @override
+  String get hostDisplayOrientation => 'Host display orientation';
+
+  @override
+  String get hostDisplayHdr => 'System HDR';
+
+  @override
+  String get hostDisplayUpdated => 'Updated remote display settings';
+
+  @override
+  String get hostDisplayFailed =>
+      'Could not change the remote display settings';
+
+  @override
+  String get rotateDefault => 'Default orientation';
+
+  @override
+  String get rotateClockwise => '90° clockwise';
+
+  @override
+  String get rotateHalfTurn => '180° rotation';
+
+  @override
+  String get rotateCounterclockwise => '90° counterclockwise';
+
+  @override
   String zeroOrRange(Object min, Object max) {
     return 'Enter 0 or $min–$max.';
   }

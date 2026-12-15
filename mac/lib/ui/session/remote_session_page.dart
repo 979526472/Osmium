@@ -1062,15 +1062,106 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
             chooseFileDestination:
                 _session.platformBridge.chooseClipboardFileDestination,
           );
+    final sysDisplay = (streaming && !isExtended && !_session.viewOnly)
+        ? _session.systemDisplay
+        : null;
+    final showHostDisplaySettings =
+        sysDisplay != null && sysDisplay.isValid && sysDisplay.hasAnySetting;
+    final canChangeHostDisplay = _session.canChangeHostDisplay;
+    String orientationLabel(int dmdoValue) => switch (
+      HostSystemDisplayDto.clockwiseQuarterTurns(dmdoValue)
+    ) {
+      1 => context.l10n.rotateClockwise,
+      2 => context.l10n.rotateHalfTurn,
+      3 => context.l10n.rotateCounterclockwise,
+      _ => context.l10n.rotateDefault,
+    };
     final menu = <Widget>[
       if (streaming) ...[
-        if (!isExtended && displays.isNotEmpty)
+        if (!isExtended && (displays.isNotEmpty || showHostDisplaySettings))
           _submenu(context.l10n.displayMenu, CupertinoIcons.desktopcomputer, [
             for (final d in displays)
               _item(
                 '${displayName(d)}${d.isPrimary ? context.l10n.primary : ''} · ${d.width}×${d.height}',
                 () => _session.switchDisplay(d.index),
                 selected: status.activeDisplayIndex == d.index,
+              ),
+            if (displays.isNotEmpty && showHostDisplaySettings)
+              material.Divider(
+                height: 9,
+                color: _fullScreen ? const Color(0x18193450) : null,
+              ),
+            if (showHostDisplaySettings)
+              _submenu(
+                context.l10n.hostDisplaySettings,
+                CupertinoIcons.slider_horizontal_below_rectangle,
+                [
+                  if (sysDisplay.scales.isNotEmpty)
+                    _submenu(
+                      context.l10n.hostDisplayScale,
+                      CupertinoIcons.zoom_in,
+                      [
+                        for (final scale in sysDisplay.scales)
+                          _item(
+                            '$scale%',
+                            canChangeHostDisplay
+                                ? () => _session.setHostDisplaySetting(
+                                      HostDisplaySetting.scale,
+                                      scale,
+                                    )
+                                : null,
+                            selected: sysDisplay.scale == scale,
+                          ),
+                      ],
+                    ),
+                  if (sysDisplay.refreshRates.isNotEmpty)
+                    _submenu(
+                      context.l10n.hostDisplayRefreshRate,
+                      CupertinoIcons.speedometer,
+                      [
+                        for (final hz in sysDisplay.refreshRates)
+                          _item(
+                            '$hz Hz',
+                            canChangeHostDisplay
+                                ? () => _session.setHostDisplaySetting(
+                                      HostDisplaySetting.refreshRate,
+                                      hz,
+                                    )
+                                : null,
+                            selected: sysDisplay.refreshRate == hz,
+                          ),
+                      ],
+                    ),
+                  if (sysDisplay.orientations.length > 1)
+                    _submenu(
+                      context.l10n.hostDisplayOrientation,
+                      CupertinoIcons.rotate_right,
+                      [
+                        for (final ori in sysDisplay.orientations)
+                          _item(
+                            orientationLabel(ori),
+                            canChangeHostDisplay
+                                ? () => _session.setHostDisplaySetting(
+                                      HostDisplaySetting.orientation,
+                                      ori,
+                                    )
+                                : null,
+                            selected: sysDisplay.orientation == ori,
+                          ),
+                      ],
+                    ),
+                  if (sysDisplay.hdrSupported)
+                    _item(
+                      context.l10n.hostDisplayHdr,
+                      canChangeHostDisplay
+                          ? () => _session.setHostDisplaySetting(
+                                HostDisplaySetting.hdr,
+                                sysDisplay.hdrEnabled ? 0 : 1,
+                              )
+                          : null,
+                      selected: sysDisplay.hdrEnabled,
+                    ),
+                ],
               ),
           ]),
         _submenu(context.l10n.quality, CupertinoIcons.slider_horizontal_3, [

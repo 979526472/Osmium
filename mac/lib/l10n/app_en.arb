@@ -1863,6 +1863,17 @@
   "youAcceptedThisLayout": "You accepted this layout.",
   "youCanTStartARemoteSessionOnThisDevice": "You can't start a remote session on this device",
   "yourSignInCredentialsExpired": "Your sign-in credentials expired",
+  "hostDisplaySettings": "Remote Windows display settings",
+  "hostDisplayScale": "System display scale",
+  "hostDisplayRefreshRate": "Display refresh rate",
+  "hostDisplayOrientation": "Host display orientation",
+  "hostDisplayHdr": "System HDR",
+  "hostDisplayUpdated": "Updated remote display settings",
+  "hostDisplayFailed": "Could not change the remote display settings",
+  "rotateDefault": "Default orientation",
+  "rotateClockwise": "90° clockwise",
+  "rotateHalfTurn": "180° rotation",
+  "rotateCounterclockwise": "90° counterclockwise",
   "zeroOrRange": "Enter 0 or {min}–{max}.",
   "@zeroOrRange": {
     "placeholders": {

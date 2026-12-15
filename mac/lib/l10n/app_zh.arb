@@ -1105,5 +1105,16 @@
   "youAcceptedThisLayout": "你已接收这份方案。",
   "youCanTStartARemoteSessionOnThisDevice": "无法对当前设备发起远程控制",
   "yourSignInCredentialsExpired": "登录凭证已失效",
+  "hostDisplaySettings": "被控端Windows显示设置",
+  "hostDisplayScale": "系统缩放比例",
+  "hostDisplayRefreshRate": "显示器刷新率",
+  "hostDisplayOrientation": "被控端显示方向",
+  "hostDisplayHdr": "系统HDR",
+  "hostDisplayUpdated": "已更新被控端显示设置",
+  "hostDisplayFailed": "无法更改被控端显示设置",
+  "rotateDefault": "默认方向",
+  "rotateClockwise": "顺时针90°",
+  "rotateHalfTurn": "旋转180°",
+  "rotateCounterclockwise": "逆时针90°",
   "zeroOrRange": "请输入 0 或 {min}–{max}。"
 }

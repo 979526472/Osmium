@@ -3544,6 +3544,39 @@ class AppLocalizationsZh extends AppLocalizations {
   String get yourSignInCredentialsExpired => '登录凭证已失效';
 
   @override
+  String get hostDisplaySettings => '被控端Windows显示设置';
+
+  @override
+  String get hostDisplayScale => '系统缩放比例';
+
+  @override
+  String get hostDisplayRefreshRate => '显示器刷新率';
+
+  @override
+  String get hostDisplayOrientation => '被控端显示方向';
+
+  @override
+  String get hostDisplayHdr => '系统HDR';
+
+  @override
+  String get hostDisplayUpdated => '已更新被控端显示设置';
+
+  @override
+  String get hostDisplayFailed => '无法更改被控端显示设置';
+
+  @override
+  String get rotateDefault => '默认方向';
+
+  @override
+  String get rotateClockwise => '顺时针90°';
+
+  @override
+  String get rotateHalfTurn => '旋转180°';
+
+  @override
+  String get rotateCounterclockwise => '逆时针90°';
+
+  @override
   String zeroOrRange(Object min, Object max) {
     return '请输入 0 或 $min–$max。';
   }

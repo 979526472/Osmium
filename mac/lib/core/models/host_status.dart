@@ -36,6 +36,139 @@ class HostDisplayDto {
   }
 }
 
+enum HostDisplaySetting {
+  scale(1),
+  refreshRate(2),
+  hdr(3),
+  orientation(4);
+
+  const HostDisplaySetting(this.wireValue);
+  final int wireValue;
+}
+
+class HostSystemDisplayDto {
+  const HostSystemDisplayDto({
+    this.index = -1,
+    this.token = 0,
+    this.scale = 0,
+    this.refreshRate = 0,
+    this.orientation = -1,
+    this.hdrSupported = false,
+    this.hdrEnabled = false,
+    this.scales = const [],
+    this.refreshRates = const [],
+    this.orientations = const [],
+  });
+
+  final int index;
+  final int token;
+  final int scale;
+  final int refreshRate;
+  final int orientation;
+  final bool hdrSupported;
+  final bool hdrEnabled;
+  final List<int> scales;
+  final List<int> refreshRates;
+  final List<int> orientations;
+
+  bool get isValid => token != 0 && index >= 0;
+
+  bool get hasAnySetting =>
+      scales.isNotEmpty ||
+      refreshRates.isNotEmpty ||
+      orientations.length > 1 ||
+      hdrSupported;
+
+  /// Maps Windows DMDO_* orientation values (0..3) to clockwise quarter turns
+  /// (0 = default, 1 = 90° CW, 2 = 180°, 3 = 90° CCW), matching the Windows client.
+  static int clockwiseQuarterTurns(int dmdoOrientation) =>
+      (4 - (dmdoOrientation & 3)) & 3;
+
+  static HostSystemDisplayDto? fromEnvelopeJson(Map<String, dynamic> json) {
+    final inner = json['systemDisplay'];
+    if (inner is Map<String, dynamic>) {
+      return fromJson(inner);
+    }
+    return fromJson(json);
+  }
+
+  static HostSystemDisplayDto? fromJson(dynamic raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    final token = (raw['token'] as num?)?.toInt() ?? 0;
+    final index = (raw['index'] as num?)?.toInt() ?? -1;
+    if (token == 0 || index < 0) return null;
+
+    List<int> parsePositiveList(dynamic value) {
+      if (value is! List) return const [];
+      final unique = <int>{};
+      for (final item in value) {
+        final n = (item as num?)?.toInt();
+        if (n != null && n > 0) unique.add(n);
+      }
+      return unique.toList(growable: false);
+    }
+
+    List<int> parseOrientations(dynamic value) {
+      if (value is! List) return const [];
+      final unique = <int>{};
+      for (final item in value) {
+        final n = (item as num?)?.toInt();
+        if (n != null && n >= 0 && n <= 3) unique.add(n);
+      }
+      return unique.toList(growable: false);
+    }
+
+    return HostSystemDisplayDto(
+      index: index,
+      token: token,
+      scale: (raw['scale'] as num?)?.toInt() ?? 0,
+      refreshRate: (raw['refreshRate'] as num?)?.toInt() ?? 0,
+      orientation: (raw['orientation'] as num?)?.toInt() ?? -1,
+      hdrSupported: raw['hdrSupported'] == true,
+      hdrEnabled: raw['hdrEnabled'] == true,
+      scales: parsePositiveList(raw['scales']),
+      refreshRates: parsePositiveList(raw['refreshRates']),
+      orientations: parseOrientations(raw['orientations']),
+    );
+  }
+
+  static bool _listEquals(List<int> a, List<int> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is HostSystemDisplayDto &&
+      other.index == index &&
+      other.token == token &&
+      other.scale == scale &&
+      other.refreshRate == refreshRate &&
+      other.orientation == orientation &&
+      other.hdrSupported == hdrSupported &&
+      other.hdrEnabled == hdrEnabled &&
+      _listEquals(other.scales, scales) &&
+      _listEquals(other.refreshRates, refreshRates) &&
+      _listEquals(other.orientations, orientations);
+
+  @override
+  int get hashCode => Object.hash(
+        index,
+        token,
+        scale,
+        refreshRate,
+        orientation,
+        hdrSupported,
+        hdrEnabled,
+        Object.hashAll(scales),
+        Object.hashAll(refreshRates),
+        Object.hashAll(orientations),
+      );
+}
+
 enum HostMicMode { unknown, unavailable, virtualInput, playback }
 
 enum SmartMouseMode { absolute, confined, relative }

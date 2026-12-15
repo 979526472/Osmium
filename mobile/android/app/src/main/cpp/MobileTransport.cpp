@@ -3259,7 +3259,7 @@ namespace osmium::mobile
         proto::AuthRequestPayload req{};
         req.hdr.type = static_cast<uint8_t>(proto::AppPacketType::AuthRequest);
         req.hdr.flags = proto::kLocalPeerCaps | proto::kPeerCapGamepadRumble | proto::kPeerCapDirectRecovery;
-#if defined(__ANDROID__) || defined(OSMIUM_OHOS_CLIENT) || (defined(TARGET_OS_IOS) && TARGET_OS_IOS)
+#if defined(__ANDROID__) || defined(OSMIUM_OHOS_CLIENT) || defined(__APPLE__) || defined(__linux__)
         req.hdr.flags |= proto::kPeerCapSystemDisplaySettings;
 #endif
         if (authTag) std::memcpy(req.authTag, authTag, 32);
