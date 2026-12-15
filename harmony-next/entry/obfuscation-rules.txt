@@ -1,5 +1,0 @@
-# Keep Osmium models and API payload fields readable for debugging.
--enable-property-obfuscation
--enable-toplevel-obfuscation
--enable-filename-obfuscation
--enable-export-obfuscation

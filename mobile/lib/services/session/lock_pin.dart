@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:osmium_network/device_secrets.dart';
 import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 import 'package:osmium_mobile/core/models/host_status.dart';
 import 'package:osmium_mobile/services/account/account_service.dart';
@@ -10,13 +11,13 @@ import 'package:osmium_mobile/services/account/account_service.dart';
 class LockPinStore {
   LockPinStore(this._account, this.deviceId) : _scope = _account.requestScope;
 
-  static const _storage = FlutterSecureStorage(
+  static const _storage = DeviceSecrets(FlutterSecureStorage(
     aOptions: AndroidOptions(encryptedSharedPreferences: true),
     iOptions: IOSOptions(
       accessibility: KeychainAccessibility.unlocked_this_device,
       synchronizable: false,
     ),
-  );
+  ));
 
   final AccountService _account;
   final String deviceId;

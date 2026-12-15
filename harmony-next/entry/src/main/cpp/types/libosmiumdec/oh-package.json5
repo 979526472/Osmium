@@ -1,6 +1,0 @@
-{
-  "name": "libosmiumdec",
-  "version": "1.0.0",
-  "description": "Osmium native video decoder for HarmonyOS",
-  "types": "./Index.d.ts"
-}

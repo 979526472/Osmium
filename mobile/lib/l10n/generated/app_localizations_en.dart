@@ -460,6 +460,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get downloadApk => 'Download APK';
 
   @override
+  String get downloadHap => 'Download HAP';
+
+  @override
+  String get exportReceivedFile => 'Export received file';
+
+  @override
+  String get noReceivedFiles => 'No received files yet';
+
+  @override
+  String get receivedFileSaved => 'File saved';
+
+  @override
+  String get receivedFileExportFailed => 'Could not save the file. Please try again.';
+
+  @override
   String get copied => 'Copied';
 
   @override
@@ -736,6 +751,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get autoBitrate => 'Auto bitrate';
+
+  @override
+  String get harmonyKeyboardHint => 'Physical keyboard input goes to the remote device while focused. HarmonyOS handles reserved shortcuts.';
+
+  @override
+  String get harmonySdrHint => 'Remote video is displayed in SDR.';
 
   @override
   String get androidHdrToneMapping => 'The host tone-maps HDR to SDR for Android.';
@@ -1611,6 +1632,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get serverAddress => 'Server address';
+
+  @override
+  String get showControllerOnlyDevices => 'Show controller-only devices';
+
+  @override
+  String get showControllerOnlyDevicesHint =>
+      'Show phones, tablets, and web clients in the device list. They can only start remote sessions.';
 
   @override
   String get defaultOfficialServer => 'Default official server';

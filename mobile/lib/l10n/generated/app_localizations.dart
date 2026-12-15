@@ -868,6 +868,16 @@ abstract class AppLocalizations {
   /// **'Download APK'**
   String get downloadApk;
 
+  String get downloadHap;
+
+  String get exportReceivedFile;
+
+  String get noReceivedFiles;
+
+  String get receivedFileSaved;
+
+  String get receivedFileExportFailed;
+
   /// No description provided for @copied.
   ///
   /// In en, this message translates to:
@@ -1282,6 +1292,10 @@ abstract class AppLocalizations {
   String get autoBitrate;
 
   String get androidHdrToneMapping;
+
+  String get harmonyKeyboardHint;
+
+  String get harmonySdrHint;
   String get yuv420DecodeFallback;
   String windowsFpsLimitNotice(int requested, int limit);
 
@@ -2724,6 +2738,10 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Server address'**
   String get serverAddress;
+
+  String get showControllerOnlyDevices;
+
+  String get showControllerOnlyDevicesHint;
 
   /// No description provided for @defaultOfficialServer.
   ///

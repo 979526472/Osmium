@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import 'package:osmium_mobile/core/mobile_platform.dart';
 import 'package:osmium_mobile/core/theme/osmium_motion.dart';
 
 class OsmiumLogoAnimation extends StatefulWidget {
@@ -39,8 +40,10 @@ class _OsmiumLogoAnimationState extends State<OsmiumLogoAnimation>
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
+    unawaited(precacheImage(const AssetImage('assets/images/osmium_logo.png'), context));
     if ((defaultTargetPlatform != TargetPlatform.android &&
-            defaultTargetPlatform != TargetPlatform.iOS) ||
+            defaultTargetPlatform != TargetPlatform.iOS &&
+            !isHarmonyOS) ||
         OsmiumMotion.reduced(context)) {
       _finished = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {

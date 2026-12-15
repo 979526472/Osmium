@@ -195,12 +195,12 @@ class _DevicesTabState extends ConsumerState<DevicesTab> {
     );
   }
 
-  List<AccountDeviceDto> _filteredAndSorted(List<AccountDeviceDto> source) {
+  List<AccountDeviceDto> _filteredAndSorted(Iterable<AccountDeviceDto> source) {
     final query = _searchCtrl.text.trim().toLowerCase();
     final digitsQuery = DeviceIdentity.normalizeDeviceId(query);
 
     final list = source.where((d) {
-      if (_onlineOnly && (!d.isOnline || !d.supportsRemoteHost)) return false;
+      if (_onlineOnly && !d.isOnline) return false;
       if (query.isEmpty) return true;
       if (d.displayName.toLowerCase().contains(query)) return true;
       if (digitsQuery.isNotEmpty && d.deviceId.contains(digitsQuery)) {
@@ -236,8 +236,11 @@ class _DevicesTabState extends ConsumerState<DevicesTab> {
     final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
     final scrollBottom = keyboardInset > 0 ? 20.0 : widget.bottomInset + 24;
 
-    final hasAnyDevices = app.accountDevices.isNotEmpty;
-    final visibleDevices = _filteredAndSorted(app.accountDevices);
+    final devices = app.settings.showControllerOnlyDevices
+        ? app.accountDevices
+        : app.accountDevices.where((device) => device.supportsRemoteHost);
+    final hasAnyDevices = devices.isNotEmpty;
+    final visibleDevices = _filteredAndSorted(devices);
     final onlineDevices = visibleDevices.where((d) => d.isOnline).toList();
     final offlineDevices = visibleDevices.where((d) => !d.isOnline).toList();
 

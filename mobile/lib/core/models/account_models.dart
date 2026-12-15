@@ -420,12 +420,15 @@ class AccountDeviceDto {
   final int lastActiveAt;
 
   bool get isComputerDevice {
-    final lower = osVersion.toLowerCase();
+    final lower = osVersion.trim().toLowerCase();
     return !lower.contains('android') &&
         !lower.contains('ios') &&
         !lower.contains('iphone') &&
         !lower.contains('ipad') &&
-        !lower.contains('harmonyos');
+        !lower.contains('harmonyos') &&
+        !lower.contains('harmony os') &&
+        !lower.startsWith('ohos') &&
+        !lower.startsWith('openharmony');
   }
 
   bool get supportsRemoteHost =>

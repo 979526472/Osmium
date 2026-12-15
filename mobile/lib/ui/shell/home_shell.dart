@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:osmium_message_center/osmium_message_center.dart';
 
 import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
+import 'package:osmium_mobile/core/mobile_platform.dart';
 import 'package:osmium_mobile/core/models/account_models.dart';
 import 'package:osmium_mobile/core/theme/osmium_motion.dart';
 import 'package:osmium_mobile/core/theme/osmium_theme.dart';
@@ -134,7 +135,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
     WidgetsBinding.instance.addObserver(this);
     final app = ref.read(appControllerProvider);
     final bridge = ref.read(platformBridgeProvider);
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid || isHarmonyOS) {
       ref.listenManual(
         appControllerProvider.select((app) => app.initialized && app.isLoggedIn),
         (_, signedIn) {

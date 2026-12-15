@@ -3217,7 +3217,7 @@ namespace osmium::mobile
         proto::AuthRequestPayload req{};
         req.hdr.type = static_cast<uint8_t>(proto::AppPacketType::AuthRequest);
         req.hdr.flags = proto::kLocalPeerCaps | proto::kPeerCapGamepadRumble | proto::kPeerCapDirectRecovery;
-#if defined(__ANDROID__) || (defined(TARGET_OS_IOS) && TARGET_OS_IOS)
+#if defined(__ANDROID__) || defined(OSMIUM_OHOS_CLIENT) || (defined(TARGET_OS_IOS) && TARGET_OS_IOS)
         req.hdr.flags |= proto::kPeerCapSystemDisplaySettings;
 #endif
         if (authTag) std::memcpy(req.authTag, authTag, 32);
@@ -3284,7 +3284,7 @@ namespace osmium::mobile
             m_RecentReceivedSamples.load(std::memory_order_relaxed)) ? static_cast<int32_t>(GetPacketLossPercentX100()) : -1;
     }
 
-#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT)
+#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT) || defined(OSMIUM_OHOS_CLIENT)
     void MobileTransport::RequestIpv4StandbySwitch(bool enabled)
     {
         {
@@ -3554,7 +3554,7 @@ namespace osmium::mobile
             [&](std::vector<uint8_t>& received) { return probe.ReceiveEncrypted(received, 40); },
             [&]
             {
-#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT)
+#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT) || defined(OSMIUM_OHOS_CLIENT)
                 if (fromRoute == static_cast<int32_t>(TransportRoute::PublicIPv6) &&
                     m_Ipv4StandbySwitchRequested.load(std::memory_order_relaxed)) return true;
 #endif
@@ -3612,7 +3612,7 @@ namespace osmium::mobile
             !m_AutomaticRelayFallback.load(std::memory_order_acquire)) return;
 
         const auto lastDirect = m_LastAuthRxMs.load(std::memory_order_relaxed);
-#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT)
+#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT) || defined(OSMIUM_OHOS_CLIENT)
         if ((GetPeerCaps() & proto::kPeerCapDirectRecovery) != 0 &&
             (ManagesDirectRecovery() || m_ReceivingVideo.load(std::memory_order_relaxed))) return;
 #endif
@@ -3638,7 +3638,7 @@ namespace osmium::mobile
             std::lock_guard<std::mutex> lock(m_UpgradeMutex);
             if (IsLanPath() || m_RelayMode.load(std::memory_order_acquire) ||
                 m_DirectPromotedAt.load(std::memory_order_acquire) == 0 || epoch != m_RelayEpoch.load(std::memory_order_acquire)) return;
-#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT)
+#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT) || defined(OSMIUM_OHOS_CLIENT)
             const bool useCycleBudget = !ManagesDirectRecovery();
 #else
             const bool useCycleBudget = true;
@@ -3985,7 +3985,7 @@ namespace osmium::mobile
                 if (m_UpgradeStop || m_UpgradeDeclined || m_Closed.load(std::memory_order_acquire) || IsLanPath()) break;
                 fromRoute = GetRoute();
                 fromRelay = fromRoute == static_cast<int32_t>(TransportRoute::CloudRelay);
-#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT)
+#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT) || defined(OSMIUM_OHOS_CLIENT)
                 if (persistent && m_Ipv4StandbyEnabled.load(std::memory_order_acquire) &&
                     fromRoute == static_cast<int32_t>(TransportRoute::PublicIPv6))
                     m_Ipv4StandbyActive.store(true, std::memory_order_release);
@@ -4007,7 +4007,7 @@ namespace osmium::mobile
                 };
                 m_UpgradeCv.wait_for(lock, std::chrono::milliseconds(waitMs), [&]
                 {
-#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT)
+#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT) || defined(OSMIUM_OHOS_CLIENT)
                     if (ipv4Standby && fromRoute == static_cast<int32_t>(TransportRoute::PublicIPv6) &&
                         m_Ipv4StandbyProbeUrgent) return true;
 #endif
@@ -4021,7 +4021,7 @@ namespace osmium::mobile
                     if (!persistent || m_UpgradeStop || m_UpgradeDeclined || m_Closed.load()) break;
                     continue;
                 }
-#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT)
+#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT) || defined(OSMIUM_OHOS_CLIENT)
                 m_Ipv4StandbyProbeUrgent = false;
 #endif
                 previousRoute = fromRoute;
@@ -4044,7 +4044,7 @@ namespace osmium::mobile
                 if (m_UpgradeStop || m_UpgradeDeclined || m_Closed.load(std::memory_order_acquire)) break;
                 if (GetRoute() != fromRoute) continue;
                 m_ActiveUpgradeProbe = probe;
-#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT)
+#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT) || defined(OSMIUM_OHOS_CLIENT)
                 m_ActiveIpv4ProbeRound = ipv4Standby ? roundId : 0;
 #endif
             }

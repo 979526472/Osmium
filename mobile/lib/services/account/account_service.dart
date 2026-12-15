@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:osmium_message_center/osmium_message_center.dart';
 
 import 'package:osmium_mobile/core/constants/osmium_constants.dart';
+import 'package:osmium_mobile/core/mobile_platform.dart';
 import 'package:osmium_mobile/core/models/account_models.dart';
 import 'package:osmium_mobile/core/models/device_identity.dart';
 import 'package:osmium_mobile/core/models/layout_exchange.dart';
@@ -292,9 +293,7 @@ class AccountService {
           'password': password,
           'device_id': identity.deviceId,
           'device_name': identity.deviceName,
-          'os_version': Platform.isAndroid
-              ? 'Android'
-              : Platform.operatingSystem,
+          'os_version': mobilePlatformName,
           'device_secret': identity.deviceSecret,
         },
       );
@@ -453,9 +452,7 @@ class AccountService {
           'code': code.trim(),
           'device_id': identity.deviceId,
           'device_name': identity.deviceName,
-          'os_version': Platform.isAndroid
-              ? 'Android'
-              : Platform.operatingSystem,
+          'os_version': mobilePlatformName,
           'device_secret': identity.deviceSecret,
         },
       );
@@ -543,9 +540,7 @@ class AccountService {
             'platform': platform,
             'device_id': identity.deviceId,
             'device_name': identity.deviceName,
-            'os_version': Platform.isAndroid
-                ? 'Android'
-                : Platform.operatingSystem,
+            'os_version': mobilePlatformName,
             'device_secret': identity.deviceSecret,
           },
         ),
@@ -1716,9 +1711,7 @@ class AccountService {
           'code': code.trim(),
           'device_id': identity.deviceId,
           'device_name': identity.deviceName,
-          'os_version': Platform.isAndroid
-              ? 'Android'
-              : Platform.operatingSystem,
+          'os_version': mobilePlatformName,
           'device_secret': identity.deviceSecret,
         },
       );
@@ -2506,9 +2499,7 @@ class AccountService {
           'login_key': loginKey.trim(),
           'device_id': identity.deviceId,
           'device_name': identity.deviceName,
-          'os_version': Platform.isAndroid
-              ? 'Android'
-              : Platform.operatingSystem,
+          'os_version': mobilePlatformName,
           'device_secret': identity.deviceSecret,
         },
       );

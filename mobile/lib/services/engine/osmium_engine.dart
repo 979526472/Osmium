@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:ffi/ffi.dart';
 
+import 'package:osmium_mobile/core/mobile_platform.dart';
 import 'package:osmium_mobile/core/models/host_status.dart';
 import 'package:osmium_mobile/core/models/osmium_settings.dart';
 import 'package:osmium_mobile/services/engine/native_bindings.dart';
@@ -82,7 +83,8 @@ class OsmiumEngine {
   final NativeBindings? _bindings;
 
   bool get isAvailable => _bindings != null;
-  bool get supportsAv1 => _bindings?.supportsAv1 ?? !Platform.isIOS;
+  bool get supportsAv1 => _bindings?.supportsAv1 ?? (!Platform.isIOS && !isHarmonyOS);
+  bool get supportsHevc => _bindings?.supportsHevc ?? !isHarmonyOS;
   bool get supportsDirectRecovery => _bindings?.getDirectStandbyStatus != null;
 
   NativeKeyPair? generateKeyPair() {
@@ -1037,20 +1039,24 @@ class OsmiumEngine {
 
   Pointer<OsmiumMobileClientConfigStruct> _allocConfig(OsmiumSettings s) {
     final ptr = calloc<OsmiumMobileClientConfigStruct>();
-    final needsCompatibleCodec =
-        Platform.isIOS &&
-        (s.codecPref == VideoCodecPref.auto ||
-            s.codecPref == VideoCodecPref.av1) &&
-        !supportsAv1;
+    var codec = s.codecPref;
+    if ((Platform.isIOS || isHarmonyOS) &&
+        (codec == VideoCodecPref.auto || codec == VideoCodecPref.av1) &&
+        !supportsAv1) {
+      codec = VideoCodecPref.hevc;
+    }
+    if (isHarmonyOS &&
+        (codec == VideoCodecPref.auto || codec == VideoCodecPref.hevc) &&
+        !supportsHevc) {
+      codec = VideoCodecPref.h264;
+    }
     ptr.ref
       ..desiredWidth = s.desiredWidth
       ..desiredHeight = s.desiredHeight
       ..desiredFps = s.desiredFps
       ..desiredBitrateKbps = s.streamBitrateKbps
-      ..codecPreference = needsCompatibleCodec
-          ? VideoCodecPref.hevc.index
-          : s.codecPref.index
-      ..enableHdr = s.enableHdr ? 1 : 0
+      ..codecPreference = codec.index
+      ..enableHdr = s.enableHdr && !isHarmonyOS ? 1 : 0
       ..enableYuv444 = s.enableYuv444 ? 1 : 0
       ..enableAudio = s.enableAudio ? 1 : 0
       ..mouseMode =

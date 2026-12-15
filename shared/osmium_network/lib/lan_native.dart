@@ -6,7 +6,9 @@ class LanNative {
 
   static DynamicLibrary _open() {
     if (Platform.isIOS) return DynamicLibrary.process();
-    if (Platform.isAndroid) return DynamicLibrary.open('libosmium_mobile_engine.so');
+    if (Platform.isAndroid || Platform.operatingSystem == 'ohos') {
+      return DynamicLibrary.open('libosmium_mobile_engine.so');
+    }
     final bin = File(Platform.resolvedExecutable).parent;
     return DynamicLibrary.open(
       Platform.isLinux

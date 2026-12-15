@@ -24,6 +24,7 @@ dependencies:
   dio: ^5.8.0
   flutter_secure_storage: ^9.2.4
   shared_preferences: ^2.5.2
+  shared_preferences_platform_interface: ^2.4.2
   webview_flutter: ^4.10.0
   file_picker: ^9.0.2
   path_provider: ^2.1.5
@@ -46,18 +47,9 @@ flutter:
   assets:
     - assets/licenses/
     - assets/images/osmium_logo.png
-    - path: assets/images/osmium_launch_atlas.webp
-      platforms:
-        - android
-        - ios
-    - path: assets/images/osmium_launch_frames.json
-      platforms:
-        - android
-        - ios
-    - path: assets/images/windows_default_wallpaper.jpg
-      platforms:
-        - android
-        - ios
+    - assets/images/osmium_launch_atlas.webp
+    - assets/images/osmium_launch_frames.json
+    - assets/images/windows_default_wallpaper.jpg
     - assets/icons/google.svg
     - assets/icons/qq.svg
     - assets/icons/wechat.svg

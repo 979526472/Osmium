@@ -103,6 +103,7 @@ class OsmiumSettings {
     this.enableYuv444 = false,
     this.enableAudio = true,
     this.enableEncryption = true,
+    this.showControllerOnlyDevices = false,
     this.sessionDebugLogging = false,
     this.connectionMode = RemoteConnectionMode.auto,
     this.automaticRelayFallback = true,
@@ -228,6 +229,7 @@ class OsmiumSettings {
   final bool enableYuv444;
   final bool enableAudio;
   final bool enableEncryption;
+  final bool showControllerOnlyDevices;
   final bool sessionDebugLogging;
   final RemoteConnectionMode connectionMode;
   final bool automaticRelayFallback;
@@ -289,6 +291,7 @@ class OsmiumSettings {
     bool? enableYuv444,
     bool? enableAudio,
     bool? enableEncryption,
+    bool? showControllerOnlyDevices,
     bool? sessionDebugLogging,
     RemoteConnectionMode? connectionMode,
     bool? automaticRelayFallback,
@@ -342,6 +345,8 @@ class OsmiumSettings {
       enableYuv444: enableYuv444 ?? this.enableYuv444,
       enableAudio: enableAudio ?? this.enableAudio,
       enableEncryption: enableEncryption ?? this.enableEncryption,
+      showControllerOnlyDevices:
+          showControllerOnlyDevices ?? this.showControllerOnlyDevices,
       sessionDebugLogging: sessionDebugLogging ?? this.sessionDebugLogging,
       connectionMode: connectionMode ?? this.connectionMode,
       automaticRelayFallback: automaticRelayFallback ?? this.automaticRelayFallback,
@@ -396,6 +401,7 @@ class OsmiumSettings {
     'enableYuv444': enableYuv444,
     'enableAudio': enableAudio,
     'enableEncryption': enableEncryption,
+    'showControllerOnlyDevices': showControllerOnlyDevices,
     'sessionDebugLogging': sessionDebugLogging,
     'automaticRelayFallback': automaticRelayFallback,
     'relayOnly': relayOnly,
@@ -531,6 +537,7 @@ class OsmiumSettings {
       enableYuv444: json['enableYuv444'] == true,
       enableAudio: json['enableAudio'] != false,
       enableEncryption: json['enableEncryption'] != false,
+      showControllerOnlyDevices: json['showControllerOnlyDevices'] == true,
       sessionDebugLogging: json['sessionDebugLogging'] == true,
       connectionMode: _connectionModeFromJson(json),
       automaticRelayFallback: json['automaticRelayFallback'] != false,

@@ -2,6 +2,15 @@ name: Build HarmonyOS NEXT
 
 on:
   workflow_dispatch:
+    inputs:
+      build_mode:
+        description: Flutter HAP build mode
+        type: choice
+        required: true
+        default: release
+        options:
+          - release
+          - debug
 
 permissions:
   contents: read
@@ -12,22 +21,39 @@ concurrency:
 
 jobs:
   build:
-    name: Build HarmonyOS NEXT HAP
+    name: Build HarmonyOS NEXT HAP (${{ inputs.build_mode }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 55
+    env:
+      BUILD_MODE: ${{ inputs.build_mode }}
+      FLUTTER_GIT_URL: https://gitcode.com/openharmony-tpc/flutter_flutter.git
+      FLUTTER_TAG: 3.47.9+ohos-0.0.1-canary
+      FLUTTER_REVISION: f765cc860b2237e7a8b3facff165f52aac6213ea
+      FLUTTER_STORAGE_BASE_URL: https://storage.googleapis.com
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
     defaults:
       run:
         shell: bash
-        working-directory: harmony-next
+        working-directory: mobile
     steps:
       - name: Checkout client and native dependencies
         uses: actions/checkout@v6
         with:
           persist-credentials: false
-          sparse-checkout: |
-            harmony-next
-            mobile/lib/core/constants
-            native/deps/opus
+          submodules: recursive
+
+      - name: Check project dependencies
+        run: |
+          set -euo pipefail
+          case "$BUILD_MODE" in
+            release|debug) ;;
+            *) echo "::error::Unsupported build mode"; exit 1 ;;
+          esac
+          for path in ohos/entry/src/main/cpp/CMakeLists.txt third_party/mbedtls/CMakeLists.txt \
+            ../native/deps/opus/CMakeLists.txt ../native/osmium-engine/include/OsmiumProtocol.h \
+            ../shared/osmium_{clipboard,message_center,network}/pubspec.yaml; do
+            test -s "$path" || { echo "::error::Missing project dependency: $path"; exit 1; }
+          done
 
       - name: Set up Java
         uses: actions/setup-java@v6
@@ -40,56 +66,94 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgl1
+          sudo apt-get install -y --no-install-recommends libgl1 jq unzip binutils
 
-          release=https://github.com/ErBWs/ohos-sdk/releases/download/6.1.1.280
+          release=https://github.com/ErBWs/ohos-sdk/releases/download/26.0.1.450
           archive=ohos-sdk-linux-amd64.tar.gz
           for part in aa ab; do
             curl --fail --location --retry 3 --retry-all-errors --silent --show-error \
               "$release/$archive.$part" --output "$archive.$part"
           done
           sha256sum --check --strict <<'SHA256'
-          c9bc62586835cb952094349dfd5857a7387d80b34e72562ab8e930aa9bdae02b  ohos-sdk-linux-amd64.tar.gz.aa
-          fb964dc01cd385abc9f4d19eb96fa69f841e3a64b87ac94508ae48a8268cee06  ohos-sdk-linux-amd64.tar.gz.ab
+          55a490dcdea26ad51a6cc2522bd4ab1bde6bac0bfcea61bf3f010e0368ae3806  ohos-sdk-linux-amd64.tar.gz.aa
+          d815f5a154ffe989dc260bf6fdb4a0c26e701a81402a242834f8f3b0fa0a85f0  ohos-sdk-linux-amd64.tar.gz.ab
           SHA256
           cat "$archive.aa" "$archive.ab" | tar -xzf -
+          rm -- "$archive.aa" "$archive.ab"
           tools="$RUNNER_TEMP/command-line-tools"
           echo "$tools/tool/node/bin" >> "$GITHUB_PATH"
           echo "$tools/bin" >> "$GITHUB_PATH"
           echo "DEVECO_SDK_HOME=$tools/sdk" >> "$GITHUB_ENV"
+          echo "NODE_HOME=$tools/tool/node" >> "$GITHUB_ENV"
+          echo "OHOS_SDK_HOME=$tools/sdk/default/openharmony" >> "$GITHUB_ENV"
+          echo "$tools/sdk/default/openharmony/toolchains" >> "$GITHUB_PATH"
 
-      - name: Prepare unsigned build and install dependencies
+      - name: Set up Flutter for HarmonyOS
         run: |
           set -euo pipefail
-          jq 'del(.app.products[].signingConfig)' build-profile.json5 > "$RUNNER_TEMP/build-profile.json5"
-          mv "$RUNNER_TEMP/build-profile.json5" build-profile.json5
-          ohpm install --all
+          for tool in node ohpm hvigorw; do
+            command -v "$tool" || { echo "::error::Missing HarmonyOS tool: $tool"; exit 1; }
+          done
+          sdk="$RUNNER_TEMP/flutter"
+          git clone --depth 1 --single-branch --branch "$FLUTTER_TAG" "$FLUTTER_GIT_URL" "$sdk"
+          test "$(git -C "$sdk" rev-parse HEAD)" = "$FLUTTER_REVISION"
+          echo "FLUTTER_ROOT=$sdk" >> "$GITHUB_ENV"
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+          "$sdk/bin/flutter" precache --ohos
 
-      - name: Build unsigned release HAP
+      - name: Resolve and analyze Flutter client
         run: |
           set -euo pipefail
-          hvigorw --mode module -p product=default -p module=entry@default \
-            -p buildMode=release assembleHap --no-daemon
+          code=$(jq -er '.app.versionCode | select(type == "number" and . > 0 and . == floor)' ohos/AppScope/app.json5)
+          echo "HAP_VERSION_CODE=$code" >> "$GITHUB_ENV"
+          flutter pub get --enforce-lockfile
+          dart analyze lib
+
+      - name: Build unsigned HAP for ARM64 and x86_64
+        run: |
+          set -euo pipefail
+          flutter build hap "--$BUILD_MODE" --target-platform=ohos-arm64,ohos-x64 \
+            --build-number="$HAP_VERSION_CODE" --no-codesign --no-pub --no-tree-shake-icons \
+            --dart-define="OSMIUM_GIT_HASH=$GITHUB_SHA"
 
       - name: Verify and package HAP
         id: package
         run: |
           set -euo pipefail
-          hap=entry/build/default/outputs/default/entry-default-unsigned.hap
+          hap=build/ohos/hap/entry-default-unsigned.hap
           unpacked="$RUNNER_TEMP/hap"
+          assets=resources/rawfile/flutter_assets
+          files=(ets/modules.abc "$assets/AssetManifest.bin" "$assets/assets/fonts/zh-cn-l.ttf"
+            "$assets/assets/images/osmium_launch_atlas.webp" "$assets/assets/images/osmium_launch_frames.json")
+          libs=(libflutter.so libosmium_mobile_engine.so libc++_shared.so)
+          if [[ "$BUILD_MODE" == debug ]]; then
+            files+=("$assets/kernel_blob.bin")
+          else
+            libs+=(libapp.so)
+          fi
           unzip -tq "$hap"
-          unzip -q "$hap" module.json ets/modules.abc 'libs/*/libosmium*.so' -d "$unpacked"
-          test -s "$unpacked/ets/modules.abc"
-          for lib in libosmiumaudio.so libosmiumdec.so; do
+          unzip -q "$hap" module.json 'libs/*/*.so' "${files[@]}" -d "$unpacked"
+          jq -e --arg mode "$BUILD_MODE" --argjson code "$HAP_VERSION_CODE" '
+            .app.bundleName == "org.osmiumremote.harmony" and
+            .app.versionCode == $code and .app.debug == ($mode == "debug")
+          ' "$unpacked/module.json"
+          for file in "${files[@]}"; do
+            test -s "$unpacked/$file" || { echo "::error::Empty HAP resource: $file"; exit 1; }
+          done
+          for lib in "${libs[@]}"; do
             readelf -h "$unpacked/libs/arm64-v8a/$lib" | grep -F 'AArch64'
             readelf -h "$unpacked/libs/x86_64/$lib" | grep -F 'X86-64'
           done
 
           version=$(jq -er '.app.versionName | select(test("^[A-Za-z0-9._+-]+$"))' "$unpacked/module.json")
-          name="Osmium-HarmonyOS-NEXT-v${version}-${GITHUB_SHA:0:7}-unsigned"
+          name="Osmium-HarmonyOS-NEXT-v${version}-${GITHUB_SHA:0:7}"
+          if [[ "$BUILD_MODE" == debug ]]; then
+            name="$name-debug"
+          fi
+          name="$name-unsigned"
           out="$RUNNER_TEMP/osmium-artifacts"
           install -Dm644 "$hap" "$out/$name.hap"
-          install -m644 LICENSE ../NOTICE "$out/"
+          install -m644 ../LICENSE ../NOTICE "$out/"
           (cd "$out" && sha256sum "$name.hap" > SHA256SUMS.txt)
           echo "name=$name" >> "$GITHUB_OUTPUT"
 

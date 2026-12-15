@@ -455,6 +455,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get downloadApk => '下载 APK';
 
   @override
+  String get downloadHap => '下载HAP';
+
+  @override
+  String get exportReceivedFile => '导出接收的文件';
+
+  @override
+  String get noReceivedFiles => '暂无接收的文件';
+
+  @override
+  String get receivedFileSaved => '文件已保存';
+
+  @override
+  String get receivedFileExportFailed => '文件保存失败，请重试';
+
+  @override
   String get copied => '已复制';
 
   @override
@@ -723,6 +738,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get autoBitrate => '自动码率';
+
+  @override
+  String get harmonyKeyboardHint => '远控画面获得焦点时转发外接键盘输入。系统保留的快捷键由鸿蒙处理。';
+
+  @override
+  String get harmonySdrHint => '以SDR显示远程画面。';
 
   @override
   String get androidHdrToneMapping => '被控端对HDR画面做色调映射，安卓以SDR显示。';
@@ -1569,6 +1590,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get serverAddress => '服务器地址';
+
+  @override
+  String get showControllerOnlyDevices => '显示仅主控设备';
+
+  @override
+  String get showControllerOnlyDevicesHint => '在可控设备列表中显示只能发起远控的手机、平板和网页端。';
 
   @override
   String get defaultOfficialServer => '默认官方服';
