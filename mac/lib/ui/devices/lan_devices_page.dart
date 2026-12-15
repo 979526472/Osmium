@@ -372,7 +372,7 @@ class _LanDevicesPageState extends State<LanDevicesPage> {
                     onChanged: service.busy || service.host.streaming ? null : service.setEnabled,
                   ),
                   if (service.error != null) OsmiumText(service.error!),
-                  if (service.canPair) _PhonePairingCode(service: service),
+                  if (service.canShowPairingCode) _PhonePairingCode(service: service),
                   if (service.controllers.isNotEmpty)
                     OsmiumText(
                       context.l10n.lanAuthorized,
@@ -410,6 +410,17 @@ class _PhonePairingCodeState extends State<_PhonePairingCode> {
   bool _expanded = false;
 
   @override
+  void dispose() {
+    if (_expanded) widget.service.hidePairingCode();
+    super.dispose();
+  }
+
+  void _toggle() {
+    if (_expanded) widget.service.hidePairingCode();
+    setState(() => _expanded = !_expanded);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final code = _expanded ? widget.service.pairingCode : null;
     return Column(
@@ -418,7 +429,7 @@ class _PhonePairingCodeState extends State<_PhonePairingCode> {
       children: [
         OsmiumButton(
           secondary: true,
-          onPressed: () => setState(() => _expanded = !_expanded),
+          onPressed: _toggle,
           child: OsmiumText(_expanded ? context.l10n.lanHidePairingQr : context.l10n.lanShowPairingQr),
         ),
         if (_expanded) ...[

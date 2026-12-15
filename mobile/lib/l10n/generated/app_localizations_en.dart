@@ -3348,7 +3348,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lanScanPair => 'Scan to pair';
 
   @override
-  String get lanScanHint => 'Scan the pairing QR code under LAN devices on the computer';
+  String get lanScanHint => 'Scan the QR code under LAN devices on a trusted computer to pair';
 
   @override
   String get lanAlreadyPaired => 'Already paired with this computer. You can connect now.';
@@ -3433,6 +3433,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lanBusy => 'The device is busy. Try again later.';
+
+  @override
+  String get lanPairingRateLimited => 'Too many pairing requests. Try again shortly.';
+
+  @override
+  String get lanInvalidPairingCode => 'This pairing QR code is no longer valid. Scan the current code on the computer.';
 
   @override
   String get lanFull => 'The pairing list is full. Remove an unused device first.';

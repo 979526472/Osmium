@@ -20,10 +20,12 @@ public sealed partial class LanDevicesPage : Page
     private bool _loading;
     private bool _active;
     private string? _pairingQr;
+    private readonly DispatcherTimer _pairingQrTimer = new() { Interval = TimeSpan.FromMinutes(1) };
 
     public LanDevicesPage()
     {
         InitializeComponent();
+        _pairingQrTimer.Tick += (_, _) => RefreshPairingQr(renew: true);
     }
 
     protected override void OnNavigatedTo(NavigationEventArgs e)
@@ -201,29 +203,33 @@ public sealed partial class LanDevicesPage : Page
         }
         NetworkChange.NetworkAddressChanged += OnPairingAddressChanged;
         PairingQrPanel.Visibility = Visibility.Visible;
-        RefreshPairingQr();
+        RefreshPairingQr(renew: true);
     }
 
-    private void OnPairingAddressChanged(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(RefreshPairingQr);
+    private void OnPairingAddressChanged(object? sender, EventArgs e) => DispatcherQueue.TryEnqueue(() => RefreshPairingQr());
 
     private void HidePairingQr()
     {
         if (PairingQrPanel.Visibility != Visibility.Visible) return;
         NetworkChange.NetworkAddressChanged -= OnPairingAddressChanged;
+        _pairingQrTimer.Stop();
+        Service.HidePairingCode();
         PairingQrButton.IsChecked = false;
         PairingQrPanel.Visibility = Visibility.Collapsed;
         PairingQrImage.Source = null;
         _pairingQr = null;
     }
 
-    private void RefreshPairingQr()
+    private void RefreshPairingQr(bool renew = false)
     {
         if (!_active || PairingQrButton.IsChecked != true) return;
-        string? code = Service.GetPairingCode();
+        string? code = Service.GetPairingCode(renew);
         if (code != _pairingQr)
         {
+            _pairingQrTimer.Stop();
             PairingQrImage.Source = code == null ? null : QrCodeBitmap.Create(code, targetPixels: 660);
             _pairingQr = code;
+            if (code != null) _pairingQrTimer.Start();
         }
         PairingQrFrame.Visibility = code == null ? Visibility.Collapsed : Visibility.Visible;
         PairingQrHint.Text = LocalizationService.GetString(code == null ? "Lan_PairingQrNoNetwork" : "Lan_PairingQrHint");

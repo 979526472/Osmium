@@ -1722,6 +1722,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lanBusy => 'The device is busy. Try again later.';
 
   @override
+  String get lanPairingRateLimited => 'Too many pairing requests. Try again shortly.';
+
+  @override
+  String get lanInvalidPairingCode => 'This pairing QR code is no longer valid. Scan the current code on the computer.';
+
+  @override
   String get lanConnected => 'LAN connected';
 
   @override
@@ -1762,7 +1768,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get lanPairingQrHint =>
-      'On a phone on the same network, open Osmium and tap Scan QR code. Check that both codes match, then approve pairing on this computer.';
+      'Scan with Osmium on a phone on the same network. Scanning grants access, so show this code only to trusted devices. It refreshes every minute and expires when used or hidden.';
 
   @override
   String get lanPairingQrNoNetwork =>

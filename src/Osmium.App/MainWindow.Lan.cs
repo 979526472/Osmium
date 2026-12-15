@@ -137,25 +137,23 @@ public sealed partial class MainWindow
         var result = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!DispatcherQueue.TryEnqueue(async () =>
         {
+            bool approved = false;
             try
             {
                 cancellation.ThrowIfCancellationRequested();
-                if (pairing && App.Engine.Coordinator.HasActiveHostPipeline)
-                {
-                    result.TrySetResult(false);
-                    return;
-                }
+                if (pairing && App.Engine.Coordinator.HasActiveHostPipeline) return;
                 bool accepted = await ConfirmIncomingInSeparateWindowAsync(LocalizationService.GetString(titleKey), message,
                     cancellation, pairing ? LocalizationService.GetString("Lan_MatchingCodes") : null);
-                result.TrySetResult(accepted && (!pairing || !App.Engine.Coordinator.HasActiveHostPipeline));
+                approved = accepted && !cancellation.IsCancellationRequested && (!pairing || !App.Engine.Coordinator.HasActiveHostPipeline);
             }
             catch
             {
-                result.TrySetResult(false);
+                approved = false;
             }
             finally
             {
                 Volatile.Write(ref _lanApprovalPending, 0);
+                result.TrySetResult(approved);
             }
         }))
         {

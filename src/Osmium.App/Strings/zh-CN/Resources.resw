@@ -1403,7 +1403,7 @@
   <data name="Lan_HostPairingHint" xml:space="preserve"><value>收到新设备的配对请求时，本机会弹窗提示。请核对配对码后再允许。</value></data>
   <data name="Lan_HostControlDisabled" xml:space="preserve"><value>本机远程控制总开关已关闭</value></data>
   <data name="Lan_ShowPairingQr" xml:space="preserve"><value>手机扫码配对</value></data>
-  <data name="Lan_PairingQrHint" xml:space="preserve"><value>用同一局域网内的手机打开Osmium，点击“扫一扫”。核对两端的配对码后，在本机允许配对。</value></data>
+  <data name="Lan_PairingQrHint" xml:space="preserve"><value>用同一局域网内的手机打开Osmium扫一扫。扫码即授权配对，请仅向可信设备展示。二维码每分钟刷新，使用一次或收起后失效。</value></data>
   <data name="Lan_PairingQrNoNetwork" xml:space="preserve"><value>未找到可用的局域网IPv4地址，请连接局域网。</value></data>
   <data name="Lan_ManualTitle" xml:space="preserve"><value>手动探测</value></data>
   <data name="Lan_HostAddress" xml:space="preserve"><value>主机局域网IPv4地址</value></data>
@@ -1431,6 +1431,8 @@
   <data name="Lan_AccessPromptFmt" xml:space="preserve"><value>允许已配对的设备{0}（{1}）通过局域网控制本机？</value></data>
   <data name="Lan_ErrorAddress" xml:space="preserve"><value>请输入本机所在局域网内的IPv4地址和有效端口</value></data>
   <data name="Lan_ErrorBusy" xml:space="preserve"><value>当前有会话或配对请求正在处理，请稍后重试</value></data>
+  <data name="Lan_ErrorPairingRateLimited" xml:space="preserve"><value>配对请求过于频繁，请稍后重试。</value></data>
+  <data name="Lan_ErrorInvalidPairingCode" xml:space="preserve"><value>配对二维码已失效，请重新扫描电脑上显示的二维码。</value></data>
   <data name="Lan_ErrorIdentityChanged" xml:space="preserve"><value>设备身份与已保存或探测到的身份不一致，请在被控电脑上核实后重新配对</value></data>
   <data name="Lan_ErrorListen" xml:space="preserve"><value>无法启动局域网接入，请检查本机监听端口</value></data>
   <data name="Lan_ErrorListenPort" xml:space="preserve"><value>监听端口应在1024至65535之间</value></data>

@@ -137,6 +137,7 @@ class _LanDevicesPageState extends State<LanDevicesPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    widget.initialCode?.discard();
     _timer?.cancel();
     _address.dispose();
     _port.dispose();
@@ -336,6 +337,11 @@ class _LanDevicesPageState extends State<LanDevicesPage>
     final saved = await _client.savedHosts();
     if (!mounted) return;
     setState(() => _paired = saved);
+    if (code.hasCredential) {
+      final paired = await _client.pairWithCode(code, widget.localName, active: () => _visible);
+      _recordPairing(paired);
+      return;
+    }
     final peer = await _client.probePairingCode(code);
     if (!_visible) return;
     final known = saved[peer.fingerprint];
@@ -354,6 +360,10 @@ class _LanDevicesPageState extends State<LanDevicesPage>
 
   Future<void> _pair(LanPeer peer) async {
     final paired = await _client.pair(peer, widget.localName, _showPairingCode);
+    _recordPairing(paired);
+  }
+
+  void _recordPairing(LanPeer paired) {
     if (!mounted) return;
     _paired[paired.fingerprint] = paired;
     _seen[paired.fingerprint] = paired;

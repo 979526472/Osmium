@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:ffi/ffi.dart';
 
 import 'lan_native.dart';
@@ -14,6 +15,8 @@ enum LanError {
   unavailable,
   identity,
   pairingClosed,
+  pairingRateLimited,
+  invalidPairingCode,
   declined,
   revoked,
   busy,
@@ -44,33 +47,80 @@ class LanPeer {
 }
 
 final class LanPairingCode {
-  const LanPairingCode._(this.fingerprint, this.port, this.addresses);
+  LanPairingCode._(this.fingerprint, this.port, this.addresses, this._secret);
 
-  static const _prefix = 'OSMIUM:LAN:1:';
-  static final _fingerprint = RegExp(r'^[0-9A-F]{64}$');
+  static const lifetime = Duration(minutes: 1);
+  static const proofSize = 32;
+  static const _prefix = 'OSMIUM:LAN:2:';
+  static const _legacyPrefix = 'OSMIUM:LAN:1:';
+  static final _hex32 = RegExp(r'^[0-9A-F]{64}$');
   final String fingerprint;
   final int port;
   final List<String> addresses;
+  final Uint8List? _secret;
+  final _age = Stopwatch()..start();
+  final _expires = DateTime.now().add(lifetime);
+  bool _discarded = false;
 
-  static String? encode(String fingerprint, int port, Iterable<LanNetwork> networks) {
+  bool get hasCredential => _secret != null;
+  bool get valid => !_discarded && hasCredential && _age.elapsed < lifetime && DateTime.now().isBefore(_expires);
+
+  static LanPairingCode? issue(String fingerprint, int port, Iterable<LanNetwork> networks) {
     final addresses = {
       for (final network in networks)
         if (LanNetwork._private(network.local)) network.localAddress.address,
     };
     if (addresses.isEmpty || addresses.length > LanNetwork.maxInterfaces ||
-        !_fingerprint.hasMatch(fingerprint) || port < 1024 || port > 65535) {
+        !_hex32.hasMatch(fingerprint) || port < 1024 || port > 65535) {
       return null;
     }
-    return '$_prefix$fingerprint:$port:${addresses.join(',')}';
+    return LanPairingCode._(fingerprint, port, List.unmodifiable(addresses), LanNetwork.randomBytes(32));
+  }
+
+  String? get payload {
+    if (!valid) return null;
+    return '$_prefix$fingerprint:$port:${addresses.join(',')}:${LanNetwork.hex(_secret!)}';
+  }
+
+  Uint8List _proof(String controller, List<int> name) {
+    final input = [...ascii.encode('Osmium LAN QR v2:$fingerprint:$controller:'), ...name];
+    return Uint8List.fromList(Hmac(sha256, _secret!).convert(input).bytes);
+  }
+
+  Uint8List request(String controller, String deviceName) {
+    if (!valid || controller == fingerprint || !_hex32.hasMatch(controller)) throw LanError.invalidPairingCode;
+    final name = LanNetwork.encodeName(deviceName);
+    return Uint8List.fromList([..._proof(controller, name), ...name]);
+  }
+
+  bool verify(String controller, Uint8List request) {
+    if (!valid || controller == fingerprint || !_hex32.hasMatch(controller) ||
+        request.length <= proofSize || request.length > proofSize + 64) {
+      return false;
+    }
+    final expected = _proof(controller, Uint8List.sublistView(request, proofSize));
+    var mismatch = 0;
+    for (var i = 0; i < proofSize; i++) {
+      mismatch |= expected[i] ^ request[i];
+    }
+    return mismatch == 0;
+  }
+
+  void discard() {
+    _discarded = true;
+    _secret?.fillRange(0, 32, 0);
   }
 
   static LanPairingCode? tryParse(String raw) {
-    if (raw.length > 340 || !raw.startsWith(_prefix)) return null;
+    if (raw.length > 404) return null;
+    final legacy = raw.startsWith(_legacyPrefix);
+    if (!legacy && !raw.startsWith(_prefix)) return null;
     final fields = raw.substring(_prefix.length).split(':');
-    if (fields.length != 3 || !_fingerprint.hasMatch(fields.first)) return null;
+    if (fields.length != (legacy ? 3 : 4) || !_hex32.hasMatch(fields.first)) return null;
+    if (!legacy && !_hex32.hasMatch(fields.last)) return null;
     final port = int.tryParse(fields[1]);
     if (port == null || port < 1024 || port > 65535 || fields[1] != port.toString()) return null;
-    final addresses = fields.last.split(',');
+    final addresses = fields[2].split(',');
     if (addresses.length > LanNetwork.maxInterfaces || addresses.toSet().length != addresses.length) {
       return null;
     }
@@ -81,7 +131,10 @@ final class LanPairingCode {
       final value = LanNetwork.number(ip);
       if (!LanNetwork._private(value) || LanNetwork.addressOf(value).address != address) return null;
     }
-    return LanPairingCode._(fields.first, port, List.unmodifiable(addresses));
+    final secret = legacy ? null : Uint8List.fromList([
+      for (var i = 0; i < 64; i += 2) int.parse(fields.last.substring(i, i + 2), radix: 16),
+    ]);
+    return LanPairingCode._(fields.first, port, List.unmodifiable(addresses), secret);
   }
 
   Iterable<String> reachable(List<LanNetwork> networks) sync* {

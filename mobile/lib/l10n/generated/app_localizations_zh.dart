@@ -3217,7 +3217,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lanScanPair => '扫码配对';
 
   @override
-  String get lanScanHint => '扫描电脑端“局域网设备”中的配对二维码';
+  String get lanScanHint => '扫描可信电脑“局域网设备”中显示的二维码即可配对';
 
   @override
   String get lanAlreadyPaired => '已与这台电脑配对，可直接连接';
@@ -3302,6 +3302,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get lanBusy => '设备正在使用中，请稍后重试。';
+
+  @override
+  String get lanPairingRateLimited => '配对请求过于频繁，请稍后重试。';
+
+  @override
+  String get lanInvalidPairingCode => '配对二维码已失效，请重新扫描电脑上显示的二维码。';
 
   @override
   String get lanFull => '配对列表已满，请先移除不再使用的设备。';

@@ -1403,7 +1403,7 @@
   <data name="Lan_HostPairingHint" xml:space="preserve"><value>New pairing requests appear automatically. Check the code before allowing a device.</value></data>
   <data name="Lan_HostControlDisabled" xml:space="preserve"><value>Incoming remote control is turned off on this PC</value></data>
   <data name="Lan_ShowPairingQr" xml:space="preserve"><value>Pair a phone by QR code</value></data>
-  <data name="Lan_PairingQrHint" xml:space="preserve"><value>On a phone on the same network, open Osmium and tap Scan QR code. Check that both codes match, then approve pairing on this computer.</value></data>
+  <data name="Lan_PairingQrHint" xml:space="preserve"><value>Scan with Osmium on a phone on the same network. Scanning grants access, so show this code only to trusted devices. It refreshes every minute and expires when used or hidden.</value></data>
   <data name="Lan_PairingQrNoNetwork" xml:space="preserve"><value>No local IPv4 address available. Connect to a local network.</value></data>
   <data name="Lan_ManualTitle" xml:space="preserve"><value>Find a device manually</value></data>
   <data name="Lan_HostAddress" xml:space="preserve"><value>Host local IPv4 address</value></data>
@@ -1431,6 +1431,8 @@
   <data name="Lan_AccessPromptFmt" xml:space="preserve"><value>Allow the paired device {0} ({1}) to control this PC over the local network?</value></data>
   <data name="Lan_ErrorAddress" xml:space="preserve"><value>Enter an IPv4 address on the local subnet and a valid port</value></data>
   <data name="Lan_ErrorBusy" xml:space="preserve"><value>A session or pairing request is already in progress</value></data>
+  <data name="Lan_ErrorPairingRateLimited" xml:space="preserve"><value>Too many pairing requests. Try again shortly.</value></data>
+  <data name="Lan_ErrorInvalidPairingCode" xml:space="preserve"><value>This pairing QR code is no longer valid. Scan the current code on the computer.</value></data>
   <data name="Lan_ErrorIdentityChanged" xml:space="preserve"><value>The device identity differs from the saved or discovered identity. Verify the host before pairing again.</value></data>
   <data name="Lan_ErrorListen" xml:space="preserve"><value>Could not start local network access. Check the local listening port.</value></data>
   <data name="Lan_ErrorListenPort" xml:space="preserve"><value>Enter a listening port between 1024 and 65535</value></data>

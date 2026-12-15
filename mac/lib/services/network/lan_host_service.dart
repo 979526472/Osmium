@@ -30,10 +30,12 @@ class LanHostService extends ChangeNotifier {
   final _clients = <LanTls>{};
   final _links = <LanChannel>{};
   final _connections = _Limit(24, 6, 10000);
-  final _prompts = _Limit(6, 2, 60000);
+  final _prompts = _PairingPromptLimit();
   final _queries = _Limit(96, 8, 10000);
   ServerSocket? _listener;
   String? _fingerprint;
+  LanPairingCode? _invitation;
+  Timer? _qrRefresh;
   RawDatagramSocket? _discovery;
   bool _enabled = false, _busy = true, _pairing = false, _disposed = false;
   int _generation = 0;
@@ -42,13 +44,34 @@ class LanHostService extends ChangeNotifier {
   bool get busy => _busy || _pairing;
   Map<String, String> get controllers => Map.unmodifiable(_controllers);
   bool get _accepting => !_disposed && _enabled && host.enabled && _listener != null;
-  bool get canPair => _accepting && !busy && host.canAcceptConnection;
+  bool get canShowPairingCode => _accepting && !_busy && host.canAcceptConnection;
 
   String? get pairingCode {
     final fingerprint = _fingerprint;
     final listener = _listener;
-    if (!canPair || fingerprint == null || listener == null) return null;
-    return LanPairingCode.encode(fingerprint, listener.port, LanNetwork.interfaces());
+    if (!canShowPairingCode || fingerprint == null || listener == null) return null;
+    final networks = LanNetwork.interfaces();
+    final current = _invitation;
+    final addresses = networks.map((network) => network.localAddress.address).toSet().toList();
+    if (current != null && current.valid && listEquals(current.addresses, addresses)) {
+      return current.payload;
+    }
+    hidePairingCode();
+    final next = LanPairingCode.issue(fingerprint, listener.port, networks);
+    if (next == null) return null;
+    _invitation = next;
+    _qrRefresh = Timer(LanPairingCode.lifetime, () {
+      hidePairingCode();
+      if (!_disposed) notifyListeners();
+    });
+    return next.payload;
+  }
+
+  void hidePairingCode() {
+    _qrRefresh?.cancel();
+    _qrRefresh = null;
+    _invitation?.discard();
+    _invitation = null;
   }
 
   Future<void> initialize() async {
@@ -106,6 +129,8 @@ class LanHostService extends ChangeNotifier {
       final next = {..._controllers}..remove(pin);
       await LanIdentity.storage.write(key: _controllersKey, value: jsonEncode(next));
       _controllers.remove(pin);
+      _prompts.clear(pin);
+      hidePairingCode();
       for (final link in _links.where((link) => link.fingerprint == pin)) {
         link.close();
       }
@@ -193,7 +218,8 @@ class LanHostService extends ChangeNotifier {
         case LanMessage.probe when payload.isEmpty:
           await link.send(LanMessage.deviceName, LanNetwork.encodeName(_name()));
         case LanMessage.pair:
-          await _pair(link, identity, ip, LanNetwork.decodeName(payload));
+        case LanMessage.pairQr:
+          await _pair(link, identity, ip, payload, qr: type == LanMessage.pairQr);
         case LanMessage.connect when payload.length == 2:
           final pin = link.fingerprint;
           final name = _controllers[pin];
@@ -216,47 +242,78 @@ class LanHostService extends ChangeNotifier {
     }
   }
 
-  Future<void> _pair(LanChannel link, LanIdentity identity, String address, String name) async {
+  Future<void> _pair(LanChannel link, LanIdentity identity, String address, Uint8List payload,
+      {required bool qr}) async {
     if (busy || !host.canAcceptConnection) return link.reject(LanError.busy);
+    final invitation = qr ? _invitation : null;
+    if (qr && (invitation == null || !invitation.verify(link.fingerprint, payload))) {
+      return link.reject(LanError.invalidPairingCode);
+    }
+    final name = LanNetwork.decodeName(qr ? Uint8List.sublistView(payload, LanPairingCode.proofSize) : payload);
     if (!_controllers.containsKey(link.fingerprint) && _controllers.length >= LanNetwork.limit) {
       return link.reject(LanError.full);
     }
     _pairing = true;
     notifyListeners();
-    final closed = Completer<void>();
+    final LanError? rejection;
     try {
-      await link.send(LanMessage.deviceName, LanNetwork.encodeName(_name()));
+      rejection = await _authorizePairing(link, identity, address, name, invitation);
+    } finally {
+      _pairing = false;
+      if (!_disposed) notifyListeners();
+    }
+    if (rejection != null) return link.reject(rejection);
+    await link.send(LanMessage.pairSaved);
+  }
+
+  Future<LanError?> _authorizePairing(LanChannel link, LanIdentity identity, String address, String name,
+      LanPairingCode? invitation) async {
+    await link.send(LanMessage.deviceName, LanNetwork.encodeName(_name()));
+    if (invitation != null) {
+      await link.expect(LanMessage.pairApproved);
+      if (_invitation != invitation || !invitation.valid) return LanError.invalidPairingCode;
+      hidePairingCode();
+    } else {
       final code = await LanClient.verificationCode(
         link,
         identity.fingerprint,
         hosting: true,
       ).timeout(const Duration(seconds: 4));
-      if (!_accepting || !host.canAcceptConnection || !_prompts.allow(address)) {
-        return await link.reject(LanError.busy);
-      }
+      if (!_accepting || !host.canAcceptConnection) return LanError.busy;
+      if (!_prompts.allow(address, link.fingerprint)) return LanError.pairingRateLimited;
+      if (!await _confirmPairing(link, name, address, code)) return LanError.declined;
+    }
+    if (!_accepting || !host.canAcceptConnection || link.closed) return LanError.unavailable;
+    final entries = {..._controllers, link.fingerprint: name};
+    await LanIdentity.storage.write(key: _controllersKey, value: jsonEncode(entries));
+    _controllers[link.fingerprint] = name;
+    _prompts.clear(link.fingerprint);
+    return null;
+  }
+
+  Future<bool> _confirmPairing(LanChannel link, String name, String address, String code) async {
+    final closed = Completer<void>();
+    try {
       final accepted = _approve(name, address, code, closed.future);
       final peer = link.expect(LanMessage.pairApproved, seconds: 90);
       final allowed = await Future.any([accepted, peer.then((_) => accepted)])
           .timeout(const Duration(seconds: 90), onTimeout: () => false);
-      if (!allowed || !_accepting || !host.canAcceptConnection) {
-        return await link.reject(LanError.declined);
+      if (!allowed) {
+        _prompts.declined(link.fingerprint);
+        return false;
       }
+      if (!_accepting || !host.canAcceptConnection) return false;
       await link.send(LanMessage.pairApproved);
       await peer;
-      if (!_accepting || !host.canAcceptConnection || link.closed) return;
-      final entries = {..._controllers, link.fingerprint: name};
-      await LanIdentity.storage.write(key: _controllersKey, value: jsonEncode(entries));
-      _controllers[link.fingerprint] = name;
-      await link.send(LanMessage.pairSaved);
+      return true;
     } finally {
       closed.complete();
-      _pairing = false;
-      if (!_disposed) notifyListeners();
     }
   }
 
   void _stop() {
     ++_generation;
+    hidePairingCode();
     _listener?.close();
     _listener = null;
     _fingerprint = null;
@@ -277,6 +334,30 @@ class LanHostService extends ChangeNotifier {
     _stop();
     super.dispose();
   }
+}
+
+class _PairingPromptLimit {
+  final _clock = Stopwatch()..start();
+  final _recent = <({String address, String pin, int started, bool declined})>[];
+
+  bool allow(String address, String pin) {
+    final now = _clock.elapsedMilliseconds;
+    _recent.removeWhere((entry) => now - entry.started >= 60000);
+    final attempts = _recent.where((entry) =>
+        entry.address == address && !(entry.declined && entry.pin == pin));
+    if (_recent.length >= 6 || attempts.length >= 2) return false;
+    _recent.add((address: address, pin: pin, started: now, declined: false));
+    return true;
+  }
+
+  void declined(String pin) {
+    final last = _recent.last;
+    if (last.pin == pin) {
+      _recent.last = (address: last.address, pin: pin, started: last.started, declined: true);
+    }
+  }
+
+  void clear(String pin) => _recent.removeWhere((entry) => entry.pin == pin);
 }
 
 class _Limit {

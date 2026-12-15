@@ -14,6 +14,8 @@ String lanErrorText(Object error) {
     LanError.declined => text.lanDenied,
     LanError.revoked => text.lanRevoked,
     LanError.busy => text.lanBusy,
+    LanError.pairingRateLimited => text.lanPairingRateLimited,
+    LanError.invalidPairingCode => text.lanInvalidPairingCode,
     LanError.full => text.lanFull,
     LanError.storage => text.lanStorage,
     LanError.media => text.lanMedia,

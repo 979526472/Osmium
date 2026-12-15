@@ -23,7 +23,8 @@ internal enum LanMessage : byte
     MediaOffer,
     Ready,
     Established,
-    Rejected
+    Rejected,
+    PairQr = 13
 }
 
 internal enum LanRejection : byte
@@ -33,7 +34,9 @@ internal enum LanRejection : byte
     NotPaired,
     Busy,
     Unavailable,
-    TrustListFull
+    TrustListFull,
+    PairingRateLimited = 7,
+    InvalidPairingCode = 8
 }
 
 public sealed class LanRemoteException(string resourceKey) : IOException(resourceKey)
@@ -241,6 +244,8 @@ internal sealed class LanChannel : IDisposable
                 LanRejection.NotPaired => "Lan_ErrorNotPaired",
                 LanRejection.Busy => "Lan_ErrorBusy",
                 LanRejection.TrustListFull => "Lan_ErrorTrustFull",
+                LanRejection.PairingRateLimited => "Lan_ErrorPairingRateLimited",
+                LanRejection.InvalidPairingCode => "Lan_ErrorInvalidPairingCode",
                 _ => "Lan_ErrorUnavailable"
             });
         }

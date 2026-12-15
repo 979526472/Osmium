@@ -27,6 +27,7 @@ enum LanMessage {
   ready,
   established,
   rejected,
+  pairQr,
 }
 
 class LanIdentity {
@@ -140,6 +141,8 @@ class LanChannel {
       LanError.revoked => 3,
       LanError.busy => 4,
       LanError.full => 6,
+      LanError.pairingRateLimited => 7,
+      LanError.invalidPairingCode => 8,
       _ => 5,
     },
   ]);
@@ -260,6 +263,8 @@ class LanChannel {
         3 => LanError.revoked,
         4 => LanError.busy,
         6 => LanError.full,
+        7 => LanError.pairingRateLimited,
+        8 => LanError.invalidPairingCode,
         _ => LanError.unavailable,
       };
     }

@@ -85,14 +85,17 @@ class LanClient {
     }
   }
 
-  Future<LanPeer> probePairingCode(LanPairingCode code) async {
+  Future<LanPeer> probePairingCode(LanPairingCode code) =>
+      _reachPairingHost(code, (address) => probe(address, code.port, pin: code.fingerprint));
+
+  Future<T> _reachPairingHost<T>(LanPairingCode code, Future<T> Function(String) connect) async {
     final candidates = code.reachable(LanNetwork.interfaces()).iterator;
     final elapsed = Stopwatch()..start();
     Object failure = LanError.address;
     while (candidates.moveNext()) {
       if (elapsed.elapsed >= const Duration(seconds: 10)) break;
       try {
-        return await probe(candidates.current, code.port, pin: code.fingerprint);
+        return await connect(candidates.current);
       } catch (error) {
         if (error == LanError.storage) rethrow;
         if (failure != LanError.identity) failure = error;
@@ -101,39 +104,78 @@ class LanClient {
     throw failure;
   }
 
-  Future<LanPeer> pair(LanPeer peer, String localName, LanWaitingDialog showCode) async {
+  Future<LanPeer> pair(LanPeer peer, String localName, LanWaitingDialog showCode) {
+    return _pair(
+      peer.fingerprint,
+      (identity) => LanChannel.open(identity, peer.address, peer.port, pin: peer.fingerprint),
+      (link, identity) async {
+        await link.send(LanMessage.pair, LanNetwork.encodeName(localName));
+        final name = LanNetwork.decodeName(await link.expect(LanMessage.deviceName, size: null));
+        final code = await verificationCode(link, identity.fingerprint);
+        final cancelled = Completer<void>();
+        try {
+          final accepted = await Future.any([
+            link.expect(LanMessage.pairApproved, seconds: 90).then((_) => true),
+            showCode(name, code, cancelled.future).then((_) => false),
+          ]);
+          if (!accepted) {
+            await link.reject(LanError.declined);
+            throw LanError.declined;
+          }
+          return name;
+        } finally {
+          cancelled.complete();
+        }
+      },
+    );
+  }
+
+  Future<LanPeer> pairWithCode(LanPairingCode code, String localName, {required bool Function() active}) async {
+    try {
+      if (!code.valid) throw LanError.invalidPairingCode;
+      return await _pair(
+        code.fingerprint,
+        (identity) => _reachPairingHost(code, (address) =>
+            LanChannel.open(identity, address, code.port, pin: code.fingerprint)),
+        (link, identity) async {
+          if (!active()) throw LanError.declined;
+          await link.send(LanMessage.pairQr, code.request(LanNetwork.hex(identity.fingerprint), localName));
+          final name = LanNetwork.decodeName(await link.expect(LanMessage.deviceName, size: null));
+          if (!active()) throw LanError.declined;
+          return name;
+        },
+      );
+    } finally {
+      code.discard();
+    }
+  }
+
+  Future<LanPeer> _pair(
+    String fingerprint,
+    Future<LanChannel> Function(LanIdentity) open,
+    Future<String> Function(LanChannel, LanIdentity) authorize,
+  ) async {
     if (_pairing) throw LanError.busy;
     _pairing = true;
     LanChannel? channel;
-    final cancelled = Completer<void>();
     try {
       final hosts = await savedHosts();
-      if (hosts.length >= LanNetwork.limit && !hosts.containsKey(peer.fingerprint)) {
+      if (hosts.length >= LanNetwork.limit && !hosts.containsKey(fingerprint)) {
         throw LanError.full;
       }
       final local = await identity();
-      final link = channel = await LanChannel.open(local, peer.address, peer.port, pin: peer.fingerprint);
-      await link.send(LanMessage.pair, LanNetwork.encodeName(localName));
-      final name = LanNetwork.decodeName(await link.expect(LanMessage.deviceName, size: null));
-      final code = await verificationCode(link, local.fingerprint);
-      final accepted = await Future.any([
-        link.expect(LanMessage.pairApproved, seconds: 90).then((_) => true),
-        showCode(name, code, cancelled.future).then((_) => false),
-      ]);
-      if (!accepted) {
-        await link.reject(LanError.declined);
-        throw LanError.declined;
-      }
+      final link = channel = await open(local);
+      if (link.fingerprint != fingerprint) throw LanError.identity;
+      final name = await authorize(link, local);
       await link.send(LanMessage.pairApproved);
       await link.expect(LanMessage.pairSaved);
-      final paired = peer.withName(name);
-      hosts[peer.fingerprint] = paired;
+      final paired = LanPeer(fingerprint, name, LanNetwork.addressOf(link.remoteIp).address, link.remotePort);
+      hosts[fingerprint] = paired;
       await _save(hosts);
       return paired;
     } finally {
-      cancelled.complete();
-      channel?.close();
       _pairing = false;
+      channel?.close();
     }
   }
 

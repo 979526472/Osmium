@@ -5103,6 +5103,10 @@ abstract class AppLocalizations {
 
   String get lanBusy;
 
+  String get lanPairingRateLimited;
+
+  String get lanInvalidPairingCode;
+
   String get lanFull;
 
   String get lanStorage;

@@ -3115,6 +3115,10 @@ abstract class AppLocalizations {
   /// **'The device is busy. Try again later.'**
   String get lanBusy;
 
+  String get lanPairingRateLimited;
+
+  String get lanInvalidPairingCode;
+
   /// No description provided for @lanConnected.
   ///
   /// In en, this message translates to:
@@ -3187,10 +3191,6 @@ abstract class AppLocalizations {
   /// **'Hide QR code'**
   String get lanHidePairingQr;
 
-  /// No description provided for @lanPairingQrHint.
-  ///
-  /// In en, this message translates to:
-  /// **'On a phone on the same network, open Osmium and tap Scan QR code. Check that both codes match, then approve pairing on this computer.'**
   String get lanPairingQrHint;
 
   /// No description provided for @lanPairingQrNoNetwork.

@@ -1614,6 +1614,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lanBusy => '设备忙，请稍后重试。';
 
   @override
+  String get lanPairingRateLimited => '配对请求过于频繁，请稍后重试。';
+
+  @override
+  String get lanInvalidPairingCode => '配对二维码已失效，请重新扫描电脑上显示的二维码。';
+
+  @override
   String get lanConnected => '局域网已连接';
 
   @override
@@ -1651,7 +1657,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get lanPairingQrHint =>
-      '用同一局域网内的手机打开Osmium，点击“扫一扫”。核对两端的配对码后，在本机允许配对。';
+      '用同一局域网内的手机打开Osmium扫一扫。扫码即授权配对，请仅向可信设备展示。二维码每分钟刷新，使用一次或收起后失效。';
 
   @override
   String get lanPairingQrNoNetwork => '未找到可用的局域网IPv4地址，请连接局域网。';
