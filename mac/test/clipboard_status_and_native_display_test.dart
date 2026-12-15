@@ -35,7 +35,7 @@ void main() {
 
     try {
       await tester.pumpWidget(buildWidget(syncEnabled: true, paused: false));
-      expect(find.text('剪贴板已开启'), findsOneWidget);
+      expect(find.text('本机已开启，对端未确认'), findsOneWidget);
 
       await tester.pumpWidget(buildWidget(syncEnabled: true, paused: true));
       expect(find.text('剪贴板同步已暂停'), findsOneWidget);
