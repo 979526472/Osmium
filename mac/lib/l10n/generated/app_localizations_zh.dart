@@ -3577,6 +3577,69 @@ class AppLocalizationsZh extends AppLocalizations {
   String get rotateCounterclockwise => '逆时针90°';
 
   @override
+  String get sessionVirtualDisplay => '虚拟屏幕';
+
+  @override
+  String get createVirtualDisplay => '创建虚拟屏幕';
+
+  @override
+  String get configureVirtualDisplay => '调整虚拟屏幕';
+
+  @override
+  String get removeVirtualDisplay => '关闭虚拟屏幕';
+
+  @override
+  String get virtualDisplayWidth => '宽度（像素）';
+
+  @override
+  String get virtualDisplayHeight => '高度（像素）';
+
+  @override
+  String get virtualDisplayRefresh => '刷新率（Hz）';
+
+  @override
+  String get virtualDisplayLimits => '最高 3840×2160、240 Hz。实际串流受被控端性能和连接条件限制。';
+
+  @override
+  String get virtualDisplayAdjustHint =>
+      '调整时会重新连接虚拟屏幕，Windows 可能将已打开的应用移到其他屏幕。';
+
+  @override
+  String get virtualDisplayInvalidMode =>
+      '宽和高都必须是至少 320 像素的偶数，长边最多 3840 像素，短边最多 2160 像素。刷新率须为 30 至 240 Hz 的整数。';
+
+  @override
+  String get virtualDisplayDriverRequired =>
+      '请在被控 Windows 设备的设置中安装虚拟扩展显示器驱动后重试';
+
+  @override
+  String get virtualDisplayApplying => '正在设置虚拟屏幕…';
+
+  @override
+  String get virtualDisplayRemoving => '正在关闭虚拟屏幕…';
+
+  @override
+  String virtualDisplayReady(Object width, Object height, Object refreshRate) {
+    return '虚拟屏幕已就绪，$width×$height，$refreshRate Hz';
+  }
+
+  @override
+  String get virtualDisplayRemoved => '虚拟屏幕已关闭';
+
+  @override
+  String get virtualDisplayFailed => '被控设备未能应用虚拟屏幕更改';
+
+  @override
+  String get virtualDisplayStreamFailed => '虚拟屏幕串流启动失败，已切回其他显示器';
+
+  @override
+  String get virtualDisplayRestricted =>
+      '只有两台设备登录同一账号且被控 Windows 设备已解锁时，才能操作虚拟屏幕';
+
+  @override
+  String get virtualDisplayTimedOut => '被控设备尚未确认虚拟屏幕更改，请先查看显示器列表再重试';
+
+  @override
   String zeroOrRange(Object min, Object max) {
     return '请输入 0 或 $min–$max。';
   }

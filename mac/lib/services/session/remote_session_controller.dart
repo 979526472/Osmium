@@ -404,12 +404,35 @@ class RemoteSessionController extends ChangeNotifier {
   HostSystemDisplayDto? _systemDisplay;
   HostSystemDisplayDto? get systemDisplay => _systemDisplay;
 
+  static const Duration virtualDisplayRequestTimeout = Duration(seconds: 20);
+  int _nextVirtualDisplayRequest = 0;
+  int _pendingVirtualDisplayRequest = 0;
+  Timer? _virtualDisplayTimeoutTimer;
+
+  HostSessionVirtualDisplayDto? get sessionVirtualDisplay =>
+      (_viewOnly || isExtendedDisplay) ? null : _hostStatus.sessionVirtualDisplay;
+
+  bool get isViewingSessionVirtualDisplay =>
+      _hostStatus.isViewingSessionVirtualDisplay;
+
+  bool get sessionVirtualDisplayPending => _pendingVirtualDisplayRequest != 0;
+
+  bool get canUseSessionVirtualDisplay =>
+      !_viewOnly &&
+      !isExtendedDisplay &&
+      _phase == SessionPhase.streaming &&
+      _sessionHandle != null &&
+      _hostStatus.sessionVirtualDisplay != null &&
+      !_hostStatus.requiresSecureDesktopInput &&
+      _pendingVirtualDisplayRequest == 0;
+
   bool get canChangeHostDisplay {
     final d = _systemDisplay;
     return d != null &&
         d.isValid &&
         !_viewOnly &&
         !isExtendedDisplay &&
+        !isViewingSessionVirtualDisplay &&
         _phase == SessionPhase.streaming &&
         _sessionHandle != null &&
         d.index == _hostStatus.activeDisplayIndex &&
@@ -712,6 +735,9 @@ class RemoteSessionController extends ChangeNotifier {
     _viewOnlyLocked = req.viewOnly;
     _hostStatus = const HostSessionStatusDto();
     _systemDisplay = null;
+    _pendingVirtualDisplayRequest = 0;
+    _virtualDisplayTimeoutTimer?.cancel();
+    _virtualDisplayTimeoutTimer = null;
     _shownWindowsFpsLimit = null;
     _virtualSpeaker = false;
     _speakerPreferenceApplied = false;
@@ -2114,6 +2140,11 @@ class RemoteSessionController extends ChangeNotifier {
                 _stopMic();
               }
               _hostStatus = next;
+              if (next.systemDisplay != null &&
+                  next.systemDisplay != _systemDisplay) {
+                _systemDisplay = next.systemDisplay;
+              }
+              _observeSessionVirtualDisplayStatus(prev, next);
               if (!next.inputAllowed && _request?.extendedDisplay == false) {
                 _viewOnlyLocked = true;
               }
@@ -2910,6 +2941,113 @@ class RemoteSessionController extends ChangeNotifier {
     );
   }
 
+  bool requestSessionVirtualDisplay({
+    required int width,
+    required int height,
+    required int refreshRate,
+  }) {
+    if (!canUseSessionVirtualDisplay) return false;
+    final removing = width == 0 && height == 0 && refreshRate == 0;
+    if (!removing) {
+      if (_hostStatus.sessionVirtualDisplay?.ready != true) {
+        _emitToast(appStrings.virtualDisplayDriverRequired);
+        return false;
+      }
+      if (!HostSessionVirtualDisplayDto.isValidMode(
+        width,
+        height,
+        refreshRate,
+      )) {
+        _emitToast(appStrings.virtualDisplayInvalidMode);
+        return false;
+      }
+    } else if (_hostStatus.sessionVirtualDisplay?.exists != true) {
+      return false;
+    }
+
+    var reqId = (_nextVirtualDisplayRequest + 1) & 0xFFFFFFFF;
+    if (reqId == 0) reqId = 1;
+    _nextVirtualDisplayRequest = reqId;
+    final sent = engine.setSessionVirtualDisplay(
+      _sessionHandle,
+      requestId: reqId,
+      width: width,
+      height: height,
+      refreshRate: refreshRate,
+    );
+    if (!sent) {
+      _emitToast(appStrings.virtualDisplayFailed);
+      return false;
+    }
+    _pendingVirtualDisplayRequest = reqId;
+    _virtualDisplayTimeoutTimer?.cancel();
+    _virtualDisplayTimeoutTimer = Timer(virtualDisplayRequestTimeout, () {
+      if (_disposed || _pendingVirtualDisplayRequest != reqId) return;
+      _pendingVirtualDisplayRequest = 0;
+      _virtualDisplayTimeoutTimer = null;
+      if (_phase == SessionPhase.streaming) {
+        _emitToast(appStrings.virtualDisplayTimedOut);
+      }
+      notifyListeners();
+    });
+    _emitToast(
+      removing
+          ? appStrings.virtualDisplayRemoving
+          : appStrings.virtualDisplayApplying,
+    );
+    notifyListeners();
+    return true;
+  }
+
+  bool removeSessionVirtualDisplay() =>
+      requestSessionVirtualDisplay(width: 0, height: 0, refreshRate: 0);
+
+  void _observeSessionVirtualDisplayStatus(
+    HostSessionStatusDto prev,
+    HostSessionStatusDto next,
+  ) {
+    final display = next.sessionVirtualDisplay;
+    final streamFailed =
+        display?.streamFailed == true &&
+        prev.sessionVirtualDisplay?.streamFailed != true;
+    if (streamFailed) {
+      _emitToast(appStrings.virtualDisplayStreamFailed);
+    }
+
+    if (_pendingVirtualDisplayRequest == 0) return;
+    if (display == null) {
+      _pendingVirtualDisplayRequest = 0;
+      _virtualDisplayTimeoutTimer?.cancel();
+      _virtualDisplayTimeoutTimer = null;
+      _emitToast(appStrings.virtualDisplayRestricted);
+      return;
+    }
+    if (display.requestId != _pendingVirtualDisplayRequest) return;
+    _pendingVirtualDisplayRequest = 0;
+    _virtualDisplayTimeoutTimer?.cancel();
+    _virtualDisplayTimeoutTimer = null;
+    if (display.result == SessionVirtualDisplayResult.created &&
+        display.streamFailed) {
+      return;
+    }
+    final message = switch (display.result) {
+      SessionVirtualDisplayResult.created => appStrings.virtualDisplayReady(
+        display.width,
+        display.height,
+        display.refreshRate,
+      ),
+      SessionVirtualDisplayResult.removed => appStrings.virtualDisplayRemoved,
+      SessionVirtualDisplayResult.invalidMode =>
+        appStrings.virtualDisplayInvalidMode,
+      SessionVirtualDisplayResult.driverUnavailable =>
+        appStrings.virtualDisplayDriverRequired,
+      SessionVirtualDisplayResult.restricted =>
+        appStrings.virtualDisplayRestricted,
+      _ => appStrings.virtualDisplayFailed,
+    };
+    _emitToast(message);
+  }
+
   void toggleMute() {
     if (isExtendedDisplay) return;
     _audioMuted = !_audioMuted;
@@ -3257,6 +3395,9 @@ class RemoteSessionController extends ChangeNotifier {
     _textFocus = HostTextFocus.none;
     _remoteCursorShape = 32512;
     _systemDisplay = null;
+    _pendingVirtualDisplayRequest = 0;
+    _virtualDisplayTimeoutTimer?.cancel();
+    _virtualDisplayTimeoutTimer = null;
     _statsTimer?.cancel();
     _statsTimer = null;
     _firstFrameTimer?.cancel();

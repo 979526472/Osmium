@@ -1065,6 +1065,23 @@ class OsmiumEngine {
     return false;
   }
 
+  bool setSessionVirtualDisplay(
+    Pointer<Void>? session, {
+    required int requestId,
+    required int width,
+    required int height,
+    required int refreshRate,
+  }) {
+    final fn = _bindings?.setSessionVirtualDisplay;
+    if (fn == null ||
+        session == null ||
+        session == nullptr ||
+        requestId <= 0) {
+      return false;
+    }
+    return fn(session, requestId, width, height, refreshRate) != 0;
+  }
+
   void updateVideoParams(
     Pointer<Void>? session, {
     required int width,

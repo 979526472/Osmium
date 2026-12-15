@@ -6809,6 +6809,120 @@ abstract class AppLocalizations {
   /// **'90° counterclockwise'**
   String get rotateCounterclockwise;
 
+  /// No description provided for @sessionVirtualDisplay.
+  ///
+  /// In en, this message translates to:
+  /// **'Virtual screen'**
+  String get sessionVirtualDisplay;
+
+  /// No description provided for @createVirtualDisplay.
+  ///
+  /// In en, this message translates to:
+  /// **'Create virtual screen'**
+  String get createVirtualDisplay;
+
+  /// No description provided for @configureVirtualDisplay.
+  ///
+  /// In en, this message translates to:
+  /// **'Adjust virtual screen'**
+  String get configureVirtualDisplay;
+
+  /// No description provided for @removeVirtualDisplay.
+  ///
+  /// In en, this message translates to:
+  /// **'Close virtual screen'**
+  String get removeVirtualDisplay;
+
+  /// No description provided for @virtualDisplayWidth.
+  ///
+  /// In en, this message translates to:
+  /// **'Width (px)'**
+  String get virtualDisplayWidth;
+
+  /// No description provided for @virtualDisplayHeight.
+  ///
+  /// In en, this message translates to:
+  /// **'Height (px)'**
+  String get virtualDisplayHeight;
+
+  /// No description provided for @virtualDisplayRefresh.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh rate (Hz)'**
+  String get virtualDisplayRefresh;
+
+  /// No description provided for @virtualDisplayLimits.
+  ///
+  /// In en, this message translates to:
+  /// **'Up to 3840 × 2160 at 240 Hz. The stream also follows the host and connection limits.'**
+  String get virtualDisplayLimits;
+
+  /// No description provided for @virtualDisplayAdjustHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Adjusting the mode reconnects the virtual screen. Windows may move open apps to another display.'**
+  String get virtualDisplayAdjustHint;
+
+  /// No description provided for @virtualDisplayInvalidMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Use even dimensions of at least 320 px. The longer side can be up to 3840 px and the shorter side up to 2160 px. Enter a whole refresh rate from 30 to 240 Hz.'**
+  String get virtualDisplayInvalidMode;
+
+  /// No description provided for @virtualDisplayDriverRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Install the Virtual Extended Display Driver in the remote Windows device\'s settings, then try again.'**
+  String get virtualDisplayDriverRequired;
+
+  /// No description provided for @virtualDisplayApplying.
+  ///
+  /// In en, this message translates to:
+  /// **'Setting up the virtual screen…'**
+  String get virtualDisplayApplying;
+
+  /// No description provided for @virtualDisplayRemoving.
+  ///
+  /// In en, this message translates to:
+  /// **'Closing the virtual screen…'**
+  String get virtualDisplayRemoving;
+
+  /// No description provided for @virtualDisplayReady.
+  ///
+  /// In en, this message translates to:
+  /// **'Virtual screen ready at {width} × {height}, {refreshRate} Hz'**
+  String virtualDisplayReady(Object width, Object height, Object refreshRate);
+
+  /// No description provided for @virtualDisplayRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'Virtual screen closed'**
+  String get virtualDisplayRemoved;
+
+  /// No description provided for @virtualDisplayFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The remote device could not apply the virtual screen change.'**
+  String get virtualDisplayFailed;
+
+  /// No description provided for @virtualDisplayStreamFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The virtual screen could not be streamed. The session returned to another display.'**
+  String get virtualDisplayStreamFailed;
+
+  /// No description provided for @virtualDisplayRestricted.
+  ///
+  /// In en, this message translates to:
+  /// **'Virtual screens require an unlocked remote Windows device and both devices signed in to the same account.'**
+  String get virtualDisplayRestricted;
+
+  /// No description provided for @virtualDisplayTimedOut.
+  ///
+  /// In en, this message translates to:
+  /// **'The remote device has not confirmed the virtual screen change. Check the display list before retrying.'**
+  String get virtualDisplayTimedOut;
+
   /// No description provided for @zeroOrRange.
   ///
   /// In en, this message translates to:

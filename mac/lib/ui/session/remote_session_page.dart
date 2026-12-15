@@ -1011,12 +1011,46 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
         ? status.displays
         : const <HostDisplayDto>[];
     String displayName(HostDisplayDto d) {
+      if (status.sessionVirtualDisplay != null &&
+          d.index == status.sessionVirtualDisplay!.index) {
+        final label = context.l10n.sessionVirtualDisplay;
+        return displays.length > 1 ? '${d.index + 1}. $label' : label;
+      }
       final base = d.deviceName.trim().isNotEmpty
           ? d.deviceName.trim()
           : d.name.trim().isNotEmpty
           ? d.name.trim()
           : 'DISPLAY${d.index + 1}';
       return displays.length > 1 ? '${d.index + 1}. $base' : base;
+    }
+
+    Future<void> configureSessionVirtualDisplay() async {
+      final vd = _session.sessionVirtualDisplay;
+      if (!_session.canUseSessionVirtualDisplay || vd == null) return;
+      if (!vd.ready) {
+        OsmiumToast.show(context, context.l10n.virtualDisplayDriverRequired);
+        return;
+      }
+      _releaseInput();
+      if (_session.pointerCaptureActive) {
+        unawaited(_session.togglePointerCapture());
+      }
+      final result = await showMacosSheet<({int width, int height, int refreshRate})>(
+        context: context,
+        barrierDismissible: true,
+        builder: (_) => _SessionVirtualDisplaySheet(
+          exists: vd.exists,
+          initialWidth: vd.exists ? vd.width : 1920,
+          initialHeight: vd.exists ? vd.height : 1080,
+          initialRefreshRate: vd.exists ? vd.refreshRate : 60,
+        ),
+      );
+      if (result == null || !mounted || _closing) return;
+      _session.requestSessionVirtualDisplay(
+        width: result.width,
+        height: result.height,
+        refreshRate: result.refreshRate,
+      );
     }
 
     Future<void> power(String command, String label) async {
@@ -1062,6 +1096,10 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
             chooseFileDestination:
                 _session.platformBridge.chooseClipboardFileDestination,
           );
+    final sessionVd = (streaming && !isExtended && !_session.viewOnly)
+        ? _session.sessionVirtualDisplay
+        : null;
+    final canUseSessionVd = _session.canUseSessionVirtualDisplay;
     final sysDisplay = (streaming && !isExtended && !_session.viewOnly)
         ? _session.systemDisplay
         : null;
@@ -1076,9 +1114,10 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       3 => context.l10n.rotateCounterclockwise,
       _ => context.l10n.rotateDefault,
     };
+    final hasDisplayExtras = sessionVd != null || showHostDisplaySettings;
     final menu = <Widget>[
       if (streaming) ...[
-        if (!isExtended && (displays.isNotEmpty || showHostDisplaySettings))
+        if (!isExtended && (displays.isNotEmpty || hasDisplayExtras))
           _submenu(context.l10n.displayMenu, CupertinoIcons.desktopcomputer, [
             for (final d in displays)
               _item(
@@ -1086,10 +1125,31 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                 () => _session.switchDisplay(d.index),
                 selected: status.activeDisplayIndex == d.index,
               ),
-            if (displays.isNotEmpty && showHostDisplaySettings)
+            if (displays.isNotEmpty && hasDisplayExtras)
               material.Divider(
                 height: 9,
                 color: _fullScreen ? const Color(0x18193450) : null,
+              ),
+            if (sessionVd != null)
+              _submenu(
+                context.l10n.sessionVirtualDisplay,
+                CupertinoIcons.rectangle_on_rectangle,
+                [
+                  _item(
+                    sessionVd.exists
+                        ? context.l10n.configureVirtualDisplay
+                        : context.l10n.createVirtualDisplay,
+                    canUseSessionVd ? configureSessionVirtualDisplay : null,
+                  ),
+                  if (sessionVd.exists)
+                    _item(
+                      context.l10n.removeVirtualDisplay,
+                      canUseSessionVd
+                          ? () => _session.removeSessionVirtualDisplay()
+                          : null,
+                      destructive: true,
+                    ),
+                ],
               ),
             if (showHostDisplaySettings)
               _submenu(
@@ -1914,6 +1974,175 @@ class _DisplayTabState extends State<_DisplayTab> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _SessionVirtualDisplaySheet extends StatefulWidget {
+  const _SessionVirtualDisplaySheet({
+    required this.exists,
+    required this.initialWidth,
+    required this.initialHeight,
+    required this.initialRefreshRate,
+  });
+
+  final bool exists;
+  final int initialWidth;
+  final int initialHeight;
+  final int initialRefreshRate;
+
+  @override
+  State<_SessionVirtualDisplaySheet> createState() =>
+      _SessionVirtualDisplaySheetState();
+}
+
+class _SessionVirtualDisplaySheetState
+    extends State<_SessionVirtualDisplaySheet> {
+  late final TextEditingController _widthCtrl = TextEditingController(
+    text: '${widget.initialWidth}',
+  );
+  late final TextEditingController _heightCtrl = TextEditingController(
+    text: '${widget.initialHeight}',
+  );
+  late final TextEditingController _refreshCtrl = TextEditingController(
+    text: '${widget.initialRefreshRate}',
+  );
+  String? _error;
+
+  @override
+  void dispose() {
+    _widthCtrl.dispose();
+    _heightCtrl.dispose();
+    _refreshCtrl.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final w = int.tryParse(_widthCtrl.text.trim());
+    final h = int.tryParse(_heightCtrl.text.trim());
+    final hz = int.tryParse(_refreshCtrl.text.trim());
+    if (w == null ||
+        h == null ||
+        hz == null ||
+        !HostSessionVirtualDisplayDto.isValidMode(w, h, hz)) {
+      setState(() => _error = context.l10n.virtualDisplayInvalidMode);
+      return;
+    }
+    Navigator.pop(context, (width: w, height: h, refreshRate: hz));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    return OsmiumSheet(
+      title: widget.exists
+          ? l10n.configureVirtualDisplay
+          : l10n.createVirtualDisplay,
+      width: 440,
+      actions: [
+        OsmiumButton(
+          secondary: true,
+          onPressed: () => Navigator.pop(context),
+          child: OsmiumText(l10n.actionCancel),
+        ),
+        OsmiumButton(
+          onPressed: _submit,
+          child: OsmiumText(l10n.actionOk),
+        ),
+      ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 10,
+        children: [
+          OsmiumText(
+            l10n.virtualDisplayLimits,
+            style: TextStyle(
+              fontSize: 12.5,
+              color: OsmiumMacTheme.secondaryText(context),
+            ),
+          ),
+          if (widget.exists)
+            OsmiumText(
+              l10n.virtualDisplayAdjustHint,
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: OsmiumMacTheme.warning,
+              ),
+            ),
+          Row(
+            spacing: 10,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 4,
+                  children: [
+                    OsmiumText(
+                      l10n.virtualDisplayWidth,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    OsmiumField(
+                      controller: _widthCtrl,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      onChanged: (_) {
+                        if (_error != null) setState(() => _error = null);
+                      },
+                      onSubmitted: (_) => _submit(),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 4,
+                  children: [
+                    OsmiumText(
+                      l10n.virtualDisplayHeight,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    OsmiumField(
+                      controller: _heightCtrl,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      onChanged: (_) {
+                        if (_error != null) setState(() => _error = null);
+                      },
+                      onSubmitted: (_) => _submit(),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 4,
+            children: [
+              OsmiumText(
+                l10n.virtualDisplayRefresh,
+                style: const TextStyle(fontSize: 12),
+              ),
+              OsmiumField(
+                controller: _refreshCtrl,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                onChanged: (_) {
+                  if (_error != null) setState(() => _error = null);
+                },
+                onSubmitted: (_) => _submit(),
+              ),
+            ],
+          ),
+          if (_error != null)
+            OsmiumText(
+              _error!,
+              style: const TextStyle(
+                fontSize: 12,
+                color: OsmiumMacTheme.danger,
+              ),
+            ),
+        ],
       ),
     );
   }

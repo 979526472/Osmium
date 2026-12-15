@@ -2088,6 +2088,29 @@ extern "C"
         return OsmiumMobile_SetHostDisplaySetting(session, displayToken, displayIndex, 1, scale);
     }
 
+    int32_t OsmiumMobile_SetSessionVirtualDisplay(
+        void* session,
+        uint32_t requestId,
+        int32_t width,
+        int32_t height,
+        int32_t refreshRate)
+    {
+        if (!session || requestId == 0) return 0;
+        auto* ctx = static_cast<MobileSessionContext*>(session);
+        if (!ctx->sessionActive.load() || !ctx->transport || !ctx->transport->IsEncryptionEnabled()) return 0;
+
+        osmium::proto::ControlSessionVirtualDisplayPayload pkt{};
+        pkt.requestId = requestId;
+        pkt.width = width;
+        pkt.height = height;
+        pkt.refreshRate = refreshRate;
+        ctx->SendMustExecuteAction(
+            osmium::proto::AppPacketType::ControlSessionVirtualDisplay,
+            &pkt,
+            sizeof(pkt));
+        return 1;
+    }
+
     void OsmiumMobile_UpdateVideoParams(
         void* session,
         int32_t w,

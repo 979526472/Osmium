@@ -450,6 +450,16 @@ class NativeBindings {
       setHostDisplayScale = null;
     }
 
+    try {
+      setSessionVirtualDisplay = _lib
+          .lookupFunction<
+            Int32 Function(Pointer<Void>, Uint32, Int32, Int32, Int32),
+            int Function(Pointer<Void>, int, int, int, int)
+          >('OsmiumMobile_SetSessionVirtualDisplay');
+    } on ArgumentError {
+      setSessionVirtualDisplay = null;
+    }
+
     updateVideoParams = _lib
         .lookupFunction<
           Void Function(
@@ -845,6 +855,8 @@ class NativeBindings {
   late final int Function(Pointer<Void>, int, int, int, int)?
   setHostDisplaySetting;
   late final int Function(Pointer<Void>, int, int, int)? setHostDisplayScale;
+  late final int Function(Pointer<Void>, int, int, int, int)?
+  setSessionVirtualDisplay;
   late final void Function(Pointer<Void>, int, int, int, int, int, int)
   updateVideoParams;
   late final void Function(Pointer<Void>, int, int) setMouseMode;

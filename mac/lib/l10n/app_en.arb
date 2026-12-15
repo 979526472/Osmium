@@ -1874,6 +1874,38 @@
   "rotateClockwise": "90° clockwise",
   "rotateHalfTurn": "180° rotation",
   "rotateCounterclockwise": "90° counterclockwise",
+  "sessionVirtualDisplay": "Virtual screen",
+  "createVirtualDisplay": "Create virtual screen",
+  "configureVirtualDisplay": "Adjust virtual screen",
+  "removeVirtualDisplay": "Close virtual screen",
+  "virtualDisplayWidth": "Width (px)",
+  "virtualDisplayHeight": "Height (px)",
+  "virtualDisplayRefresh": "Refresh rate (Hz)",
+  "virtualDisplayLimits": "Up to 3840 × 2160 at 240 Hz. The stream also follows the host and connection limits.",
+  "virtualDisplayAdjustHint": "Adjusting the mode reconnects the virtual screen. Windows may move open apps to another display.",
+  "virtualDisplayInvalidMode": "Use even dimensions of at least 320 px. The longer side can be up to 3840 px and the shorter side up to 2160 px. Enter a whole refresh rate from 30 to 240 Hz.",
+  "virtualDisplayDriverRequired": "Install the Virtual Extended Display Driver in the remote Windows device's settings, then try again.",
+  "virtualDisplayApplying": "Setting up the virtual screen…",
+  "virtualDisplayRemoving": "Closing the virtual screen…",
+  "virtualDisplayReady": "Virtual screen ready at {width} × {height}, {refreshRate} Hz",
+  "@virtualDisplayReady": {
+    "placeholders": {
+      "width": {
+        "type": "Object"
+      },
+      "height": {
+        "type": "Object"
+      },
+      "refreshRate": {
+        "type": "Object"
+      }
+    }
+  },
+  "virtualDisplayRemoved": "Virtual screen closed",
+  "virtualDisplayFailed": "The remote device could not apply the virtual screen change.",
+  "virtualDisplayStreamFailed": "The virtual screen could not be streamed. The session returned to another display.",
+  "virtualDisplayRestricted": "Virtual screens require an unlocked remote Windows device and both devices signed in to the same account.",
+  "virtualDisplayTimedOut": "The remote device has not confirmed the virtual screen change. Check the display list before retrying.",
   "zeroOrRange": "Enter 0 or {min}–{max}.",
   "@zeroOrRange": {
     "placeholders": {

@@ -215,6 +215,81 @@ class HostSmartMouseStatusDto {
   }
 }
 
+enum SessionVirtualDisplayResult {
+  none(0),
+  created(1),
+  removed(2),
+  invalidMode(3),
+  driverUnavailable(4),
+  failed(5),
+  restricted(6);
+
+  const SessionVirtualDisplayResult(this.wireValue);
+  final int wireValue;
+
+  static SessionVirtualDisplayResult fromWire(int? value) => switch (value) {
+    1 => SessionVirtualDisplayResult.created,
+    2 => SessionVirtualDisplayResult.removed,
+    3 => SessionVirtualDisplayResult.invalidMode,
+    4 => SessionVirtualDisplayResult.driverUnavailable,
+    5 => SessionVirtualDisplayResult.failed,
+    6 => SessionVirtualDisplayResult.restricted,
+    _ => SessionVirtualDisplayResult.none,
+  };
+}
+
+class HostSessionVirtualDisplayDto {
+  const HostSessionVirtualDisplayDto({
+    this.ready = false,
+    this.requestId = 0,
+    this.result = SessionVirtualDisplayResult.none,
+    this.index = -1,
+    this.width = 0,
+    this.height = 0,
+    this.refreshRate = 0,
+    this.streamFailed = false,
+  });
+
+  final bool ready;
+  final int requestId;
+  final SessionVirtualDisplayResult result;
+  final int index;
+  final int width;
+  final int height;
+  final int refreshRate;
+  final bool streamFailed;
+
+  bool get exists => width > 0 && height > 0;
+
+  static bool isValidMode(int width, int height, int refreshRate) {
+    final shorter = width < height ? width : height;
+    final longer = width > height ? width : height;
+    return shorter >= 320 &&
+        shorter <= 2160 &&
+        longer <= 3840 &&
+        width.isEven &&
+        height.isEven &&
+        refreshRate >= 30 &&
+        refreshRate <= 240;
+  }
+
+  static HostSessionVirtualDisplayDto? fromJson(dynamic raw) {
+    if (raw is! Map<String, dynamic>) return null;
+    return HostSessionVirtualDisplayDto(
+      ready: raw['ready'] == true,
+      requestId: (raw['requestId'] as num?)?.toInt() ?? 0,
+      result: SessionVirtualDisplayResult.fromWire(
+        (raw['result'] as num?)?.toInt(),
+      ),
+      index: (raw['index'] as num?)?.toInt() ?? -1,
+      width: (raw['width'] as num?)?.toInt() ?? 0,
+      height: (raw['height'] as num?)?.toInt() ?? 0,
+      refreshRate: (raw['refreshRate'] as num?)?.toInt() ?? 0,
+      streamFailed: raw['streamFailed'] == true,
+    );
+  }
+}
+
 class HostSessionStatusDto {
   const HostSessionStatusDto({
     this.platform = '',
@@ -232,6 +307,8 @@ class HostSessionStatusDto {
     this.yuv444 = false,
     this.mouseMode = 0,
     this.smartMouse,
+    this.systemDisplay,
+    this.sessionVirtualDisplay,
     this.virtualSpeakerActive = false,
     this.speakerMuteSupported = false,
     this.virtualMicActive = false,
@@ -264,6 +341,12 @@ class HostSessionStatusDto {
   final bool yuv444;
   final int mouseMode;
   final HostSmartMouseStatusDto? smartMouse;
+  final HostSystemDisplayDto? systemDisplay;
+  final HostSessionVirtualDisplayDto? sessionVirtualDisplay;
+  bool get isViewingSessionVirtualDisplay =>
+      sessionVirtualDisplay != null &&
+      sessionVirtualDisplay!.index >= 0 &&
+      sessionVirtualDisplay!.index == activeDisplayIndex;
   final bool virtualSpeakerActive;
   final bool speakerMuteSupported;
   final bool virtualMicActive;
@@ -298,6 +381,25 @@ class HostSessionStatusDto {
         }
       }
     }
+    final sessionVirtualDisplay = HostSessionVirtualDisplayDto.fromJson(
+      json['sessionVirtualDisplay'],
+    );
+    if (sessionVirtualDisplay != null &&
+        sessionVirtualDisplay.index >= 0 &&
+        sessionVirtualDisplay.exists &&
+        !displays.any((d) => d.index == sessionVirtualDisplay.index)) {
+      displays.add(
+        HostDisplayDto(
+          index: sessionVirtualDisplay.index,
+          width: sessionVirtualDisplay.width,
+          height: sessionVirtualDisplay.height,
+          refreshRate: sessionVirtualDisplay.refreshRate,
+          isPrimary: false,
+          name: '',
+          deviceName: '',
+        ),
+      );
+    }
     return HostSessionStatusDto(
       // Windows sends no platform field. An initial, unreported status stays unknown.
       platform: (json['platform'] ?? 'windows').toString(),
@@ -323,6 +425,8 @@ class HostSessionStatusDto {
       yuv444: json['yuv444'] == true,
       mouseMode: (json['mouseMode'] as num?)?.toInt() ?? 0,
       smartMouse: HostSmartMouseStatusDto.fromJson(json['smartMouse']),
+      systemDisplay: HostSystemDisplayDto.fromJson(json['systemDisplay']),
+      sessionVirtualDisplay: sessionVirtualDisplay,
       virtualSpeakerActive: json['virtualSpeakerActive'] == true,
       speakerMuteSupported: json['speakerMuteSupported'] == true,
       virtualMicActive: json['virtualMicActive'] == true,

@@ -3858,6 +3858,73 @@ class AppLocalizationsEn extends AppLocalizations {
   String get rotateCounterclockwise => '90° counterclockwise';
 
   @override
+  String get sessionVirtualDisplay => 'Virtual screen';
+
+  @override
+  String get createVirtualDisplay => 'Create virtual screen';
+
+  @override
+  String get configureVirtualDisplay => 'Adjust virtual screen';
+
+  @override
+  String get removeVirtualDisplay => 'Close virtual screen';
+
+  @override
+  String get virtualDisplayWidth => 'Width (px)';
+
+  @override
+  String get virtualDisplayHeight => 'Height (px)';
+
+  @override
+  String get virtualDisplayRefresh => 'Refresh rate (Hz)';
+
+  @override
+  String get virtualDisplayLimits =>
+      'Up to 3840 × 2160 at 240 Hz. The stream also follows the host and connection limits.';
+
+  @override
+  String get virtualDisplayAdjustHint =>
+      'Adjusting the mode reconnects the virtual screen. Windows may move open apps to another display.';
+
+  @override
+  String get virtualDisplayInvalidMode =>
+      'Use even dimensions of at least 320 px. The longer side can be up to 3840 px and the shorter side up to 2160 px. Enter a whole refresh rate from 30 to 240 Hz.';
+
+  @override
+  String get virtualDisplayDriverRequired =>
+      'Install the Virtual Extended Display Driver in the remote Windows device\'s settings, then try again.';
+
+  @override
+  String get virtualDisplayApplying => 'Setting up the virtual screen…';
+
+  @override
+  String get virtualDisplayRemoving => 'Closing the virtual screen…';
+
+  @override
+  String virtualDisplayReady(Object width, Object height, Object refreshRate) {
+    return 'Virtual screen ready at $width × $height, $refreshRate Hz';
+  }
+
+  @override
+  String get virtualDisplayRemoved => 'Virtual screen closed';
+
+  @override
+  String get virtualDisplayFailed =>
+      'The remote device could not apply the virtual screen change.';
+
+  @override
+  String get virtualDisplayStreamFailed =>
+      'The virtual screen could not be streamed. The session returned to another display.';
+
+  @override
+  String get virtualDisplayRestricted =>
+      'Virtual screens require an unlocked remote Windows device and both devices signed in to the same account.';
+
+  @override
+  String get virtualDisplayTimedOut =>
+      'The remote device has not confirmed the virtual screen change. Check the display list before retrying.';
+
+  @override
   String zeroOrRange(Object min, Object max) {
     return 'Enter 0 or $min–$max.';
   }
