@@ -456,6 +456,16 @@ class NativeBindings {
           void Function(Pointer<Void>, int)
         >('OsmiumMobile_SetAudioMute');
 
+    try {
+      setAudioVolume = _lib
+          .lookupFunction<
+            Void Function(Pointer<Void>, Float),
+            void Function(Pointer<Void>, double)
+          >('OsmiumMobile_SetAudioVolume');
+    } on ArgumentError {
+      setAudioVolume = null;
+    }
+
     releaseHeldInput = _lib
         .lookupFunction<
           Void Function(Pointer<Void>, Int32),
@@ -806,6 +816,7 @@ class NativeBindings {
   updateVideoParams;
   late final void Function(Pointer<Void>, int, int) setMouseMode;
   late final void Function(Pointer<Void>, int) setAudioMute;
+  late final void Function(Pointer<Void>, double)? setAudioVolume;
   late final void Function(Pointer<Void>, int) releaseHeldInput;
   late final void Function(Pointer<Void>, int, int) setVirtualAudio;
   late final int Function(Pointer<Void>, int) setMicCaptureEnabled;

@@ -382,8 +382,11 @@ class RemoteSessionController extends ChangeNotifier {
   int get remoteCursorShape => _remoteCursorShape;
 
   bool _audioMuted = false;
+  int _audioVolumePercent = 100;
+  int _volumeBeforeMute = 100;
   bool _windowFocused = true;
   bool get audioMuted => _audioMuted;
+  int get audioVolumePercent => _audioMuted ? 0 : _audioVolumePercent;
 
   void setWindowFocused(bool focused) {
     if (_windowFocused == focused) return;
@@ -392,10 +395,14 @@ class RemoteSessionController extends ChangeNotifier {
     if (_settings.muteOnFocusLoss) _updateAudioMute();
   }
 
-  void _updateAudioMute() => engine.setAudioMute(
-    _sessionHandle,
-    _audioMuted || (_settings.muteOnFocusLoss && !_windowFocused),
-  );
+  void _updateAudioMute() {
+    final muted = _audioMuted || (_settings.muteOnFocusLoss && !_windowFocused);
+    engine.setAudioMute(_sessionHandle, muted);
+    engine.setAudioVolume(
+      _sessionHandle,
+      muted ? 0.0 : _audioVolumePercent / 100.0,
+    );
+  }
 
   bool _virtualSpeaker = false;
   bool _speakerPreferenceApplied = false;
@@ -1948,9 +1955,7 @@ class RemoteSessionController extends ChangeNotifier {
     });
 
     _nativeInputSub?.cancel();
-    if (_audioMuted || (_settings.muteOnFocusLoss && !_windowFocused)) {
-      _updateAudioMute();
-    }
+    _updateAudioMute();
     _nativeInputSub = platformBridge.events.listen(_handleNativeInput);
     if (_settings.captureSystemKeys && !_viewOnly) {
       unawaited(platformBridge.setSystemKeyCapture(true));
@@ -2761,7 +2766,26 @@ class RemoteSessionController extends ChangeNotifier {
   void toggleMute() {
     if (isExtendedDisplay) return;
     _audioMuted = !_audioMuted;
+    if (_audioMuted) {
+      if (_audioVolumePercent > 0) _volumeBeforeMute = _audioVolumePercent;
+    } else if (_audioVolumePercent == 0) {
+      _audioVolumePercent = _volumeBeforeMute > 0 ? _volumeBeforeMute : 100;
+    }
     profile.audioMuted = _audioMuted;
+    profile.audioVolume = _audioMuted ? 0 : _audioVolumePercent;
+    _saveProfile();
+    _updateAudioMute();
+    notifyListeners();
+  }
+
+  void setAudioVolumePercent(int percent) {
+    if (isExtendedDisplay) return;
+    final clamped = percent.clamp(0, 100);
+    _audioVolumePercent = clamped;
+    if (clamped > 0) _volumeBeforeMute = clamped;
+    _audioMuted = clamped == 0;
+    profile.audioMuted = _audioMuted;
+    profile.audioVolume = clamped;
     _saveProfile();
     _updateAudioMute();
     notifyListeners();
@@ -2925,7 +2949,15 @@ class RemoteSessionController extends ChangeNotifier {
         !_hostStatus.privacyScreenActive) {
       sendSystemAction(6);
     }
-    if (profile.audioMuted == true && !_audioMuted) toggleMute();
+    if (profile.audioVolume != null) {
+      final restored = profile.audioVolume!.clamp(0, 100);
+      _audioVolumePercent = restored > 0 ? restored : 100;
+      _volumeBeforeMute = _audioVolumePercent;
+      _audioMuted = restored == 0 || profile.audioMuted == true;
+      _updateAudioMute();
+    } else if (profile.audioMuted == true && !_audioMuted) {
+      toggleMute();
+    }
     // Only a known virtual input can be restored without a deliberate start.
     if (_micGeneration == _micGenerationAtConnect &&
         profile.micEnabled == true &&

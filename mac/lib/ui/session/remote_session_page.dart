@@ -1005,6 +1005,45 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
               _session.audioMuted ? context.l10n.unmute : context.l10n.mutedLabel,
               _session.toggleMute,
             ),
+            ListenableBuilder(
+              listenable: _session,
+              builder: (context, _) {
+                final vol = _session.audioVolumePercent;
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+                  child: SizedBox(
+                    width: 196,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Text('输出音量', style: TextStyle(fontSize: 12)),
+                            Text(
+                              '$vol%',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          ],
+                        ),
+                        material.Slider(
+                          value: vol.toDouble(),
+                          min: 0,
+                          max: 100,
+                          divisions: 100,
+                          onChanged: (v) =>
+                              _session.setAudioVolumePercent(v.round()),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
             if (status.supportsSpeakerToggle)
               _item(
                 _session.virtualSpeaker ? context.l10n.restoreHostSpeakers : context.l10n.muteHostSpeakers,

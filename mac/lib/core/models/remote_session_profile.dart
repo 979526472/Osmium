@@ -10,6 +10,7 @@ class RemoteSessionProfile {
     this.displayKey,
     this.privacyScreen,
     this.audioMuted,
+    this.audioVolume,
     this.virtualSpeaker,
     this.micEnabled,
     this.orientationMode,
@@ -21,6 +22,7 @@ class RemoteSessionProfile {
   String? displayKey;
   bool? privacyScreen;
   bool? audioMuted;
+  int? audioVolume;
   bool? virtualSpeaker;
   bool? micEnabled;
   int? orientationMode;
@@ -44,6 +46,7 @@ class RemoteSessionProfile {
     'displayKey': ?displayKey,
     'privacyScreen': ?privacyScreen,
     'audioMuted': ?audioMuted,
+    'audioVolume': ?audioVolume,
     'virtualSpeaker': ?virtualSpeaker,
     'micEnabled': ?micEnabled,
     'orientationMode': ?orientationMode,
@@ -58,6 +61,7 @@ class RemoteSessionProfile {
         displayKey: json['displayKey'] as String?,
         privacyScreen: json['privacyScreen'] as bool?,
         audioMuted: json['audioMuted'] as bool?,
+        audioVolume: (json['audioVolume'] as num?)?.toInt().clamp(0, 100),
         virtualSpeaker: json['virtualSpeaker'] as bool?,
         micEnabled: json['micEnabled'] as bool?,
         orientationMode: (json['orientationMode'] as num?)?.toInt(),
