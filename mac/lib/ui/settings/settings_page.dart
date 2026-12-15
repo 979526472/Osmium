@@ -1301,6 +1301,38 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               onChanged: (v) => save(s.copyWith(osdLevel: v)),
             ),
           ),
+          _Row(
+            icon: CupertinoIcons.waveform_path_ecg,
+            title: context.l10n.networkOsd,
+            trailing: _Switch(
+              label: context.l10n.networkOsd,
+              value: s.showNetworkOsd,
+              onChanged: (v) => save(s.copyWith(showNetworkOsd: v)),
+            ),
+          ),
+          if (s.showNetworkOsd)
+            _Row(
+              icon: CupertinoIcons.resize,
+              title: context.l10n.networkOsdSize,
+              trailing: _Popup(
+                value: s.networkOsdSize,
+                options: {
+                  NetworkOsdSize.small: context.l10n.networkOsdSmall,
+                  NetworkOsdSize.medium: context.l10n.networkOsdMedium,
+                  NetworkOsdSize.large: context.l10n.networkOsdLarge,
+                },
+                onChanged: (v) => save(s.copyWith(networkOsdSize: v)),
+              ),
+            ),
+          _Row(
+            icon: CupertinoIcons.lock,
+            title: context.l10n.osdPositionLocked,
+            trailing: _Switch(
+              label: context.l10n.osdPositionLocked,
+              value: s.osdPositionLocked,
+              onChanged: (v) => save(s.copyWith(osdPositionLocked: v)),
+            ),
+          ),
         ],
       ),
     ];

@@ -310,6 +310,18 @@ class RemoteSessionController extends ChangeNotifier {
 
   void _saveProfile() => onProfileChanged?.call(profile);
 
+  RemoteOsdLayout get osdLayout => profile.osdLayout ?? const RemoteOsdLayout();
+
+  void updateOsdLayout(RemoteOsdLayout next) {
+    final normalized = next.isEmpty ? null : next;
+    if (profile.osdLayout == normalized) return;
+    profile.osdLayout = normalized;
+    _saveProfile();
+    notifyListeners();
+  }
+
+  void resetOsdLayout() => updateOsdLayout(const RemoteOsdLayout());
+
   SessionPhase _phase = SessionPhase.idle;
   SessionPhase get phase => _phase;
 

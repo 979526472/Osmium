@@ -28,6 +28,7 @@ import '../theme/osmium_typography.dart';
 import '../widgets/osmium_card.dart';
 import '../widgets/osmium_dialogs.dart';
 import 'captcha_webview_page.dart';
+import 'session_osd_overlay.dart';
 import 'session_windows.dart';
 import 'clipboard_session_status.dart';
 
@@ -1257,15 +1258,63 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
           ]),
         ],
         _submenu(context.l10n.more, CupertinoIcons.ellipsis_circle, [
-          _item(
-            s.osdLevel == OsdLevel.off ? context.l10n.showPerformanceStats : context.l10n.hidePerformanceStats,
-            () => _settings(
-              s.copyWith(
-                osdLevel: s.osdLevel == OsdLevel.off
-                    ? OsdLevel.compact
-                    : OsdLevel.off,
-              ),
+          _submenu(context.l10n.performanceOverlay, CupertinoIcons.chart_bar, [
+            _item(
+              context.l10n.off,
+              () => _settings(s.copyWith(osdLevel: OsdLevel.off)),
+              selected: s.osdLevel == OsdLevel.off,
             ),
+            _item(
+              context.l10n.compact,
+              () => _settings(s.copyWith(osdLevel: OsdLevel.compact)),
+              selected: s.osdLevel == OsdLevel.compact,
+            ),
+            _item(
+              context.l10n.standardMode,
+              () => _settings(s.copyWith(osdLevel: OsdLevel.standard)),
+              selected: s.osdLevel == OsdLevel.standard,
+            ),
+            _item(
+              context.l10n.detailsMode,
+              () => _settings(s.copyWith(osdLevel: OsdLevel.detailed)),
+              selected: s.osdLevel == OsdLevel.detailed,
+            ),
+          ]),
+          _item(
+            context.l10n.networkOsd,
+            () => _settings(s.copyWith(showNetworkOsd: !s.showNetworkOsd)),
+            selected: s.showNetworkOsd,
+          ),
+          if (s.showNetworkOsd)
+            _submenu(context.l10n.networkOsdSize, CupertinoIcons.resize, [
+              _item(
+                context.l10n.networkOsdSmall,
+                () => _settings(s.copyWith(networkOsdSize: NetworkOsdSize.small)),
+                selected: s.networkOsdSize == NetworkOsdSize.small,
+              ),
+              _item(
+                context.l10n.networkOsdMedium,
+                () => _settings(s.copyWith(networkOsdSize: NetworkOsdSize.medium)),
+                selected: s.networkOsdSize == NetworkOsdSize.medium,
+              ),
+              _item(
+                context.l10n.networkOsdLarge,
+                () => _settings(s.copyWith(networkOsdSize: NetworkOsdSize.large)),
+                selected: s.networkOsdSize == NetworkOsdSize.large,
+              ),
+            ]),
+          _item(
+            context.l10n.osdPositionLocked,
+            () => _settings(
+              s.copyWith(osdPositionLocked: !s.osdPositionLocked),
+            ),
+            selected: s.osdPositionLocked,
+          ),
+          _item(
+            context.l10n.osdPositionReset,
+            s.osdPositionLocked || _session.osdLayout.isEmpty
+                ? null
+                : _session.resetOsdLayout,
           ),
         ]),
         if (!_fullScreen) const material.Divider(height: 9),
@@ -1460,32 +1509,42 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   }
 
   Widget _hud() {
-    final stats = _session.stats;
-    final level = _session.settings.osdLevel;
     final transfer = _session.lastTransferProgress;
-    final showStats = _session.hasReceivedFirstFrame && level != OsdLevel.off;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (_session.pointerCaptureActive) OsmiumText(context.l10n.escReleasesTheMouse),
-        if (showStats)
-          OsmiumText(
-            [
-              '${stats.fps} FPS  ·  ${stats.rttMs} ms',
-              if (level.index >= OsdLevel.standard.index)
-                '${stats.codecLabel}${stats.isHdr ? ' HDR' : ''}  ·  ${(stats.bitrateKbps / 1000).toStringAsFixed(1)} Mbps  ·  ${stats.routeLabel}',
-              if (level == OsdLevel.detailed)
-                context.l10n.streamStats(stats.packetLossPercent.toStringAsFixed(1), stats.decodeTimeMs.toStringAsFixed(1)),
-            ].join('  ·  '),
+    final hasTransfer =
+        transfer != null && !transfer.completed && !transfer.failed;
+    if (!_session.pointerCaptureActive && !hasTransfer) {
+      return const SizedBox.shrink();
+    }
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: const Color(0xA0000000),
+        borderRadius: BorderRadius.circular(7),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        child: DefaultTextStyle(
+          style: const TextStyle(
+            color: Color(0xFFFFFFFF),
+            fontSize: 12,
+            fontFamily: '.AppleSystemUIFont',
+            fontFeatures: OsmiumMacTheme.tabular,
           ),
-        if (transfer != null && !transfer.completed && !transfer.failed)
-          OsmiumText(
-            '${transfer.summaryName}  ${(transfer.progress * 100).round()}%',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (_session.pointerCaptureActive)
+                OsmiumText(context.l10n.escReleasesTheMouse),
+              if (hasTransfer)
+                OsmiumText(
+                  '${transfer.summaryName}  ${(transfer.progress * 100).round()}%',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+            ],
           ),
-      ],
+        ),
+      ),
     );
   }
 
@@ -1537,30 +1596,25 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                         child: IgnorePointer(
                           child: Align(
                             alignment: Alignment.centerLeft,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: const Color(0xA0000000),
-                                borderRadius: BorderRadius.circular(7),
-                              ),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 9,
-                                  vertical: 4,
-                                ),
-                                child: DefaultTextStyle(
-                                  style: const TextStyle(
-                                    color: Color(0xFFFFFFFF),
-                                    fontSize: 12,
-                                    fontFamily: '.AppleSystemUIFont',
-                                    fontFeatures: OsmiumMacTheme.tabular,
-                                  ),
-                                  child: ListenableBuilder(
-                                    listenable: _session,
-                                    builder: (_, _) => _hud(),
-                                  ),
-                                ),
-                              ),
+                            child: ListenableBuilder(
+                              listenable: _session,
+                              builder: (_, _) => _hud(),
                             ),
+                          ),
+                        ),
+                      ),
+                      Positioned.fill(
+                        child: ListenableBuilder(
+                          listenable: _session,
+                          builder: (_, _) => SessionOsdOverlay(
+                            stats: _session.stats,
+                            settings: _session.settings,
+                            hasReceivedFirstFrame:
+                                _session.hasReceivedFirstFrame,
+                            pointerCaptureActive:
+                                _session.pointerCaptureActive,
+                            layout: _session.osdLayout,
+                            onLayoutChanged: _session.updateOsdLayout,
                           ),
                         ),
                       ),

@@ -3883,6 +3883,66 @@ abstract class AppLocalizations {
   /// **'Network'**
   String get network;
 
+  /// No description provided for @networkOsd.
+  ///
+  /// In en, this message translates to:
+  /// **'Network Monitor'**
+  String get networkOsd;
+
+  /// No description provided for @networkOsdLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Large'**
+  String get networkOsdLarge;
+
+  /// No description provided for @networkOsdMedium.
+  ///
+  /// In en, this message translates to:
+  /// **'Medium'**
+  String get networkOsdMedium;
+
+  /// No description provided for @networkOsdSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Network Monitor Size'**
+  String get networkOsdSize;
+
+  /// No description provided for @networkOsdSmall.
+  ///
+  /// In en, this message translates to:
+  /// **'Small'**
+  String get networkOsdSmall;
+
+  /// No description provided for @networkOsdTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Network'**
+  String get networkOsdTitle;
+
+  /// No description provided for @osdLossPercent.
+  ///
+  /// In en, this message translates to:
+  /// **'Loss {percent}%'**
+  String osdLossPercent(Object percent);
+
+  /// No description provided for @osdPositionLocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Lock Overlay Position'**
+  String get osdPositionLocked;
+
+  /// No description provided for @osdPositionReset.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset Overlay Position'**
+  String get osdPositionReset;
+
+  /// No description provided for @performanceOverlay.
+  ///
+  /// In en, this message translates to:
+  /// **'Performance Overlay'**
+  String get performanceOverlay;
+
   /// No description provided for @networkAdapterWakeEnvironment.
   ///
   /// In en, this message translates to:

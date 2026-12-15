@@ -11,6 +11,8 @@ export '../input/hid_key_map.dart' show CommandKeyMapping;
 
 enum OsdLevel { off, compact, standard, detailed }
 
+enum NetworkOsdSize { small, medium, large }
+
 enum ThemePreference { system, light, dark }
 
 /// How the session window opens.
@@ -101,6 +103,9 @@ class OsmiumSettings {
     this.hostRememberAuthorization = false,
     this.hostAllowRemotePower = false,
     this.osdLevel = OsdLevel.compact,
+    this.showNetworkOsd = false,
+    this.networkOsdSize = NetworkOsdSize.medium,
+    this.osdPositionLocked = false,
     this.languagePreference = AppLanguage.system,
     this.themePreference = ThemePreference.system,
     this.sharedClipboardEnabled = true,
@@ -264,6 +269,9 @@ class OsmiumSettings {
   final bool hostRememberAuthorization;
   final bool hostAllowRemotePower;
   final OsdLevel osdLevel;
+  final bool showNetworkOsd;
+  final NetworkOsdSize networkOsdSize;
+  final bool osdPositionLocked;
   final AppLanguage languagePreference;
   final ThemePreference themePreference;
   final bool sharedClipboardEnabled;
@@ -375,6 +383,9 @@ class OsmiumSettings {
     bool? hostRememberAuthorization,
     bool? hostAllowRemotePower,
     OsdLevel? osdLevel,
+    bool? showNetworkOsd,
+    NetworkOsdSize? networkOsdSize,
+    bool? osdPositionLocked,
     AppLanguage? languagePreference,
     ThemePreference? themePreference,
     bool? sharedClipboardEnabled,
@@ -472,6 +483,9 @@ class OsmiumSettings {
           hostRememberAuthorization ?? this.hostRememberAuthorization,
       hostAllowRemotePower: hostAllowRemotePower ?? this.hostAllowRemotePower,
       osdLevel: osdLevel ?? this.osdLevel,
+      showNetworkOsd: showNetworkOsd ?? this.showNetworkOsd,
+      networkOsdSize: networkOsdSize ?? this.networkOsdSize,
+      osdPositionLocked: osdPositionLocked ?? this.osdPositionLocked,
       languagePreference: languagePreference ?? this.languagePreference,
       themePreference: themePreference ?? this.themePreference,
       sharedClipboardEnabled:
@@ -571,6 +585,9 @@ class OsmiumSettings {
     'hostRememberAuthorization': hostRememberAuthorization,
     'hostAllowRemotePower': hostAllowRemotePower,
     'osdLevel': osdLevel.index,
+    'showNetworkOsd': showNetworkOsd,
+    'networkOsdSize': networkOsdSize.index,
+    'osdPositionLocked': osdPositionLocked,
     'languagePreference': languagePreference.name,
     'themePreference': themePreference.index,
     'sharedClipboardEnabled': sharedClipboardEnabled,
@@ -691,6 +708,13 @@ class OsmiumSettings {
       hostRememberAuthorization: json['hostRememberAuthorization'] == true,
       hostAllowRemotePower: json['hostAllowRemotePower'] == true,
       osdLevel: enumAt(OsdLevel.values, json['osdLevel'], OsdLevel.compact),
+      showNetworkOsd: json['showNetworkOsd'] == true,
+      networkOsdSize: enumAt(
+        NetworkOsdSize.values,
+        json['networkOsdSize'],
+        NetworkOsdSize.medium,
+      ),
+      osdPositionLocked: json['osdPositionLocked'] == true,
       languagePreference: AppLanguage.parse(json['languagePreference']),
       themePreference: enumAt(
         ThemePreference.values,

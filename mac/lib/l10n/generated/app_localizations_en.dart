@@ -2150,6 +2150,38 @@ class AppLocalizationsEn extends AppLocalizations {
   String get network => 'Network';
 
   @override
+  String get networkOsd => 'Network Monitor';
+
+  @override
+  String get networkOsdLarge => 'Large';
+
+  @override
+  String get networkOsdMedium => 'Medium';
+
+  @override
+  String get networkOsdSize => 'Network Monitor Size';
+
+  @override
+  String get networkOsdSmall => 'Small';
+
+  @override
+  String get networkOsdTitle => 'Network';
+
+  @override
+  String osdLossPercent(Object percent) {
+    return 'Loss $percent%';
+  }
+
+  @override
+  String get osdPositionLocked => 'Lock Overlay Position';
+
+  @override
+  String get osdPositionReset => 'Reset Overlay Position';
+
+  @override
+  String get performanceOverlay => 'Performance Overlay';
+
+  @override
   String get networkAdapterWakeEnvironment =>
       'Network Adapter & Wake Environment';
 

@@ -1012,6 +1012,23 @@
   "name": "Name",
   "navigationBack": "Back",
   "network": "Network",
+  "networkOsd": "Network Monitor",
+  "networkOsdLarge": "Large",
+  "networkOsdMedium": "Medium",
+  "networkOsdSize": "Network Monitor Size",
+  "networkOsdSmall": "Small",
+  "networkOsdTitle": "Network",
+  "osdLossPercent": "Loss {percent}%",
+  "@osdLossPercent": {
+    "placeholders": {
+      "percent": {
+        "type": "Object"
+      }
+    }
+  },
+  "osdPositionLocked": "Lock Overlay Position",
+  "osdPositionReset": "Reset Overlay Position",
+  "performanceOverlay": "Performance Overlay",
   "networkAdapterWakeEnvironment": "Network Adapter & Wake Environment",
   "networkException": "Network error: {error}",
   "@networkException": {

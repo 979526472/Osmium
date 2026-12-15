@@ -2011,6 +2011,38 @@ class AppLocalizationsZh extends AppLocalizations {
   String get network => '网络';
 
   @override
+  String get networkOsd => '网络监测浮层';
+
+  @override
+  String get networkOsdLarge => '大';
+
+  @override
+  String get networkOsdMedium => '中';
+
+  @override
+  String get networkOsdSize => '网络浮层尺寸';
+
+  @override
+  String get networkOsdSmall => '小';
+
+  @override
+  String get networkOsdTitle => '网络';
+
+  @override
+  String osdLossPercent(Object percent) {
+    return '丢包 $percent%';
+  }
+
+  @override
+  String get osdPositionLocked => '锁定浮层位置';
+
+  @override
+  String get osdPositionReset => '重置浮层位置';
+
+  @override
+  String get performanceOverlay => '性能浮层';
+
+  @override
   String get networkAdapterWakeEnvironment => '网卡与唤醒环境';
 
   @override
