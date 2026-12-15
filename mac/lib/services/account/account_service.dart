@@ -12,6 +12,7 @@ import '../../core/models/device_identity.dart';
 import '../signaling/local_proxy_policy.dart';
 import '../storage/secure_storage_service.dart';
 import '../storage/shell_credential_store.dart';
+import '../../core/models/touch_layout_models.dart';
 
 class AccountService {
   AccountService(
@@ -2739,6 +2740,202 @@ class AccountService {
         'POST',
         '/api/account/shell-credentials/delete',
         body: {'device_id': normalized},
+      );
+      return _parseEnvelope<void>(resp, null);
+    } catch (e) {
+      return AccountApiResult(ok: false, httpStatusCode: 0, message: '$e');
+    }
+  }
+
+  static const String _touchLayoutsPath = '/api/account/touch-layouts';
+  static const String _layoutExchangePath = '/api/account/layout-exchange';
+
+  static String _layoutQuery(String path, Map<String, String?> params) {
+    final pairs = <String>[];
+    params.forEach((key, value) {
+      if (value != null && value.isNotEmpty) {
+        pairs.add('$key=${Uri.encodeQueryComponent(value)}');
+      }
+    });
+    return pairs.isEmpty ? path : '$path?${pairs.join('&')}';
+  }
+
+  /// Windows `GetTouchLayoutsAsync`.
+  Future<AccountApiResult<CloudTouchLayouts>> getTouchLayouts({
+    String? cursor,
+  }) async {
+    if (!isLoggedIn) {
+      return AccountApiResult(
+        ok: false,
+        httpStatusCode: 401,
+        message: appStrings.notSignedInLabel,
+      );
+    }
+    try {
+      final resp = await _sendAuthed(
+        'GET',
+        _layoutQuery(_touchLayoutsPath, {'version': '2', 'cursor': cursor}),
+      );
+      return _parseEnvelope<CloudTouchLayouts>(resp, CloudTouchLayouts.fromJson);
+    } catch (e) {
+      return AccountApiResult(ok: false, httpStatusCode: 0, message: '$e');
+    }
+  }
+
+  /// Windows `ChangeTouchLayoutAsync`.
+  Future<AccountApiResult<void>> changeTouchLayout({
+    required int revision,
+    CloudTouchLayout? layout,
+    String? removed,
+  }) async {
+    if (!isLoggedIn) {
+      return AccountApiResult(
+        ok: false,
+        httpStatusCode: 401,
+        message: appStrings.notSignedInLabel,
+      );
+    }
+    try {
+      final resp = await _sendAuthed(
+        'POST',
+        _touchLayoutsPath,
+        body: {
+          'revision': revision,
+          'upserts': layout != null
+              ? <Map<String, dynamic>>[layout.toJson()]
+              : const <Map<String, dynamic>>[],
+          'removes': removed != null ? <String>[removed] : const <String>[],
+        },
+      );
+      return _parseEnvelope<void>(resp, null);
+    } catch (e) {
+      return AccountApiResult(ok: false, httpStatusCode: 0, message: '$e');
+    }
+  }
+
+  /// Windows `GetLayoutExchangeAsync`.
+  Future<AccountApiResult<TouchLayoutFeed<SharedTouchLayout>>>
+  getLayoutExchange({
+    required String view,
+    String? cursor,
+    String? search,
+    String? game,
+  }) async {
+    if (!isLoggedIn) {
+      return AccountApiResult(
+        ok: false,
+        httpStatusCode: 401,
+        message: appStrings.notSignedInLabel,
+      );
+    }
+    try {
+      final resp = await _sendAuthed(
+        'GET',
+        _layoutQuery(_layoutExchangePath, {
+          'view': view,
+          'cursor': cursor,
+          'q': search,
+          'game': game,
+        }),
+      );
+      return _parseEnvelope<TouchLayoutFeed<SharedTouchLayout>>(
+        resp,
+        (m) => TouchLayoutFeed.fromJson(m, SharedTouchLayout.fromJson),
+      );
+    } catch (e) {
+      return AccountApiResult(ok: false, httpStatusCode: 0, message: '$e');
+    }
+  }
+
+  /// Windows `GetSharedTouchLayoutAsync`.
+  Future<AccountApiResult<SharedTouchLayout>> getSharedTouchLayout({
+    required String view,
+    required String id,
+  }) async {
+    if (!isLoggedIn) {
+      return AccountApiResult(
+        ok: false,
+        httpStatusCode: 401,
+        message: appStrings.notSignedInLabel,
+      );
+    }
+    try {
+      final resp = await _sendAuthed(
+        'GET',
+        _layoutQuery(_layoutExchangePath, {'view': view, 'id': id}),
+      );
+      return _parseEnvelope<SharedTouchLayout>(resp, SharedTouchLayout.fromJson);
+    } catch (e) {
+      return AccountApiResult(ok: false, httpStatusCode: 0, message: '$e');
+    }
+  }
+
+  /// Windows `GetTouchLayoutGamesAsync`.
+  Future<AccountApiResult<TouchLayoutFeed<TouchLayoutGame>>>
+  getTouchLayoutGames({String? cursor, String? search}) async {
+    if (!isLoggedIn) {
+      return AccountApiResult(
+        ok: false,
+        httpStatusCode: 401,
+        message: appStrings.notSignedInLabel,
+      );
+    }
+    try {
+      final resp = await _sendAuthed(
+        'GET',
+        _layoutQuery(_layoutExchangePath, {
+          'view': 'games',
+          'cursor': cursor,
+          'q': search,
+        }),
+      );
+      return _parseEnvelope<TouchLayoutFeed<TouchLayoutGame>>(
+        resp,
+        (m) => TouchLayoutFeed.fromJson(m, TouchLayoutGame.fromJson),
+      );
+    } catch (e) {
+      return AccountApiResult(ok: false, httpStatusCode: 0, message: '$e');
+    }
+  }
+
+  /// Windows `ImportTouchLayoutAsync`.
+  Future<AccountApiResult<void>> importTouchLayout({
+    required String view,
+    required String id,
+  }) async {
+    if (!isLoggedIn) {
+      return AccountApiResult(
+        ok: false,
+        httpStatusCode: 401,
+        message: appStrings.notSignedInLabel,
+      );
+    }
+    try {
+      final resp = await _sendAuthed(
+        'POST',
+        '$_layoutExchangePath/import',
+        body: {'view': view, 'id': id},
+      );
+      return _parseEnvelope<void>(resp, null);
+    } catch (e) {
+      return AccountApiResult(ok: false, httpStatusCode: 0, message: '$e');
+    }
+  }
+
+  /// Windows `DeletePublishedTouchLayoutAsync`.
+  Future<AccountApiResult<void>> deletePublishedTouchLayout(String id) async {
+    if (!isLoggedIn) {
+      return AccountApiResult(
+        ok: false,
+        httpStatusCode: 401,
+        message: appStrings.notSignedInLabel,
+      );
+    }
+    try {
+      final resp = await _sendAuthed(
+        'POST',
+        '$_layoutExchangePath/delete',
+        body: {'id': id},
       );
       return _parseEnvelope<void>(resp, null);
     } catch (e) {

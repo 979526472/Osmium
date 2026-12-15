@@ -7153,6 +7153,216 @@ abstract class AppLocalizations {
   /// **'Close'**
   String get actionClose;
 
+  /// No description provided for @layoutsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Key layouts'**
+  String get layoutsTitle;
+
+  /// No description provided for @layoutsManage.
+  ///
+  /// In en, this message translates to:
+  /// **'Manage layouts'**
+  String get layoutsManage;
+
+  /// No description provided for @layoutsMy.
+  ///
+  /// In en, this message translates to:
+  /// **'My layouts'**
+  String get layoutsMy;
+
+  /// No description provided for @layoutsInbox.
+  ///
+  /// In en, this message translates to:
+  /// **'Inbox'**
+  String get layoutsInbox;
+
+  /// No description provided for @layoutsMarket.
+  ///
+  /// In en, this message translates to:
+  /// **'Marketplace'**
+  String get layoutsMarket;
+
+  /// No description provided for @layoutsMine.
+  ///
+  /// In en, this message translates to:
+  /// **'Your listings'**
+  String get layoutsMine;
+
+  /// No description provided for @layoutsGame.
+  ///
+  /// In en, this message translates to:
+  /// **'Search games'**
+  String get layoutsGame;
+
+  /// No description provided for @layoutsAllGames.
+  ///
+  /// In en, this message translates to:
+  /// **'All games'**
+  String get layoutsAllGames;
+
+  /// No description provided for @layoutsSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Search by name or ID'**
+  String get layoutsSearch;
+
+  /// No description provided for @layoutsSearchButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Search'**
+  String get layoutsSearchButton;
+
+  /// No description provided for @layoutsName.
+  ///
+  /// In en, this message translates to:
+  /// **'Layout name'**
+  String get layoutsName;
+
+  /// No description provided for @layoutsSelectButton.
+  ///
+  /// In en, this message translates to:
+  /// **'Select button'**
+  String get layoutsSelectButton;
+
+  /// No description provided for @layoutsButtonChoice.
+  ///
+  /// In en, this message translates to:
+  /// **'{index} - {label}'**
+  String layoutsButtonChoice(Object index, Object label);
+
+  /// No description provided for @layoutsButtonName.
+  ///
+  /// In en, this message translates to:
+  /// **'Button name'**
+  String get layoutsButtonName;
+
+  /// No description provided for @layoutsButtonNameInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a button name with 1 to 32 characters.'**
+  String get layoutsButtonNameInvalid;
+
+  /// No description provided for @layoutsButtonTextRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'Button text failed review. Edit the text and try again.'**
+  String get layoutsButtonTextRejected;
+
+  /// No description provided for @layoutsBack.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to list'**
+  String get layoutsBack;
+
+  /// No description provided for @layoutsDelete.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete layout'**
+  String get layoutsDelete;
+
+  /// No description provided for @layoutsDeletePrompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete this layout from your account?'**
+  String get layoutsDeletePrompt;
+
+  /// No description provided for @layoutsPublished.
+  ///
+  /// In en, this message translates to:
+  /// **'Published'**
+  String get layoutsPublished;
+
+  /// No description provided for @layoutsRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'Rejected in review'**
+  String get layoutsRejected;
+
+  /// No description provided for @layoutsIconPending.
+  ///
+  /// In en, this message translates to:
+  /// **'Icon under review. The preset will publish automatically if approved.'**
+  String get layoutsIconPending;
+
+  /// No description provided for @layoutsIconUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Icon review is unavailable. Please submit again later.'**
+  String get layoutsIconUnavailable;
+
+  /// No description provided for @layoutsIconUpdateRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'New icon not approved. Your previous preset is unchanged.'**
+  String get layoutsIconUpdateRejected;
+
+  /// No description provided for @layoutsDeleteListing.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete listing'**
+  String get layoutsDeleteListing;
+
+  /// No description provided for @layoutsDeleteListingPrompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete this public submission?'**
+  String get layoutsDeleteListingPrompt;
+
+  /// No description provided for @layoutsListingDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Listing deleted.'**
+  String get layoutsListingDeleted;
+
+  /// No description provided for @layoutsAccept.
+  ///
+  /// In en, this message translates to:
+  /// **'Accept layout'**
+  String get layoutsAccept;
+
+  /// No description provided for @layoutsAcceptPrompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Accept this layout and add it to your account?'**
+  String get layoutsAcceptPrompt;
+
+  /// No description provided for @layoutsAdd.
+  ///
+  /// In en, this message translates to:
+  /// **'Add to my layouts'**
+  String get layoutsAdd;
+
+  /// No description provided for @layoutsImported.
+  ///
+  /// In en, this message translates to:
+  /// **'Added to your layouts.'**
+  String get layoutsImported;
+
+  /// No description provided for @layoutsEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No matching layouts'**
+  String get layoutsEmpty;
+
+  /// No description provided for @layoutsConflict.
+  ///
+  /// In en, this message translates to:
+  /// **'The layouts changed. Refresh and try again.'**
+  String get layoutsConflict;
+
+  /// No description provided for @layoutsIdentifier.
+  ///
+  /// In en, this message translates to:
+  /// **'Layout ID {id}'**
+  String layoutsIdentifier(Object id);
+
+  /// No description provided for @layoutsEngagement.
+  ///
+  /// In en, this message translates to:
+  /// **'{game} - {uses} users - {shares} accepted shares'**
+  String layoutsEngagement(Object game, Object uses, Object shares);
+
   /// No description provided for @zeroOrRange.
   ///
   /// In en, this message translates to:

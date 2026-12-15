@@ -1961,6 +1961,71 @@
   "shellCloudLoadFailed": "Cloud entries could not be loaded.",
   "shellNoCredentials": "No saved entries.",
   "actionClose": "Close",
+  "layoutsTitle": "Key layouts",
+  "layoutsManage": "Manage layouts",
+  "layoutsMy": "My layouts",
+  "layoutsInbox": "Inbox",
+  "layoutsMarket": "Marketplace",
+  "layoutsMine": "Your listings",
+  "layoutsGame": "Search games",
+  "layoutsAllGames": "All games",
+  "layoutsSearch": "Search by name or ID",
+  "layoutsSearchButton": "Search",
+  "layoutsName": "Layout name",
+  "layoutsSelectButton": "Select button",
+  "layoutsButtonChoice": "{index} - {label}",
+  "@layoutsButtonChoice": {
+    "placeholders": {
+      "index": {
+        "type": "Object"
+      },
+      "label": {
+        "type": "Object"
+      }
+    }
+  },
+  "layoutsButtonName": "Button name",
+  "layoutsButtonNameInvalid": "Enter a button name with 1 to 32 characters.",
+  "layoutsButtonTextRejected": "Button text failed review. Edit the text and try again.",
+  "layoutsBack": "Back to list",
+  "layoutsDelete": "Delete layout",
+  "layoutsDeletePrompt": "Delete this layout from your account?",
+  "layoutsPublished": "Published",
+  "layoutsRejected": "Rejected in review",
+  "layoutsIconPending": "Icon under review. The preset will publish automatically if approved.",
+  "layoutsIconUnavailable": "Icon review is unavailable. Please submit again later.",
+  "layoutsIconUpdateRejected": "New icon not approved. Your previous preset is unchanged.",
+  "layoutsDeleteListing": "Delete listing",
+  "layoutsDeleteListingPrompt": "Delete this public submission?",
+  "layoutsListingDeleted": "Listing deleted.",
+  "layoutsAccept": "Accept layout",
+  "layoutsAcceptPrompt": "Accept this layout and add it to your account?",
+  "layoutsAdd": "Add to my layouts",
+  "layoutsImported": "Added to your layouts.",
+  "layoutsEmpty": "No matching layouts",
+  "layoutsConflict": "The layouts changed. Refresh and try again.",
+  "layoutsIdentifier": "Layout ID {id}",
+  "@layoutsIdentifier": {
+    "placeholders": {
+      "id": {
+        "type": "Object"
+      }
+    }
+  },
+  "layoutsEngagement": "{game} - {uses} users - {shares} accepted shares",
+  "@layoutsEngagement": {
+    "placeholders": {
+      "game": {
+        "type": "Object"
+      },
+      "uses": {
+        "type": "Object"
+      },
+      "shares": {
+        "type": "Object"
+      }
+    }
+  },
   "zeroOrRange": "Enter 0 or {min}–{max}.",
   "@zeroOrRange": {
     "placeholders": {

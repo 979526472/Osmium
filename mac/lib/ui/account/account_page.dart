@@ -23,6 +23,7 @@ import '../widgets/osmium_page.dart';
 import 'account_widgets.dart';
 import 'auth/account_auth_view.dart';
 import 'avatar_crop_sheet.dart';
+import 'touch_layout_manager_sheet.dart';
 
 String get _pageTitle => appStrings.accountSecurity;
 
@@ -929,6 +930,14 @@ class _AccountPageState extends ConsumerState<AccountPage> {
             indent: true,
             title: context.l10n.remoteControlBlacklist,
             trailing: _button(context.l10n.manageBlacklist, when(!host, () => _blacklist(app))),
+          ),
+          AccountRow(
+            indent: true,
+            title: context.l10n.layoutsTitle,
+            trailing: _button(
+              context.l10n.layoutsManage,
+              when(!host, () => _run(() => showTouchLayoutManagerSheet(context, app.accountService))),
+            ),
           ),
           AccountRow(
             indent: true,

@@ -4060,6 +4060,123 @@ class AppLocalizationsEn extends AppLocalizations {
   String get actionClose => 'Close';
 
   @override
+  String get layoutsTitle => 'Key layouts';
+
+  @override
+  String get layoutsManage => 'Manage layouts';
+
+  @override
+  String get layoutsMy => 'My layouts';
+
+  @override
+  String get layoutsInbox => 'Inbox';
+
+  @override
+  String get layoutsMarket => 'Marketplace';
+
+  @override
+  String get layoutsMine => 'Your listings';
+
+  @override
+  String get layoutsGame => 'Search games';
+
+  @override
+  String get layoutsAllGames => 'All games';
+
+  @override
+  String get layoutsSearch => 'Search by name or ID';
+
+  @override
+  String get layoutsSearchButton => 'Search';
+
+  @override
+  String get layoutsName => 'Layout name';
+
+  @override
+  String get layoutsSelectButton => 'Select button';
+
+  @override
+  String layoutsButtonChoice(Object index, Object label) {
+    return '$index - $label';
+  }
+
+  @override
+  String get layoutsButtonName => 'Button name';
+
+  @override
+  String get layoutsButtonNameInvalid =>
+      'Enter a button name with 1 to 32 characters.';
+
+  @override
+  String get layoutsButtonTextRejected =>
+      'Button text failed review. Edit the text and try again.';
+
+  @override
+  String get layoutsBack => 'Back to list';
+
+  @override
+  String get layoutsDelete => 'Delete layout';
+
+  @override
+  String get layoutsDeletePrompt => 'Delete this layout from your account?';
+
+  @override
+  String get layoutsPublished => 'Published';
+
+  @override
+  String get layoutsRejected => 'Rejected in review';
+
+  @override
+  String get layoutsIconPending =>
+      'Icon under review. The preset will publish automatically if approved.';
+
+  @override
+  String get layoutsIconUnavailable =>
+      'Icon review is unavailable. Please submit again later.';
+
+  @override
+  String get layoutsIconUpdateRejected =>
+      'New icon not approved. Your previous preset is unchanged.';
+
+  @override
+  String get layoutsDeleteListing => 'Delete listing';
+
+  @override
+  String get layoutsDeleteListingPrompt => 'Delete this public submission?';
+
+  @override
+  String get layoutsListingDeleted => 'Listing deleted.';
+
+  @override
+  String get layoutsAccept => 'Accept layout';
+
+  @override
+  String get layoutsAcceptPrompt =>
+      'Accept this layout and add it to your account?';
+
+  @override
+  String get layoutsAdd => 'Add to my layouts';
+
+  @override
+  String get layoutsImported => 'Added to your layouts.';
+
+  @override
+  String get layoutsEmpty => 'No matching layouts';
+
+  @override
+  String get layoutsConflict => 'The layouts changed. Refresh and try again.';
+
+  @override
+  String layoutsIdentifier(Object id) {
+    return 'Layout ID $id';
+  }
+
+  @override
+  String layoutsEngagement(Object game, Object uses, Object shares) {
+    return '$game - $uses users - $shares accepted shares';
+  }
+
+  @override
   String zeroOrRange(Object min, Object max) {
     return 'Enter 0 or $min–$max.';
   }

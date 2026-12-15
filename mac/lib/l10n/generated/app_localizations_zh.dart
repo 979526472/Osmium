@@ -3767,6 +3767,117 @@ class AppLocalizationsZh extends AppLocalizations {
   String get actionClose => '关闭';
 
   @override
+  String get layoutsTitle => '键位模板';
+
+  @override
+  String get layoutsManage => '管理模板';
+
+  @override
+  String get layoutsMy => '我的模板';
+
+  @override
+  String get layoutsInbox => '收件箱';
+
+  @override
+  String get layoutsMarket => '模板商城';
+
+  @override
+  String get layoutsMine => '发布记录';
+
+  @override
+  String get layoutsGame => '搜索游戏';
+
+  @override
+  String get layoutsAllGames => '全部游戏';
+
+  @override
+  String get layoutsSearch => '搜索名称或ID';
+
+  @override
+  String get layoutsSearchButton => '搜索';
+
+  @override
+  String get layoutsName => '模板名称';
+
+  @override
+  String get layoutsSelectButton => '选择按键';
+
+  @override
+  String layoutsButtonChoice(Object index, Object label) {
+    return '$index - $label';
+  }
+
+  @override
+  String get layoutsButtonName => '按键名称';
+
+  @override
+  String get layoutsButtonNameInvalid => '按键名称应为1至32个字符。';
+
+  @override
+  String get layoutsButtonTextRejected => '按键文本未通过审核，请修改后重试。';
+
+  @override
+  String get layoutsBack => '返回列表';
+
+  @override
+  String get layoutsDelete => '删除模板';
+
+  @override
+  String get layoutsDeletePrompt => '从账户中删除此模板？';
+
+  @override
+  String get layoutsPublished => '已发布';
+
+  @override
+  String get layoutsRejected => '未通过审核';
+
+  @override
+  String get layoutsIconPending => '图标审核中，审核通过后自动发布。';
+
+  @override
+  String get layoutsIconUnavailable => '图标审核暂时不可用，请稍后重新提交。';
+
+  @override
+  String get layoutsIconUpdateRejected => '新图标未通过审核，已保留原方案。';
+
+  @override
+  String get layoutsDeleteListing => '删除发布';
+
+  @override
+  String get layoutsDeleteListingPrompt => '删除已提交的公共方案？';
+
+  @override
+  String get layoutsListingDeleted => '公共方案已删除。';
+
+  @override
+  String get layoutsAccept => '确认接收';
+
+  @override
+  String get layoutsAcceptPrompt => '接收此键位模板并加入我的模板？';
+
+  @override
+  String get layoutsAdd => '加入我的模板';
+
+  @override
+  String get layoutsImported => '已加入我的模板。';
+
+  @override
+  String get layoutsEmpty => '没有匹配的模板';
+
+  @override
+  String get layoutsConflict => '模板已变更，请刷新后重试。';
+
+  @override
+  String layoutsIdentifier(Object id) {
+    return '模板ID-$id';
+  }
+
+  @override
+  String layoutsEngagement(Object game, Object uses, Object shares) {
+    return '$game - $uses人使用 - $shares人接收分享';
+  }
+
+  @override
   String zeroOrRange(Object min, Object max) {
     return '请输入 0 或 $min–$max。';
   }
