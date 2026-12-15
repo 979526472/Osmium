@@ -29,6 +29,7 @@ import '../signaling/signaling_client.dart';
 import 'aux_channel.dart';
 import 'community_relay_connection.dart';
 import 'host_session_controller.dart';
+import 'lock_pin.dart';
 import 'relay_packets.dart';
 import 'session_clipboard.dart';
 import 'standalone_file_channel.dart';
@@ -257,6 +258,7 @@ class RemoteSessionController extends ChangeNotifier {
     this.onDesktopWallpaperReceived,
     this.isSessionFocused,
     this.isClipboardLocked,
+    this.lockPinStore,
     OsmiumEngine Function()? isolateEngineFactory,
     TransportOpRunner? transportOpRunner,
     EngineOpRunner? engineOpRunner,
@@ -278,6 +280,20 @@ class RemoteSessionController extends ChangeNotifier {
   final Future<String?> Function()? recoveryToken;
   final bool Function()? isSessionFocused;
   final bool Function()? isClipboardLocked;
+  final LockPinStore? lockPinStore;
+  LockPinAutofill? _pinAutofill;
+
+  bool get canConfigureLockPin =>
+      _pinAutofill != null &&
+      lockPinStore?.current == true &&
+      _phase == SessionPhase.streaming &&
+      !_cancelling &&
+      !_disposed &&
+      !_viewOnly &&
+      !isExtendedDisplay &&
+      _hostStatus.lockPinSupported;
+
+  void cancelLockPin() => _pinAutofill?.cancelPending();
   final void Function(String deviceId, Uint8List wallpaperBytes)?
   onDesktopWallpaperReceived;
   final OsmiumEngine Function() _isolateEngineFactory;
@@ -1000,6 +1016,30 @@ class RemoteSessionController extends ChangeNotifier {
       if (material == null) {
         _fail(appStrings.keyNegotiationFailed);
         return;
+      }
+
+      final store = lockPinStore;
+      if (store != null &&
+          store.current &&
+          req.sameAccount &&
+          req.targetDeviceId.isNotEmpty &&
+          store.deviceId == req.targetDeviceId &&
+          !req.extendedDisplay &&
+          !req.fileTransferOnly &&
+          !_viewOnly &&
+          (challenge.sameAccountAuthSecret?.isNotEmpty ?? false) &&
+          engine.supportsLockPin) {
+        _pinAutofill = LockPinAutofill(
+          store,
+          () => canConfigureLockPin && _windowFocused,
+          () => sendSystemAction(8),
+          (readyAt, pin) =>
+              _hostStatus.lockPinReadyAt == readyAt &&
+              _hostStatus.screenLocked &&
+              _hostStatus.secureDesktopActive &&
+              engine.sendLockPin(_sessionHandle, readyAt, pin),
+          _emitToast,
+        );
       }
 
       // Step 5: Claim speculatively pre-gathered UDP transport & STUN candidates, then piggyback
@@ -2045,6 +2085,7 @@ class RemoteSessionController extends ChangeNotifier {
                 _syncMouseMode();
               }
               _applySmartMouse(next);
+              if (next.lockPinSupported) _pinAutofill?.update(next);
               if (!next.inputAllowed && !_viewOnly) {
                 releaseHeldInput();
                 _viewOnly = true;
@@ -2396,6 +2437,7 @@ class RemoteSessionController extends ChangeNotifier {
   void _onFirstFrameRendered() {
     _hasReceivedFirstFrame = true;
     _restoreAfterReconnect();
+    if (_hostStatus.lockPinSupported) _pinAutofill?.update(_hostStatus);
     _firstFrameTimer?.cancel();
     _confirmSessionAfterFirstFrame();
     _requestTextFocus();
@@ -2659,6 +2701,7 @@ class RemoteSessionController extends ChangeNotifier {
 
   void sendKey(WinKeySpec key, bool isDown) {
     if (_viewOnly || _sessionHandle == null) return;
+    if (isDown) _pinAutofill?.cancelPending();
     engine.sendKey(
       _sessionHandle,
       vk: key.vk,
@@ -2702,6 +2745,7 @@ class RemoteSessionController extends ChangeNotifier {
 
   void sendUnicodeText(String text) {
     if (_viewOnly || _sessionHandle == null || text.isEmpty) return;
+    _pinAutofill?.cancelPending();
     engine.sendUnicodeText(_sessionHandle, text);
   }
 
@@ -3084,6 +3128,8 @@ class RemoteSessionController extends ChangeNotifier {
     bool resetState = true,
   }) async {
     if (resetState || notifySignaling || _disposed) {
+      _pinAutofill?.stop();
+      _pinAutofill = null;
       _recovery.reset();
       _resumeAttempts = 0;
     }

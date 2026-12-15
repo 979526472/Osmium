@@ -19,6 +19,7 @@ import '../../core/models/osmium_settings.dart';
 import '../../core/models/remote_session_profile.dart';
 import '../../services/account/account_service.dart';
 import '../../services/session/host_session_controller.dart';
+import '../../services/session/lock_pin.dart';
 import '../../services/session/remote_session_controller.dart';
 import '../../services/engine/platform_bridge.dart';
 import '../../state/app_controller.dart';
@@ -164,6 +165,11 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                     _focus.hasFocus &&
                     WidgetsBinding.instance.lifecycleState ==
                         AppLifecycleState.resumed,
+                lockPinStore: widget.request.sameAccount &&
+                        deviceId.isNotEmpty &&
+                        account.isLoggedIn
+                    ? LockPinStore(account, deviceId)
+                    : null,
                 solveCaptcha: (challenge) async {
                   if (!mounted || _closing) return false;
                   final result = await Navigator.of(context)
@@ -374,6 +380,129 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     } finally {
       _confirmingWindowClose = false;
       if (mounted && !_closing) window.cancelClose();
+    }
+  }
+
+  Future<void> _configureLockPin() async {
+    final store = _session.lockPinStore;
+    if (store == null || !_session.canConfigureLockPin) return;
+    _session.cancelLockPin();
+    try {
+      final saved = await store.hasPin();
+      final paused = saved && await store.isPaused();
+      if (!mounted || _closing || !_session.canConfigureLockPin) return;
+      final ctrl = TextEditingController();
+      String? errorText;
+      final result = await showMacosSheet<String>(
+        context: context,
+        barrierDismissible: true,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setSheetState) => MacosSheet(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: SizedBox(
+                width: 360,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: 12,
+                  children: [
+                    const OsmiumText(
+                      'Windows 锁屏 PIN',
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                    ),
+                    OsmiumText(
+                      paused
+                          ? '上次自动解锁未完成，已暂停自动填写。重新保存 PIN 后恢复。'
+                          : saved
+                          ? '已为此设备加密保存 Windows 锁屏 PIN，将在检测到锁屏时自动填写。'
+                          : '仅加密保存在本机钥匙串中，用于同账号连接到已锁屏的 Windows 设备时自动解锁。',
+                      style: MacosTheme.of(ctx).typography.footnote.copyWith(
+                        color: OsmiumMacTheme.secondaryText(ctx),
+                      ),
+                    ),
+                    MacosTextField(
+                      controller: ctrl,
+                      autofocus: true,
+                      obscureText: true,
+                      maxLength: 127,
+                      placeholder: '输入 4-127 位数字 PIN',
+                      onChanged: (_) {
+                        if (errorText != null) {
+                          setSheetState(() => errorText = null);
+                        }
+                      },
+                      onSubmitted: (_) {
+                        final pin = ctrl.text.trim();
+                        if (!LockPinStore.valid(pin)) {
+                          setSheetState(() => errorText = '请输入 4-127 位纯数字 PIN');
+                          return;
+                        }
+                        Navigator.of(ctx).pop(pin);
+                      },
+                    ),
+                    if (errorText != null)
+                      OsmiumText(
+                        errorText!,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: OsmiumMacTheme.danger,
+                        ),
+                      ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      spacing: 8,
+                      children: [
+                        if (saved)
+                          OsmiumButton(
+                            secondary: true,
+                            onPressed: () => Navigator.of(ctx).pop(''),
+                            child: const Text('删除'),
+                          ),
+                        OsmiumButton(
+                          secondary: true,
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          child: const Text('取消'),
+                        ),
+                        OsmiumButton(
+                          onPressed: () {
+                            final pin = ctrl.text.trim();
+                            if (!LockPinStore.valid(pin)) {
+                              setSheetState(() => errorText = '请输入 4-127 位纯数字 PIN');
+                              return;
+                            }
+                            Navigator.of(ctx).pop(pin);
+                          },
+                          child: const Text('保存'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      ctrl.dispose();
+      if (result == null || !mounted || _closing || !_session.canConfigureLockPin) {
+        return;
+      }
+      if (result.isEmpty) {
+        await store.remove();
+        if (mounted && store.current) {
+          OsmiumToast.show(context, '已删除此设备的锁屏 PIN');
+        }
+      } else {
+        await store.save(result);
+        if (mounted && store.current) {
+          OsmiumToast.show(context, '已保存此设备的锁屏 PIN');
+        }
+      }
+    } catch (_) {
+      if (mounted && !_closing) {
+        OsmiumToast.show(context, '无法访问本机钥匙串保存锁屏 PIN');
+      }
     }
   }
 
@@ -1097,6 +1226,11 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                 _session.canTogglePrivacyScreen
                     ? _session.togglePrivacyScreen
                     : null,
+              ),
+            if (_session.canConfigureLockPin)
+              _item(
+                '锁屏 PIN…',
+                () => unawaited(_configureLockPin()),
               ),
             if (!macHost)
               _item(
