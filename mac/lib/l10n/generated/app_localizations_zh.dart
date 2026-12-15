@@ -3640,6 +3640,51 @@ class AppLocalizationsZh extends AppLocalizations {
   String get virtualDisplayTimedOut => '被控设备尚未确认虚拟屏幕更改，请先查看显示器列表再重试';
 
   @override
+  String get mainBackground => '主窗口背景图';
+
+  @override
+  String get chooseBackground => '选择图片';
+
+  @override
+  String get changeBackground => '更换图片';
+
+  @override
+  String get backgroundFile => '选择本地图片';
+
+  @override
+  String get backgroundUrl => '使用图片链接';
+
+  @override
+  String get backgroundUrlHint => '输入以 https:// 或 http:// 开头的图片直链';
+
+  @override
+  String get backgroundRemove => '移除';
+
+  @override
+  String get backgroundError => '无法载入背景图，请检查图片或链接，文件大小不能超过 64 MB';
+
+  @override
+  String get backgroundDeleteError => '无法删除背景图副本，请检查文件权限后重试';
+
+  @override
+  String get backgroundAccent => '从背景图自动取色';
+
+  @override
+  String get backgroundAccentNeutral => '未提取到明显的颜色，继续使用原主题色';
+
+  @override
+  String get accentColor => '主题色';
+
+  @override
+  String get accentReset => '恢复默认';
+
+  @override
+  String get accentPresets => '预设颜色';
+
+  @override
+  String get accentHex => '十六进制色值';
+
+  @override
   String zeroOrRange(Object min, Object max) {
     return '请输入 0 或 $min–$max。';
   }

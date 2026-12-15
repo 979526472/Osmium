@@ -3925,6 +3925,55 @@ class AppLocalizationsEn extends AppLocalizations {
       'The remote device has not confirmed the virtual screen change. Check the display list before retrying.';
 
   @override
+  String get mainBackground => 'Main window background';
+
+  @override
+  String get chooseBackground => 'Choose image';
+
+  @override
+  String get changeBackground => 'Change image';
+
+  @override
+  String get backgroundFile => 'Choose a local image';
+
+  @override
+  String get backgroundUrl => 'Use an image URL';
+
+  @override
+  String get backgroundUrlHint =>
+      'Enter a direct image URL starting with https:// or http://';
+
+  @override
+  String get backgroundRemove => 'Remove';
+
+  @override
+  String get backgroundError =>
+      'Couldn\'t load the background. Check the file or link and use an image no larger than 64 MB.';
+
+  @override
+  String get backgroundDeleteError =>
+      'Couldn\'t delete the background copy. Check file permissions and try again.';
+
+  @override
+  String get backgroundAccent => 'Match the background color';
+
+  @override
+  String get backgroundAccentNeutral =>
+      'No distinct color found. Your previous accent is still in use.';
+
+  @override
+  String get accentColor => 'Accent color';
+
+  @override
+  String get accentReset => 'Reset';
+
+  @override
+  String get accentPresets => 'Presets';
+
+  @override
+  String get accentHex => 'Hex color';
+
+  @override
   String zeroOrRange(Object min, Object max) {
     return 'Enter 0 or $min–$max.';
   }

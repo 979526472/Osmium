@@ -6923,6 +6923,96 @@ abstract class AppLocalizations {
   /// **'The remote device has not confirmed the virtual screen change. Check the display list before retrying.'**
   String get virtualDisplayTimedOut;
 
+  /// No description provided for @mainBackground.
+  ///
+  /// In en, this message translates to:
+  /// **'Main window background'**
+  String get mainBackground;
+
+  /// No description provided for @chooseBackground.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose image'**
+  String get chooseBackground;
+
+  /// No description provided for @changeBackground.
+  ///
+  /// In en, this message translates to:
+  /// **'Change image'**
+  String get changeBackground;
+
+  /// No description provided for @backgroundFile.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a local image'**
+  String get backgroundFile;
+
+  /// No description provided for @backgroundUrl.
+  ///
+  /// In en, this message translates to:
+  /// **'Use an image URL'**
+  String get backgroundUrl;
+
+  /// No description provided for @backgroundUrlHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a direct image URL starting with https:// or http://'**
+  String get backgroundUrlHint;
+
+  /// No description provided for @backgroundRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove'**
+  String get backgroundRemove;
+
+  /// No description provided for @backgroundError.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t load the background. Check the file or link and use an image no larger than 64 MB.'**
+  String get backgroundError;
+
+  /// No description provided for @backgroundDeleteError.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t delete the background copy. Check file permissions and try again.'**
+  String get backgroundDeleteError;
+
+  /// No description provided for @backgroundAccent.
+  ///
+  /// In en, this message translates to:
+  /// **'Match the background color'**
+  String get backgroundAccent;
+
+  /// No description provided for @backgroundAccentNeutral.
+  ///
+  /// In en, this message translates to:
+  /// **'No distinct color found. Your previous accent is still in use.'**
+  String get backgroundAccentNeutral;
+
+  /// No description provided for @accentColor.
+  ///
+  /// In en, this message translates to:
+  /// **'Accent color'**
+  String get accentColor;
+
+  /// No description provided for @accentReset.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset'**
+  String get accentReset;
+
+  /// No description provided for @accentPresets.
+  ///
+  /// In en, this message translates to:
+  /// **'Presets'**
+  String get accentPresets;
+
+  /// No description provided for @accentHex.
+  ///
+  /// In en, this message translates to:
+  /// **'Hex color'**
+  String get accentHex;
+
   /// No description provided for @zeroOrRange.
   ///
   /// In en, this message translates to:

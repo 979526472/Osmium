@@ -71,11 +71,16 @@ class _OsmiumMacAppState extends ConsumerState<OsmiumMacApp>
         ref.watch<ThemePreference>(
           appControllerProvider.select((c) => c.settings.themePreference),
         );
+    final accentSeed = sessionTheme == null
+        ? ref.watch<Color?>(
+            appControllerProvider.select((c) => c.effectiveAccentSeed),
+          )
+        : null;
     return MacosApp(
       title: 'Osmium',
       debugShowCheckedModeBanner: false,
-      theme: OsmiumMacTheme.light(),
-      darkTheme: OsmiumMacTheme.dark(),
+      theme: OsmiumMacTheme.light(accentSeed: accentSeed),
+      darkTheme: OsmiumMacTheme.dark(accentSeed: accentSeed),
       themeMode: switch (pref) {
         ThemePreference.light => ThemeMode.light,
         ThemePreference.dark => ThemeMode.dark,

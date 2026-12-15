@@ -517,6 +517,13 @@ class _MacShellState extends ConsumerState<MacShell>
     }
 
     final host = ref.watch(appControllerProvider.select((app) => app.host));
+    final windowBg = ref.watch(
+      appControllerProvider.select((c) => c.windowBackground),
+    );
+    final windowBgVersion = ref.watch(
+      appControllerProvider.select((c) => c.windowBackgroundVersion),
+    );
+    final isDark = OsmiumMacTheme.isDark(context);
     return ShellScope(
       navigate: _navigate,
       openSession: _openSession,
@@ -524,10 +531,41 @@ class _MacShellState extends ConsumerState<MacShell>
       child: ListenableBuilder(
         listenable: host,
         child: ColoredBox(
-          color: OsmiumMacTheme.isDark(context)
+          color: isDark
               ? OsmiumMacTheme.windowBackdropDark
               : OsmiumMacTheme.windowBackdropLight,
-          child: Column(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 400),
+                    switchInCurve: Curves.easeOut,
+                    switchOutCurve: Curves.easeOut,
+                    child: windowBg == null
+                        ? const SizedBox.shrink(key: ValueKey('bg-none'))
+                        : Opacity(
+                            key: ValueKey('bg-$windowBgVersion'),
+                            opacity: OsmiumMacTheme.backgroundOpacity(
+                              dark: isDark,
+                              brightness: windowBg.palette.brightness,
+                            ),
+                            child: SizedBox.expand(
+                              child: Image.memory(
+                                windowBg.bytes,
+                                fit: BoxFit.cover,
+                                gaplessPlayback: true,
+                                filterQuality: FilterQuality.medium,
+                                errorBuilder: (_, _, _) =>
+                                    const SizedBox.shrink(),
+                              ),
+                            ),
+                          ),
+                  ),
+                ),
+              ),
+              Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const SizedBox(height: 44, child: _SidebarBrand()),
@@ -671,6 +709,8 @@ class _MacShellState extends ConsumerState<MacShell>
                   );
                 },
               ),
+            ],
+          ),
             ],
           ),
         ),
@@ -1100,9 +1140,7 @@ class _SidebarTileState extends State<SidebarTile> {
                   margin: const EdgeInsets.only(right: 7),
                   decoration: BoxDecoration(
                     color: widget.selected
-                        ? (isDark
-                              ? const Color(0xffffffff)
-                              : OsmiumMacTheme.brandLight)
+                        ? OsmiumMacTheme.brand(context)
                         : null,
                     borderRadius: BorderRadius.circular(2),
                   ),

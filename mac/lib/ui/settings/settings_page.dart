@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart' show CupertinoIcons;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -19,6 +20,7 @@ import '../../services/engine/platform_bridge.dart';
 import '../../services/network/mac_update_service.dart';
 import '../../services/session/host_capture_config.dart';
 import '../../services/signaling/signaling_client.dart';
+import '../../services/storage/window_background_store.dart';
 import '../../state/app_controller.dart';
 import '../shell/shell_scope.dart';
 import '../files/file_directory_picker.dart';
@@ -123,6 +125,61 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         onApply: app.setBossKey,
       ),
     );
+  }
+
+  Future<void> _chooseBackgroundFile(AppController app) async {
+    if (app.importingWindowBackground) return;
+    final picked = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const ['jpg', 'jpeg', 'png', 'bmp', 'webp', 'gif'],
+    );
+    final path = picked?.files.single.path;
+    if (path == null || path.isEmpty) return;
+    try {
+      await app.importWindowBackgroundFromFile(path);
+    } catch (_) {
+      if (mounted) OsmiumToast.show(context, context.l10n.backgroundError);
+    }
+  }
+
+  Future<void> _chooseBackgroundUrl(AppController app) async {
+    if (app.importingWindowBackground) return;
+    final url = await showOsmiumTextInput(
+      context,
+      title: context.l10n.backgroundUrl,
+      placeholder: context.l10n.backgroundUrlHint,
+      maxLength: 4096,
+      validate: (text) => WindowBackgroundStore.isImageAddress(text)
+          ? null
+          : context.l10n.backgroundUrlHint,
+    );
+    if (url == null || url.isEmpty) return;
+    try {
+      await app.importWindowBackgroundFromUrl(url);
+    } catch (_) {
+      if (mounted) OsmiumToast.show(context, context.l10n.backgroundError);
+    }
+  }
+
+  Future<void> _removeBackground(AppController app) async {
+    if (app.importingWindowBackground) return;
+    try {
+      await app.removeWindowBackground();
+    } catch (_) {
+      if (mounted) {
+        OsmiumToast.show(context, context.l10n.backgroundDeleteError);
+      }
+    }
+  }
+
+  Future<void> _pickAccentColor(AppController app, Color current) async {
+    final picked = await showMacosSheet<Color>(
+      context: context,
+      barrierDismissible: true,
+      builder: (_) => _AccentColorSheet(initial: current),
+    );
+    if (picked == null) return;
+    await app.setManualAccent(OsmiumMacTheme.colorToArgb(picked));
   }
 
   Future<void> _choosePrivacyWallpaper(AppController app) async {
@@ -237,6 +294,119 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               },
               onChanged: (v) => save(s.copyWith(themePreference: v)),
             ),
+          ),
+          _Row(
+            icon: CupertinoIcons.photo,
+            title: context.l10n.mainBackground,
+            caption: app.windowBackgroundUnreadable
+                ? context.l10n.backgroundError
+                : null,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 8,
+              children: [
+                if (app.importingWindowBackground)
+                  const ProgressCircle(radius: 8),
+                OsmiumButton(
+                  secondary: true,
+                  onPressed: app.importingWindowBackground
+                      ? null
+                      : () => _chooseBackgroundFile(app),
+                  child: OsmiumText(
+                    app.hasWindowBackgroundCopy
+                        ? context.l10n.changeBackground
+                        : context.l10n.chooseBackground,
+                  ),
+                ),
+                OsmiumButton(
+                  secondary: true,
+                  onPressed: app.importingWindowBackground
+                      ? null
+                      : () => _chooseBackgroundUrl(app),
+                  child: OsmiumText(context.l10n.backgroundUrl),
+                ),
+                if (app.hasWindowBackgroundCopy)
+                  OsmiumButton(
+                    secondary: true,
+                    onPressed: app.importingWindowBackground
+                        ? null
+                        : () => _removeBackground(app),
+                    child: OsmiumText(context.l10n.backgroundRemove),
+                  ),
+              ],
+            ),
+          ),
+          if (app.hasWindowBackgroundCopy && !app.windowBackgroundUnreadable)
+            _Row(
+              title: context.l10n.backgroundAccent,
+              caption: s.useBackgroundAccent && app.backgroundAccent == null
+                  ? context.l10n.backgroundAccentNeutral
+                  : null,
+              trailing: _Switch(
+                label: context.l10n.backgroundAccent,
+                value: s.useBackgroundAccent,
+                onChanged: app.setUseBackgroundAccent,
+              ),
+            ),
+          Builder(
+            builder: (context) {
+              final dark = OsmiumMacTheme.isDark(context);
+              final manual =
+                  OsmiumMacTheme.colorFromArgb(s.themeAccentArgb) ??
+                  (dark
+                      ? OsmiumMacTheme.brandDark
+                      : OsmiumMacTheme.brandLight);
+              final automatic =
+                  app.hasWindowBackgroundCopy && s.useBackgroundAccent;
+              final displayed = automatic
+                  ? (app.backgroundAccent ?? manual)
+                  : manual;
+              final canReset = automatic || s.themeAccentArgb != null;
+              return _Row(
+                icon: CupertinoIcons.paintbrush,
+                title: context.l10n.accentColor,
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 8,
+                  children: [
+                    OsmiumButton(
+                      secondary: true,
+                      onPressed: () => _pickAccentColor(app, displayed),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 8,
+                        children: [
+                          Container(
+                            width: 14,
+                            height: 14,
+                            decoration: BoxDecoration(
+                              color: displayed,
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: OsmiumMacTheme.cardStroke(context),
+                              ),
+                            ),
+                          ),
+                          OsmiumText(
+                            OsmiumMacTheme.toHex(displayed),
+                            style: const TextStyle(
+                              fontFeatures: OsmiumMacTheme.tabular,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    OsmiumButton(
+                      secondary: true,
+                      onPressed: canReset
+                          ? () => app.setManualAccent(null)
+                          : null,
+                      child: OsmiumText(context.l10n.accentReset),
+                    ),
+                  ],
+                ),
+              );
+            },
           ),
         ],
       ),
@@ -2619,6 +2789,179 @@ class _Link extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _AccentColorSheet extends StatefulWidget {
+  const _AccentColorSheet({required this.initial});
+
+  final Color initial;
+
+  @override
+  State<_AccentColorSheet> createState() => _AccentColorSheetState();
+}
+
+class _AccentColorSheetState extends State<_AccentColorSheet> {
+  late Color _color = widget.initial;
+  late final TextEditingController _hexCtrl = TextEditingController(
+    text: OsmiumMacTheme.toHex(widget.initial),
+  );
+
+  @override
+  void dispose() {
+    _hexCtrl.dispose();
+    super.dispose();
+  }
+
+  void _selectColor(Color color) {
+    setState(() {
+      _color = color;
+      _hexCtrl.text = OsmiumMacTheme.toHex(color);
+    });
+  }
+
+  void _onHexChanged(String text) {
+    final parsed = OsmiumMacTheme.tryParseHex(text);
+    if (parsed != null && parsed != _color) {
+      setState(() => _color = parsed);
+    }
+  }
+
+  void _submit() {
+    final parsed = OsmiumMacTheme.tryParseHex(_hexCtrl.text) ?? _color;
+    Navigator.of(context).pop(parsed);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final r = (_color.r * 255).round().clamp(0, 255);
+    final g = (_color.g * 255).round().clamp(0, 255);
+    final b = (_color.b * 255).round().clamp(0, 255);
+    final selectedArgb = OsmiumMacTheme.colorToArgb(_color);
+
+    return OsmiumSheet(
+      title: l10n.accentColor,
+      width: 400,
+      actions: [
+        OsmiumButton(
+          secondary: true,
+          onPressed: () => Navigator.of(context).pop(),
+          child: OsmiumText(l10n.actionCancel),
+        ),
+        OsmiumButton(
+          onPressed: _submit,
+          child: OsmiumText(l10n.actionOk),
+        ),
+      ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12,
+        children: [
+          Row(
+            spacing: 12,
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: _color,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: OsmiumMacTheme.cardStroke(context),
+                  ),
+                ),
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 2,
+                children: [
+                  OsmiumText(
+                    OsmiumMacTheme.toHex(_color),
+                    style: MacosTheme.of(context).typography.headline.copyWith(
+                      fontFeatures: OsmiumMacTheme.tabular,
+                    ),
+                  ),
+                  OsmiumText(
+                    'RGB($r, $g, $b)',
+                    style: MacosTheme.of(context).typography.footnote.copyWith(
+                      color: OsmiumMacTheme.secondaryText(context),
+                      fontFeatures: OsmiumMacTheme.tabular,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          OsmiumText(
+            l10n.accentPresets,
+            style: MacosTheme.of(context).typography.footnote.copyWith(
+              color: OsmiumMacTheme.secondaryText(context),
+            ),
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final swatch in OsmiumMacTheme.accentPresets)
+                MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: GestureDetector(
+                    onTap: () => _selectColor(swatch),
+                    child: Container(
+                      width: 34,
+                      height: 34,
+                      padding: const EdgeInsets.all(2),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color:
+                              OsmiumMacTheme.colorToArgb(swatch) == selectedArgb
+                              ? OsmiumMacTheme.brand(context)
+                              : OsmiumMacTheme.cardStroke(context),
+                          width:
+                              OsmiumMacTheme.colorToArgb(swatch) == selectedArgb
+                              ? 2
+                              : 1,
+                        ),
+                      ),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: swatch,
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 4,
+            children: [
+              OsmiumText(
+                l10n.accentHex,
+                style: MacosTheme.of(context).typography.footnote.copyWith(
+                  color: OsmiumMacTheme.secondaryText(context),
+                ),
+              ),
+              OsmiumField(
+                controller: _hexCtrl,
+                placeholder: '#0078D7',
+                inputFormatters: [
+                  LengthLimitingTextInputFormatter(7),
+                  FilteringTextInputFormatter.allow(RegExp(r'[#0-9a-fA-F]')),
+                ],
+                onChanged: _onHexChanged,
+                onSubmitted: (_) => _submit(),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 import 'dart:io';
+import 'dart:ui' show Color;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -24,6 +25,8 @@ import '../services/signaling/signaling_client.dart';
 import '../services/storage/device_wallpaper_store.dart';
 import '../services/storage/secure_storage_service.dart';
 import '../services/storage/settings_repository.dart';
+import '../services/storage/window_background_store.dart';
+import '../ui/theme/osmium_mac_theme.dart';
 
 final secureStorageProvider = Provider<SecureStorageService>(
   (ref) => SecureStorageService(),
@@ -33,6 +36,9 @@ final settingsRepositoryProvider = Provider<SettingsRepository>(
 );
 final deviceWallpaperStoreProvider = Provider<DeviceWallpaperStore>(
   (ref) => DeviceWallpaperStore(),
+);
+final windowBackgroundStoreProvider = Provider<WindowBackgroundStore>(
+  (ref) => WindowBackgroundStore(),
 );
 final osmiumEngineProvider = Provider<OsmiumEngine>((ref) => OsmiumEngine());
 final platformBridgeProvider = Provider<PlatformBridge>(
@@ -65,6 +71,7 @@ class AppController extends ChangeNotifier {
     required this.accountService,
     required this.signaling,
     DeviceWallpaperStore? wallpaperStore,
+    WindowBackgroundStore? windowBackgroundStore,
     PlatformBridge? platformBridge,
     OsmiumEngine? engine,
     SecureStorageService? secureStorage,
@@ -72,6 +79,7 @@ class AppController extends ChangeNotifier {
        secureStorage = secureStorage ?? SecureStorageService(),
        engine = engine ?? OsmiumEngine(),
        wallpaperStore = wallpaperStore ?? DeviceWallpaperStore(),
+       windowBackgroundStore = windowBackgroundStore ?? WindowBackgroundStore(),
        _account = accountService.session,
        // A saved sign-in shows device placeholders until the list arrives.
        _refreshingDevices = accountService.isLoggedIn;
@@ -80,9 +88,99 @@ class AppController extends ChangeNotifier {
   final AccountService accountService;
   final SignalingClient signaling;
   final DeviceWallpaperStore wallpaperStore;
+  final WindowBackgroundStore windowBackgroundStore;
   final SecureStorageService secureStorage;
   final PlatformBridge platformBridge;
   final OsmiumEngine engine;
+
+  WindowBackground? _windowBackground;
+  bool _hasWindowBackgroundCopy = false;
+  bool _windowBackgroundUnreadable = false;
+  bool _importingWindowBackground = false;
+  int _windowBackgroundVersion = 0;
+
+  WindowBackground? get windowBackground => _windowBackground;
+  bool get hasWindowBackgroundCopy => _hasWindowBackgroundCopy;
+  bool get windowBackgroundUnreadable => _windowBackgroundUnreadable;
+  bool get importingWindowBackground => _importingWindowBackground;
+  int get windowBackgroundVersion => _windowBackgroundVersion;
+  Color? get backgroundAccent => _windowBackground?.palette.accent;
+
+  Color? get effectiveAccentSeed {
+    if (_settings.useBackgroundAccent && backgroundAccent != null) {
+      return backgroundAccent;
+    }
+    return OsmiumMacTheme.colorFromArgb(_settings.themeAccentArgb);
+  }
+
+  Future<void> _restoreWindowBackground() async {
+    final startVersion = _windowBackgroundVersion;
+    final hasCopy = await windowBackgroundStore.exists();
+    if (!hasCopy) return;
+    _hasWindowBackgroundCopy = true;
+    try {
+      final loaded = await windowBackgroundStore.load();
+      if (_windowBackgroundVersion != startVersion) return;
+      _windowBackground = loaded;
+      _windowBackgroundUnreadable = false;
+      _windowBackgroundVersion++;
+    } catch (_) {
+      if (_windowBackgroundVersion != startVersion) return;
+      _windowBackground = null;
+      _windowBackgroundUnreadable = true;
+    }
+    notifyListeners();
+  }
+
+  Future<void> importWindowBackgroundFromFile(String path) =>
+      _importWindowBackground(() => windowBackgroundStore.importFromFile(path));
+
+  Future<void> importWindowBackgroundFromUrl(String url) =>
+      _importWindowBackground(
+        () => windowBackgroundStore.importFromUrl(
+          url,
+          createClient: signaling.proxy.createClient,
+        ),
+      );
+
+  Future<void> _importWindowBackground(
+    Future<WindowBackground> Function() action,
+  ) async {
+    if (_importingWindowBackground) return;
+    _importingWindowBackground = true;
+    notifyListeners();
+    try {
+      final loaded = await action();
+      _windowBackground = loaded;
+      _hasWindowBackgroundCopy = true;
+      _windowBackgroundUnreadable = false;
+      _windowBackgroundVersion++;
+    } finally {
+      _importingWindowBackground = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> removeWindowBackground() async {
+    if (_importingWindowBackground) return;
+    await windowBackgroundStore.remove();
+    _windowBackground = null;
+    _hasWindowBackgroundCopy = false;
+    _windowBackgroundUnreadable = false;
+    _windowBackgroundVersion++;
+    notifyListeners();
+  }
+
+  Future<void> setUseBackgroundAccent(bool enabled) =>
+      updateSettings(_settings.copyWith(useBackgroundAccent: enabled));
+
+  Future<void> setManualAccent(int? argb) => updateSettings(
+    _settings.copyWith(
+      themeAccentArgb: argb,
+      clearThemeAccent: argb == null,
+      useBackgroundAccent: _hasWindowBackgroundCopy ? false : null,
+    ),
+  );
   late final HostSessionController host = HostSessionController(
     signaling,
     engine,
@@ -401,6 +499,7 @@ class AppController extends ChangeNotifier {
     _history = await settingsRepo.loadHistory();
     _sessionProfiles = await settingsRepo.loadSessionProfiles();
     _deviceWallpapers = Map.unmodifiable(await wallpaperStore.loadAll());
+    unawaited(_restoreWindowBackground());
     _account = await accountService.initialize();
 
     _sigStateSub = signaling.stateStream.listen((state) {
@@ -1580,6 +1679,7 @@ final appControllerProvider = ChangeNotifierProvider<AppController>((ref) {
     accountService: ref.read(accountServiceProvider),
     signaling: ref.read(signalingClientProvider),
     wallpaperStore: ref.read(deviceWallpaperStoreProvider),
+    windowBackgroundStore: ref.read(windowBackgroundStoreProvider),
     platformBridge: ref.read(platformBridgeProvider),
     engine: ref.read(osmiumEngineProvider),
     secureStorage: ref.read(secureStorageProvider),

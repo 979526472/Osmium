@@ -109,6 +109,8 @@ class OsmiumSettings {
     this.osdPositionLocked = false,
     this.languagePreference = AppLanguage.system,
     this.themePreference = ThemePreference.system,
+    this.useBackgroundAccent = false,
+    this.themeAccentArgb,
     this.sharedClipboardEnabled = true,
     this.clipboardInlineLimitMiB = defaultClipboardInlineLimitMiB,
     this.fileTransferEnabled = true,
@@ -277,6 +279,8 @@ class OsmiumSettings {
   final bool osdPositionLocked;
   final AppLanguage languagePreference;
   final ThemePreference themePreference;
+  final bool useBackgroundAccent;
+  final int? themeAccentArgb;
   final bool sharedClipboardEnabled;
   final int clipboardInlineLimitMiB;
   int get clipboardInlineLimitBytes => clipboardInlineLimitMiB * 1024 * 1024;
@@ -396,6 +400,9 @@ class OsmiumSettings {
     bool? osdPositionLocked,
     AppLanguage? languagePreference,
     ThemePreference? themePreference,
+    bool? useBackgroundAccent,
+    int? themeAccentArgb,
+    bool clearThemeAccent = false,
     bool? sharedClipboardEnabled,
     int? clipboardInlineLimitMiB,
     bool? fileTransferEnabled,
@@ -498,6 +505,10 @@ class OsmiumSettings {
       osdPositionLocked: osdPositionLocked ?? this.osdPositionLocked,
       languagePreference: languagePreference ?? this.languagePreference,
       themePreference: themePreference ?? this.themePreference,
+      useBackgroundAccent: useBackgroundAccent ?? this.useBackgroundAccent,
+      themeAccentArgb: clearThemeAccent
+          ? null
+          : (themeAccentArgb ?? this.themeAccentArgb),
       sharedClipboardEnabled:
           sharedClipboardEnabled ?? this.sharedClipboardEnabled,
       clipboardInlineLimitMiB:
@@ -602,6 +613,8 @@ class OsmiumSettings {
     'osdPositionLocked': osdPositionLocked,
     'languagePreference': languagePreference.name,
     'themePreference': themePreference.index,
+    'useBackgroundAccent': useBackgroundAccent,
+    if (themeAccentArgb != null) 'themeAccentArgb': themeAccentArgb,
     'sharedClipboardEnabled': sharedClipboardEnabled,
     'clipboardInlineLimitMiB': clipboardInlineLimitMiB,
     'fileTransferEnabled': fileTransferEnabled,
@@ -735,6 +748,8 @@ class OsmiumSettings {
         json['themePreference'],
         ThemePreference.system,
       ),
+      useBackgroundAccent: json['useBackgroundAccent'] == true,
+      themeAccentArgb: (json['themeAccentArgb'] as num?)?.toInt(),
       sharedClipboardEnabled: json['sharedClipboardEnabled'] != false,
       clipboardInlineLimitMiB:
           (json['clipboardInlineLimitMiB'] is int
