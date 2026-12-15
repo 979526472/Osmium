@@ -657,14 +657,13 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get conservativeNatPunch => '保守打洞模式';
-
-  @override
   String get ipv6Direct => 'IPv6直连';
 
   @override
-  String get ipv6DirectHint =>
-      '双方都开启后，新连接才可使用IPv6直连。默认使用IPv4 P2P，局域网始终使用IPv4。';
+  String get ipv6DirectHint => '双方都开启后，新连接才可使用IPv6直连。默认使用IPv4 P2P，局域网始终使用IPv4。';
+
+  @override
+  String get conservativeNatPunch => '保守打洞模式';
 
   @override
   String get constantFrameRateHint => '画面静止时也按目标帧率发送。';
@@ -3121,6 +3120,54 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get systemScreenPickerHint => '请在系统弹窗中选择要共享的屏幕。';
+
+  @override
+  String get systemService => '无人值守系统服务';
+
+  @override
+  String get systemServiceActionFailed => '更新系统服务失败';
+
+  @override
+  String get systemServiceActive => '已安装';
+
+  @override
+  String get systemServiceCredentialHint => '请登录账号或启用固定安全码，以便开机登录前连接';
+
+  @override
+  String get systemServiceInactive => '未安装';
+
+  @override
+  String get systemServiceInstall => '安装';
+
+  @override
+  String get systemServiceInstalledToast => '已安装系统服务';
+
+  @override
+  String get systemServiceMoveToApplications => '请先将 Osmium 移至「应用程序」文件夹';
+
+  @override
+  String get systemServiceNeedsRepair => '需修复';
+
+  @override
+  String get systemServiceNeedsRepairHint => '服务路径与当前应用不一致，需要修复';
+
+  @override
+  String get systemServiceReinstall => '重新安装';
+
+  @override
+  String get systemServiceRepair => '修复';
+
+  @override
+  String get systemServiceUninstall => '卸载';
+
+  @override
+  String get systemServiceUninstallMessage => '卸载后将无法在 macOS 开机登录前远程连接本机';
+
+  @override
+  String get systemServiceUninstallTitle => '卸载系统服务？';
+
+  @override
+  String get systemServiceUninstalledToast => '已卸载系统服务';
 
   @override
   String get systemSettings => '系统设置';

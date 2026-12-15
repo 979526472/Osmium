@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show Color;
 
@@ -511,6 +512,39 @@ class AppController extends ChangeNotifier {
       createDirectory: createDirectory,
     );
   }
+
+  Future<MacSystemServiceStatus> systemServiceStatus() =>
+      platformBridge.systemServiceStatus();
+
+  Future<MacSystemServiceActionResult> installSystemService() async {
+    final current = await platformBridge.systemServiceStatus();
+    if (!current.supported) {
+      return const MacSystemServiceActionResult(ok: false, code: 'unsupported');
+    }
+    if (!current.bundleInApplications) {
+      return MacSystemServiceActionResult(
+        ok: false,
+        code: 'not_in_applications',
+        status: current,
+      );
+    }
+    final exe = current.executablePath.isNotEmpty
+        ? current.executablePath
+        : MacSystemServiceSpec.defaultExecutablePath;
+    final snapshotJson = jsonEncode(buildUnattendedSnapshot().toJson());
+    return platformBridge.installSystemService(
+      loginWindowPlist: MacSystemServiceSpec.buildLoginWindowPlist(
+        executablePath: exe,
+      ),
+      aquaAgentPlist: MacSystemServiceSpec.buildAquaAgentPlist(
+        executablePath: exe,
+      ),
+      snapshotJson: snapshotJson,
+    );
+  }
+
+  Future<MacSystemServiceActionResult> uninstallSystemService() =>
+      platformBridge.uninstallSystemService();
 
   Future<void> _initializeLoginWindowAgent() async {
     final snapshot = await unattendedSnapshotStore.load();

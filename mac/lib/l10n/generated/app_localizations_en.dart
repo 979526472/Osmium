@@ -699,14 +699,14 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get conservativeNatPunch => 'Conservative NAT Punch';
-
-  @override
   String get ipv6Direct => 'IPv6 direct connections';
 
   @override
   String get ipv6DirectHint =>
       'Both devices must enable this for new connections to use IPv6. Direct connections use IPv4 by default. LAN connections always use IPv4.';
+
+  @override
+  String get conservativeNatPunch => 'Conservative NAT Punch';
 
   @override
   String get constantFrameRateHint =>
@@ -1729,10 +1729,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lanBusy => 'The device is busy. Try again later.';
 
   @override
-  String get lanPairingRateLimited => 'Too many pairing requests. Try again shortly.';
+  String get lanPairingRateLimited =>
+      'Too many pairing requests. Try again shortly.';
 
   @override
-  String get lanInvalidPairingCode => 'This pairing QR code is no longer valid. Scan the current code on the computer.';
+  String get lanInvalidPairingCode =>
+      'This pairing QR code is no longer valid. Scan the current code on the computer.';
 
   @override
   String get lanConnected => 'LAN connected';
@@ -3352,6 +3354,58 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get systemScreenPickerHint =>
       'Select a screen to share in the system dialog.';
+
+  @override
+  String get systemService => 'Unattended system service';
+
+  @override
+  String get systemServiceActionFailed => 'Could not update system service';
+
+  @override
+  String get systemServiceActive => 'Installed';
+
+  @override
+  String get systemServiceCredentialHint =>
+      'Sign in or enable a fixed security code for pre-login access';
+
+  @override
+  String get systemServiceInactive => 'Not installed';
+
+  @override
+  String get systemServiceInstall => 'Install';
+
+  @override
+  String get systemServiceInstalledToast => 'System service installed';
+
+  @override
+  String get systemServiceMoveToApplications =>
+      'Move Osmium to /Applications first';
+
+  @override
+  String get systemServiceNeedsRepair => 'Needs repair';
+
+  @override
+  String get systemServiceNeedsRepairHint =>
+      'Service paths do not match this app';
+
+  @override
+  String get systemServiceReinstall => 'Reinstall';
+
+  @override
+  String get systemServiceRepair => 'Repair';
+
+  @override
+  String get systemServiceUninstall => 'Uninstall';
+
+  @override
+  String get systemServiceUninstallMessage =>
+      'Osmium will no longer start before macOS login.';
+
+  @override
+  String get systemServiceUninstallTitle => 'Uninstall system service?';
+
+  @override
+  String get systemServiceUninstalledToast => 'System service removed';
 
   @override
   String get systemSettings => 'System Settings';

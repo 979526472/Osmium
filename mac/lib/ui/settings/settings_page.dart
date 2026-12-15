@@ -21,6 +21,7 @@ import '../../services/network/mac_update_service.dart';
 import '../../services/session/host_capture_config.dart';
 import '../../services/signaling/signaling_client.dart';
 import '../../services/storage/shell_credential_store.dart';
+import '../../services/storage/unattended_host_snapshot.dart';
 import '../../services/storage/window_background_store.dart';
 import '../../state/app_controller.dart';
 import '../shell/shell_scope.dart';
@@ -69,9 +70,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       .ethernetWakeAddresses();
   late var _hostDisplays = _platform.hostDisplays();
   late var _hostPermissions = _platform.hostPermissionStatus();
+  late Future<MacSystemServiceStatus> _systemService = _platform
+      .systemServiceStatus();
   final _alias = TextEditingController();
   late final AppLifecycleListener _lifecycle;
   bool _changingDesktopOption = false;
+  bool _changingSystemService = false;
   bool _checkingUpdate = false;
   bool _choosingPrivacyWallpaper = false;
   final _deviceActionsInFlight = <String>{};
@@ -90,6 +94,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         _desktopOptions = _platform.desktopOptions();
         _hostDisplays = _platform.hostDisplays();
         _hostPermissions = _platform.hostPermissionStatus();
+        _systemService = _platform.systemServiceStatus();
       }),
     );
   }
@@ -115,6 +120,52 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       _desktopOptions = _platform.desktopOptions();
     });
     if (!ok) OsmiumToast.show(context, appStrings.couldNotChangeThisMacosSetting);
+  }
+
+  Future<void> _installSystemService(AppController app) async {
+    if (_changingSystemService || app.host.streaming) return;
+    setState(() => _changingSystemService = true);
+    final res = await app.installSystemService();
+    if (!mounted) return;
+    setState(() {
+      _changingSystemService = false;
+      _systemService = res.status != null
+          ? Future.value(res.status!)
+          : _platform.systemServiceStatus();
+    });
+    if (res.ok) {
+      OsmiumToast.show(context, context.l10n.systemServiceInstalledToast);
+    } else if (res.notInApplications) {
+      OsmiumToast.show(context, context.l10n.systemServiceMoveToApplications);
+    } else if (!res.cancelled) {
+      OsmiumToast.show(context, context.l10n.systemServiceActionFailed);
+    }
+  }
+
+  Future<void> _uninstallSystemService(AppController app) async {
+    if (_changingSystemService || app.host.streaming) return;
+    final confirmed = await showOsmiumConfirm(
+      context,
+      title: context.l10n.systemServiceUninstallTitle,
+      message: context.l10n.systemServiceUninstallMessage,
+      confirmLabel: context.l10n.systemServiceUninstall,
+      destructive: true,
+    );
+    if (!confirmed || !mounted || app.host.streaming) return;
+    setState(() => _changingSystemService = true);
+    final res = await app.uninstallSystemService();
+    if (!mounted) return;
+    setState(() {
+      _changingSystemService = false;
+      _systemService = res.status != null
+          ? Future.value(res.status!)
+          : _platform.systemServiceStatus();
+    });
+    if (res.ok) {
+      OsmiumToast.show(context, context.l10n.systemServiceUninstalledToast);
+    } else if (!res.cancelled) {
+      OsmiumToast.show(context, context.l10n.systemServiceActionFailed);
+    }
   }
 
   Future<void> _editBossKey(AppController app) async {
@@ -969,6 +1020,79 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           ),
         ],
       ),
+      if (Platform.isMacOS)
+        FutureBuilder<MacSystemServiceStatus>(
+          future: _systemService,
+          builder: (_, snapshot) {
+            final status = snapshot.data;
+            final ready = status != null && status.installed && !status.needsRepair;
+            final needsRepair = status?.needsRepair == true;
+            final missingCredential =
+                ready && !app.buildUnattendedSnapshot().hasUnattendedCredential;
+            final caption = switch (status) {
+              null => null,
+              _ when !status.bundleInApplications =>
+                context.l10n.systemServiceMoveToApplications,
+              _ when needsRepair => context.l10n.systemServiceNeedsRepairHint,
+              _ when missingCredential => context.l10n.systemServiceCredentialHint,
+              _ => null,
+            };
+            final pillLabel = switch (status) {
+              null => '—',
+              _ when ready => context.l10n.systemServiceActive,
+              _ when needsRepair => context.l10n.systemServiceNeedsRepair,
+              _ => context.l10n.systemServiceInactive,
+            };
+            final installLabel = needsRepair
+                ? context.l10n.systemServiceRepair
+                : (ready
+                    ? context.l10n.systemServiceReinstall
+                    : context.l10n.systemServiceInstall);
+            final canInstall =
+                !locked &&
+                !_changingSystemService &&
+                status != null &&
+                status.supported &&
+                status.bundleInApplications;
+            final canUninstall =
+                !locked &&
+                !_changingSystemService &&
+                status != null &&
+                status.anyPlistInstalled;
+            return _Group(
+              children: [
+                _Row(
+                  icon: CupertinoIcons.shield_lefthalf_fill,
+                  title: context.l10n.systemService,
+                  caption: caption,
+                  enabled: !locked,
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 8,
+                    children: [
+                      _Pill(pillLabel),
+                      OsmiumButton(
+                        secondary: true,
+                        onPressed: canInstall
+                            ? () => _installSystemService(app)
+                            : null,
+                        child: OsmiumText(installLabel),
+                      ),
+                      if (status?.anyPlistInstalled == true)
+                        OsmiumButton(
+                          secondary: true,
+                          onPressed: canUninstall
+                              ? () => _uninstallSystemService(app)
+                              : null,
+                          child: OsmiumText(context.l10n.systemServiceUninstall),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
       _Header(context.l10n.incomingConnectionAlerts),
       _Group(
         children: [

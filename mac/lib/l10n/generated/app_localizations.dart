@@ -1334,15 +1334,23 @@ abstract class AppLocalizations {
   /// **'Connection rejected - {reason}'**
   String connectionRejectedReason(Object reason);
 
+  /// No description provided for @ipv6Direct.
+  ///
+  /// In en, this message translates to:
+  /// **'IPv6 direct connections'**
+  String get ipv6Direct;
+
+  /// No description provided for @ipv6DirectHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Both devices must enable this for new connections to use IPv6. Direct connections use IPv4 by default. LAN connections always use IPv4.'**
+  String get ipv6DirectHint;
+
   /// No description provided for @conservativeNatPunch.
   ///
   /// In en, this message translates to:
   /// **'Conservative NAT Punch'**
   String get conservativeNatPunch;
-
-  String get ipv6Direct;
-
-  String get ipv6DirectHint;
 
   /// No description provided for @constantFrameRateHint.
   ///
@@ -3119,8 +3127,16 @@ abstract class AppLocalizations {
   /// **'The device is busy. Try again later.'**
   String get lanBusy;
 
+  /// No description provided for @lanPairingRateLimited.
+  ///
+  /// In en, this message translates to:
+  /// **'Too many pairing requests. Try again shortly.'**
   String get lanPairingRateLimited;
 
+  /// No description provided for @lanInvalidPairingCode.
+  ///
+  /// In en, this message translates to:
+  /// **'This pairing QR code is no longer valid. Scan the current code on the computer.'**
   String get lanInvalidPairingCode;
 
   /// No description provided for @lanConnected.
@@ -3195,6 +3211,10 @@ abstract class AppLocalizations {
   /// **'Hide QR code'**
   String get lanHidePairingQr;
 
+  /// No description provided for @lanPairingQrHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan with Osmium on a phone on the same network. Scanning grants access, so show this code only to trusted devices. It refreshes every minute and expires when used or hidden.'**
   String get lanPairingQrHint;
 
   /// No description provided for @lanPairingQrNoNetwork.
@@ -5942,6 +5962,102 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Select a screen to share in the system dialog.'**
   String get systemScreenPickerHint;
+
+  /// No description provided for @systemService.
+  ///
+  /// In en, this message translates to:
+  /// **'Unattended system service'**
+  String get systemService;
+
+  /// No description provided for @systemServiceActionFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not update system service'**
+  String get systemServiceActionFailed;
+
+  /// No description provided for @systemServiceActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Installed'**
+  String get systemServiceActive;
+
+  /// No description provided for @systemServiceCredentialHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in or enable a fixed security code for pre-login access'**
+  String get systemServiceCredentialHint;
+
+  /// No description provided for @systemServiceInactive.
+  ///
+  /// In en, this message translates to:
+  /// **'Not installed'**
+  String get systemServiceInactive;
+
+  /// No description provided for @systemServiceInstall.
+  ///
+  /// In en, this message translates to:
+  /// **'Install'**
+  String get systemServiceInstall;
+
+  /// No description provided for @systemServiceInstalledToast.
+  ///
+  /// In en, this message translates to:
+  /// **'System service installed'**
+  String get systemServiceInstalledToast;
+
+  /// No description provided for @systemServiceMoveToApplications.
+  ///
+  /// In en, this message translates to:
+  /// **'Move Osmium to /Applications first'**
+  String get systemServiceMoveToApplications;
+
+  /// No description provided for @systemServiceNeedsRepair.
+  ///
+  /// In en, this message translates to:
+  /// **'Needs repair'**
+  String get systemServiceNeedsRepair;
+
+  /// No description provided for @systemServiceNeedsRepairHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Service paths do not match this app'**
+  String get systemServiceNeedsRepairHint;
+
+  /// No description provided for @systemServiceReinstall.
+  ///
+  /// In en, this message translates to:
+  /// **'Reinstall'**
+  String get systemServiceReinstall;
+
+  /// No description provided for @systemServiceRepair.
+  ///
+  /// In en, this message translates to:
+  /// **'Repair'**
+  String get systemServiceRepair;
+
+  /// No description provided for @systemServiceUninstall.
+  ///
+  /// In en, this message translates to:
+  /// **'Uninstall'**
+  String get systemServiceUninstall;
+
+  /// No description provided for @systemServiceUninstallMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Osmium will no longer start before macOS login.'**
+  String get systemServiceUninstallMessage;
+
+  /// No description provided for @systemServiceUninstallTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Uninstall system service?'**
+  String get systemServiceUninstallTitle;
+
+  /// No description provided for @systemServiceUninstalledToast.
+  ///
+  /// In en, this message translates to:
+  /// **'System service removed'**
+  String get systemServiceUninstalledToast;
 
   /// No description provided for @systemSettings.
   ///
