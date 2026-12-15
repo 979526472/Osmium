@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' show min;
 
 import 'package:flutter/cupertino.dart' hide ClipboardStatus;
@@ -15,11 +14,13 @@ class ClipboardSessionStatus extends StatefulWidget {
     required this.clipboard,
     required this.paused,
     required this.chooseFileDestination,
+    this.syncEnabled = true,
   });
 
   final SessionClipboard clipboard;
   final bool paused;
   final Future<String?> Function() chooseFileDestination;
+  final bool syncEnabled;
 
   @override
   State<ClipboardSessionStatus> createState() => _ClipboardSessionStatusState();
@@ -33,48 +34,40 @@ class _ClipboardSessionStatusState extends State<ClipboardSessionStatus> {
   final _anchor = LayerLink();
   final _folders = <String>{};
   ClipboardStatus? _lastContent;
+  ClipboardStatus? _lastFile;
   Object? _shownFiles;
-  Timer? _hintTimer;
+  bool _lastUpdateWasFile = false;
   bool _details = false;
-  bool _hint = false;
   bool _choosing = false;
 
   @override
   void didUpdateWidget(covariant ClipboardSessionStatus oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.syncEnabled != oldWidget.syncEnabled && !widget.syncEnabled) {
+      _lastContent = null;
+      _lastFile = null;
+      _shownFiles = null;
+      _lastUpdateWasFile = false;
+      _folders.clear();
+      return;
+    }
     final clipboard = widget.clipboard;
     if (!identical(_shownFiles, clipboard.fileProgress)) {
       _shownFiles = clipboard.fileProgress;
       _folders.clear();
     }
-    final content = clipboard.contentStatus;
-    if (content == null || content == _lastContent) return;
-    _lastContent = content;
-    if (_details) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _details || _hint || clipboard.contentStatus != content) {
-        return;
-      }
-      setState(() => _hint = true);
-      _portal.show();
-      _hintTimer = Timer(const Duration(seconds: 3), () {
-        if (!mounted || _details) return;
-        setState(() => _hint = false);
-        _portal.hide();
-      });
-    });
-  }
-
-  @override
-  void dispose() {
-    _hintTimer?.cancel();
-    super.dispose();
+    if (clipboard.fileStatus != _lastFile) {
+      _lastFile = clipboard.fileStatus;
+      if (_lastFile != null) _lastUpdateWasFile = true;
+    }
+    if (clipboard.contentStatus != _lastContent) {
+      _lastContent = clipboard.contentStatus;
+      if (_lastContent != null) _lastUpdateWasFile = false;
+    }
   }
 
   void _toggleDetails() {
-    _hintTimer?.cancel();
     setState(() {
-      _hint = false;
       _details = !_details;
     });
     if (_details) {
@@ -103,14 +96,12 @@ class _ClipboardSessionStatusState extends State<ClipboardSessionStatus> {
     final clipboard = widget.clipboard;
     final progress = clipboard.fileProgress;
     final phase = clipboard.fileStatus?.phase;
-    final running = phase == 'transferring' && progress != null;
-    final label = running && progress.total > 0
-        ? _sizePair(progress.bytes, progress.total)
-        : switch (phase) {
-            'synced' => context.l10n.fileTransferComplete,
-            'failed' => context.l10n.fileTransferFailed,
-            _ => context.l10n.clipboardSync,
-          };
+    final running = widget.syncEnabled && phase == 'transferring' && progress != null;
+    final label = _toolbarLabel(
+      running: running,
+      progressBytes: progress?.bytes ?? 0,
+      progressTotal: progress?.total ?? 0,
+    );
     return OverlayPortal(
       controller: _portal,
       overlayChildBuilder: (context) => Positioned.fill(
@@ -128,11 +119,7 @@ class _ClipboardSessionStatusState extends State<ClipboardSessionStatus> {
                     onTapOutside: (_) => _toggleDetails(),
                     child: _panel(_detailsContent()),
                   )
-                : IgnorePointer(
-                    child: _hint
-                        ? _panel(Text(_contentLabel()))
-                        : const SizedBox(),
-                  ),
+                : const SizedBox.shrink(),
           ),
         ),
       ),
@@ -141,7 +128,7 @@ class _ClipboardSessionStatusState extends State<ClipboardSessionStatus> {
         child: TapRegion(
           groupId: _anchor,
           child: Semantics(
-            label: context.l10n.clipboardSync,
+            label: label,
             child: OsmiumToolbarButton(
               label: label,
               onPressed: _toggleDetails,
@@ -161,6 +148,25 @@ class _ClipboardSessionStatusState extends State<ClipboardSessionStatus> {
         ),
       ),
     );
+  }
+
+  String _toolbarLabel({
+    required bool running,
+    required int progressBytes,
+    required int progressTotal,
+  }) {
+    if (!widget.syncEnabled) return appStrings.clipboardSyncDisabled;
+    if (widget.paused) return appStrings.clipboardSyncPaused;
+    if (widget.clipboard.hostClipboardDenied) {
+      return appStrings.clipboardSyncDenied;
+    }
+    if (running && progressTotal > 0) {
+      return _sizePair(progressBytes, progressTotal);
+    }
+    final fileLabel = _fileLabel();
+    if (_lastUpdateWasFile && fileLabel != null) return fileLabel;
+    if (widget.clipboard.contentStatus != null) return _contentLabel();
+    return fileLabel ?? _contentLabel();
   }
 
   Widget _panel(Widget child) => DecoratedBox(
@@ -295,8 +301,11 @@ class _ClipboardSessionStatusState extends State<ClipboardSessionStatus> {
   }
 
   String _contentLabel() {
+    if (!widget.syncEnabled) return appStrings.clipboardSyncDisabled;
     if (widget.paused) return appStrings.clipboardSyncPaused;
-    if (widget.clipboard.hostClipboardDenied) return appStrings.clipboardSyncDenied;
+    if (widget.clipboard.hostClipboardDenied) {
+      return appStrings.clipboardSyncDenied;
+    }
     return switch (widget.clipboard.contentStatus) {
       (phase: 'tooLarge', incoming: _, file: _) => appStrings.clipboardTooLargeToPaste,
       (phase: 'transferring', incoming: _, file: _) => appStrings.syncingClipboard,

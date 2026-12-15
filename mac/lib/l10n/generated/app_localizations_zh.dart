@@ -485,6 +485,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get clipboardSyncDenied => '被控端未允许同步剪贴板';
 
   @override
+  String get clipboardSyncDisabled => '剪贴板已关闭';
+
+  @override
   String get clipboardSyncEnabled => '剪贴板同步已开启';
 
   @override
@@ -2278,6 +2281,15 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get preventSleepWhileStreaming => '串流时防止睡眠';
+
+  @override
+  String nativeDisplayResolution(
+    Object width,
+    Object height,
+    Object refreshRate,
+  ) {
+    return '原生 $width×$height @ ${refreshRate}Hz';
+  }
 
   @override
   String get primary => ' (主)';

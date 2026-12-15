@@ -518,6 +518,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get clipboardSyncDenied => 'The host has not allowed clipboard sync';
 
   @override
+  String get clipboardSyncDisabled => 'Clipboard sync is off';
+
+  @override
   String get clipboardSyncEnabled => 'Clipboard sync is on';
 
   @override
@@ -531,7 +534,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get clipboardSyncPaused => 'Clipboard sync paused';
 
   @override
-  String get clipboardSyncPending => 'Enabled locally, waiting for the host to confirm';
+  String get clipboardSyncPending =>
+      'Enabled locally, waiting for the host to confirm';
 
   @override
   String clipboardSyncStatusLabel(Object prefix) {
@@ -2439,6 +2443,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get preventSleepWhileStreaming => 'Prevent sleep while streaming';
+
+  @override
+  String nativeDisplayResolution(
+    Object width,
+    Object height,
+    Object refreshRate,
+  ) {
+    return 'Native $width×$height @ ${refreshRate}Hz';
+  }
 
   @override
   String get primary => ' (Primary)';

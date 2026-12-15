@@ -1053,9 +1053,26 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final s = app.settings.forDecoder;
     final save = app.updateSettings;
     final selected = (s.desiredWidth, s.desiredHeight);
-    final presets = OsmiumConstants.resolutionPresets;
-    final rates = {...OsmiumConstants.fpsPresets, s.desiredFps}.toList()
-      ..sort();
+    final displays = WidgetsBinding.instance.platformDispatcher.displays;
+    final nativeSizes = <(int, int)>{
+      for (final d in displays)
+        if (d.size.width >= 320 && d.size.height >= 240)
+          (d.size.width.round(), d.size.height.round()),
+    };
+    final nativeRates = <int>{
+      for (final d in displays)
+        if (d.refreshRate >= 24) d.refreshRate.round(),
+    };
+    final presets = <(int, int)>[
+      ...OsmiumConstants.resolutionPresets,
+      for (final size in nativeSizes)
+        if (!OsmiumConstants.resolutionPresets.contains(size)) size,
+    ];
+    final rates = {
+      ...OsmiumConstants.fpsPresets,
+      ...nativeRates,
+      s.desiredFps,
+    }.toList()..sort();
     final rec = OsmiumSettings.recommendedBitrateKbps(
       s.desiredWidth,
       s.desiredHeight,
@@ -1086,7 +1103,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 _Popup(
                   value: selected,
                   options: {
-                    for (final (w, h) in presets) (w, h): '$w × $h',
+                    for (final (w, h) in presets)
+                      (w, h): nativeSizes.contains((w, h))
+                          ? '$w × $h（原生）'
+                          : '$w × $h',
                     if (!presets.contains(selected))
                       selected: context.l10n.customResolutionLabel(selected.$1, selected.$2),
                   },
@@ -1118,7 +1138,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               children: [
                 _Popup(
                   value: s.desiredFps,
-                  options: {for (final v in rates) v: '$v FPS'},
+                  options: {
+                    for (final v in rates)
+                      v: nativeRates.contains(v) ? '$v FPS（原生）' : '$v FPS',
+                  },
                   onChanged: (v) => save(app.settings.copyWith(desiredFps: v)),
                 ),
                 const SizedBox(width: 8),

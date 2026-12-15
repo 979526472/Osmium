@@ -916,6 +916,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
             key: ObjectKey(clipboard),
             clipboard: clipboard,
             paused: _session.clipboardSharingPaused,
+            syncEnabled: s.sharedClipboardEnabled,
             chooseFileDestination:
                 _session.platformBridge.chooseClipboardFileDestination,
           );
@@ -925,7 +926,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
           _submenu(context.l10n.displayMenu, CupertinoIcons.desktopcomputer, [
             for (final d in displays)
               _item(
-                '${displayName(d)}${d.isPrimary ? context.l10n.primary : ''}',
+                '${displayName(d)}${d.isPrimary ? context.l10n.primary : ''} · ${d.width}×${d.height}',
                 () => _session.switchDisplay(d.index),
                 selected: status.activeDisplayIndex == d.index,
               ),
@@ -1196,10 +1197,10 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                 children: [
                   for (final d in displays) ...[
                     _DisplayTab(
-                      label: displayName(d),
+                      label: '${displayName(d)} (${d.width}×${d.height})',
                       tooltip:
                           '${displayName(d)}${d.isPrimary ? context.l10n.primary : ''} - '
-                          '${d.width}×${d.height} @ ${d.refreshRate}Hz',
+                          '${context.l10n.nativeDisplayResolution(d.width, d.height, d.refreshRate)}',
                       selected: status.activeDisplayIndex == d.index,
                       onTap: () => _session.switchDisplay(d.index),
                     ),

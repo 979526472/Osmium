@@ -211,6 +211,7 @@
   "clipboardSync": "Clipboard sync",
   "clipboardSyncCanceled": "Clipboard sync canceled",
   "clipboardSyncDenied": "The host has not allowed clipboard sync",
+  "clipboardSyncDisabled": "Clipboard sync is off",
   "clipboardSyncEnabled": "Clipboard sync is on",
   "clipboardSyncFailed": "Clipboard sync failed",
   "clipboardSyncHint": "Text, images and other clipboard content over the limit cannot be pasted.",
@@ -1136,6 +1137,20 @@
   "preparingFileTransfer": "Preparing file transfer…",
   "preparingRemoteConnection": "Preparing remote connection…",
   "preventSleepWhileStreaming": "Prevent sleep while streaming",
+  "nativeDisplayResolution": "Native {width}×{height} @ {refreshRate}Hz",
+  "@nativeDisplayResolution": {
+    "placeholders": {
+      "width": {
+        "type": "Object"
+      },
+      "height": {
+        "type": "Object"
+      },
+      "refreshRate": {
+        "type": "Object"
+      }
+    }
+  },
   "primary": " (Primary)",
   "primaryDisplay": "Primary Display",
   "privacyScreen": "Privacy screen",

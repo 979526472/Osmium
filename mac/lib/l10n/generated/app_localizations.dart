@@ -1004,8 +1004,22 @@ abstract class AppLocalizations {
   /// **'Clipboard sync canceled'**
   String get clipboardSyncCanceled;
 
+  /// No description provided for @clipboardSyncDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'The host has not allowed clipboard sync'**
   String get clipboardSyncDenied;
 
+  /// No description provided for @clipboardSyncDisabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Clipboard sync is off'**
+  String get clipboardSyncDisabled;
+
+  /// No description provided for @clipboardSyncEnabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Clipboard sync is on'**
   String get clipboardSyncEnabled;
 
   /// No description provided for @clipboardSyncFailed.
@@ -1026,6 +1040,10 @@ abstract class AppLocalizations {
   /// **'Clipboard sync paused'**
   String get clipboardSyncPaused;
 
+  /// No description provided for @clipboardSyncPending.
+  ///
+  /// In en, this message translates to:
+  /// **'Enabled locally, waiting for the host to confirm'**
   String get clipboardSyncPending;
 
   /// No description provided for @clipboardSyncStatusLabel.
@@ -4386,6 +4404,16 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Prevent sleep while streaming'**
   String get preventSleepWhileStreaming;
+
+  /// No description provided for @nativeDisplayResolution.
+  ///
+  /// In en, this message translates to:
+  /// **'Native {width}×{height} @ {refreshRate}Hz'**
+  String nativeDisplayResolution(
+    Object width,
+    Object height,
+    Object refreshRate,
+  );
 
   /// No description provided for @primary.
   ///
