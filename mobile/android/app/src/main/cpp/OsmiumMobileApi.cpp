@@ -35,6 +35,7 @@
 #include <cstring>
 #include <deque>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -1198,54 +1199,35 @@ extern "C"
         return DeriveDirectionalSubkey(aesKey32, "OSM2-AUDIO-KEY", outAudioKey32) ? 1 : 0;
     }
 
-    int32_t OsmiumMobile_CreateTransport(
-        const char* stunHost,
-        uint16_t stunPort,
-        void** outTransport,
-        char* outCandidatesJson,
-        int32_t jsonCap)
+    int32_t OsmiumMobile_CreateSessionTransport(
+        const char* stunHost, uint16_t stunPort, int32_t interfaceOnly, int32_t enableIPv6Direct,
+        void** outTransport, char* outCandidatesJson, int32_t jsonCap)
     {
         if (!outTransport) return 0;
-        auto* t = new MobileTransport();
-        std::string json;
-        if (!stunHost && stunPort == 0)
-        {
-            json = "[]";
-        }
-        else if (!t->InitializeAndProbeStun(stunHost, stunPort, json, true))
-        {
-            delete t;
-            return 0;
-        }
+        *outTransport = nullptr;
+        auto transport = std::make_unique<MobileTransport>(enableIPv6Direct == 1);
+        std::string json = "[]";
+        if ((interfaceOnly || stunHost || stunPort) &&
+            !transport->InitializeAndProbeStun(stunHost, stunPort, json, !interfaceOnly)) return 0;
         if (outCandidatesJson && jsonCap > 0)
         {
             std::strncpy(outCandidatesJson, json.c_str(), static_cast<size_t>(jsonCap - 1));
             outCandidatesJson[jsonCap - 1] = '\0';
         }
-        *outTransport = t;
+        *outTransport = transport.release();
         return 1;
     }
 
-    int32_t OsmiumMobile_CreateLocalTransport(
-        void** outTransport,
-        char* outCandidatesJson,
-        int32_t jsonCap)
+    int32_t OsmiumMobile_CreateTransport(
+        const char* stunHost, uint16_t stunPort, void** outTransport, char* outCandidatesJson, int32_t jsonCap)
     {
-        if (!outTransport) return 0;
-        auto* t = new MobileTransport();
-        std::string json;
-        if (!t->InitializeAndProbeStun(nullptr, 0, json, false))
-        {
-            delete t;
-            return 0;
-        }
-        if (outCandidatesJson && jsonCap > 0)
-        {
-            std::strncpy(outCandidatesJson, json.c_str(), static_cast<size_t>(jsonCap - 1));
-            outCandidatesJson[jsonCap - 1] = '\0';
-        }
-        *outTransport = t;
-        return 1;
+        return OsmiumMobile_CreateSessionTransport(stunHost, stunPort, 0, 0, outTransport, outCandidatesJson, jsonCap);
+    }
+
+    int32_t OsmiumMobile_CreateLocalTransport(
+        void** outTransport, char* outCandidatesJson, int32_t jsonCap)
+    {
+        return OsmiumMobile_CreateSessionTransport(nullptr, 0, 1, 0, outTransport, outCandidatesJson, jsonCap);
     }
 
     void OsmiumMobile_SetNatPunchConservative(int32_t enabled)

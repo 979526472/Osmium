@@ -660,6 +660,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get conservativeNatPunch => '保守打洞模式';
 
   @override
+  String get ipv6Direct => 'IPv6直连';
+
+  @override
+  String get ipv6DirectHint =>
+      '双方都开启后，新连接才可使用IPv6直连。默认使用IPv4 P2P，局域网始终使用IPv4。';
+
+  @override
   String get constantFrameRateHint => '画面静止时也按目标帧率发送。';
 
   @override

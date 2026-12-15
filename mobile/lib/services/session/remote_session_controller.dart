@@ -137,19 +137,15 @@ Future<T> _defaultEngineOpRunner<T>(FutureOr<T> Function() op) =>
   OsmiumEngine Function() engineFactory,
   String? stunHost,
   int stunPort,
-) => () {
+  bool enableIpv6Direct, {
+  bool interfaceOnly = false,
+}) => () {
   final created = engineFactory().createTransport(
     stunHost: stunHost,
     stunPort: stunPort,
+    enableIpv6Direct: enableIpv6Direct,
+    interfaceOnly: interfaceOnly,
   );
-  if (created == null) return null;
-  return (created.handle.address, created.candidatesJson);
-};
-
-(int, String)? Function() _createLocalTransportOp(
-  OsmiumEngine Function() engineFactory,
-) => () {
-  final created = engineFactory().createLocalTransport();
   if (created == null) return null;
   return (created.handle.address, created.candidatesJson);
 };
@@ -923,14 +919,15 @@ class RemoteSessionController extends ChangeNotifier {
     Future<NativeSurfaceInfo?>? preSurfaceFuture;
     try {
       final engineFactory = _isolateEngineFactory;
+      final enableIpv6Direct = _settings.enableIpv6Direct;
       engine.setNatPunchConservative(_settings.conservativeNatPunch);
       final probePublic = punchEnabled && !relayOnly;
       final preStunHost = probePublic ? signaling.advertisedStunHost : null;
       final preStunPort = probePublic ? signaling.advertisedStunPort : 0;
       preTransportFuture = _engineOpRunner<(int, String)?>(
         !punchEnabled && !relayOnly
-            ? _createLocalTransportOp(engineFactory)
-            : _createTransportOp(engineFactory, preStunHost, preStunPort),
+            ? _createTransportOp(engineFactory, null, 0, enableIpv6Direct, interfaceOnly: true)
+            : _createTransportOp(engineFactory, preStunHost, preStunPort, enableIpv6Direct),
       );
       preTransportFuture.ignore();
 
@@ -1140,12 +1137,12 @@ class RemoteSessionController extends ChangeNotifier {
         if (aborted()) return null;
         if (!relayOnly) {
           final local = await _engineOpRunner<(int, String)?>(
-            _createLocalTransportOp(engineFactory),
+            _createTransportOp(engineFactory, null, 0, enableIpv6Direct, interfaceOnly: true),
           );
           if (local != null) return local;
         }
         return _engineOpRunner<(int, String)?>(
-          _createTransportOp(engineFactory, null, 0),
+          _createTransportOp(engineFactory, null, 0, enableIpv6Direct),
         );
       }
 
@@ -1162,7 +1159,7 @@ class RemoteSessionController extends ChangeNotifier {
         engine.destroyTransport(Pointer<Void>.fromAddress(transportRes.$1));
         transportRes = await claimProbe(
           _engineOpRunner<(int, String)?>(
-            _createTransportOp(engineFactory, stunHost, stunPort),
+            _createTransportOp(engineFactory, stunHost, stunPort, enableIpv6Direct),
           ),
         );
       }

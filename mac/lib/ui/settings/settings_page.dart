@@ -1926,6 +1926,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ),
           ),
           _Row(
+            icon: CupertinoIcons.globe,
+            title: context.l10n.ipv6Direct,
+            caption: context.l10n.ipv6DirectHint,
+            trailing: _Switch(
+              label: context.l10n.ipv6Direct,
+              value: s.enableIpv6Direct,
+              onChanged: (v) => save(s.copyWith(enableIpv6Direct: v)),
+            ),
+          ),
+          _Row(
             icon: CupertinoIcons.shield,
             title: context.l10n.conservativeNatPunch,
             caption: context.l10n.reduceProbeTrafficHint,

@@ -223,7 +223,8 @@ namespace osmium::mobile
             duration_cast<microseconds>(steady_clock::now().time_since_epoch()).count());
     }
 
-    MobileTransport::MobileTransport()
+    MobileTransport::MobileTransport(bool enableIPv6Direct)
+        : m_EnableIPv6Direct(enableIPv6Direct)
     {
         if (!RandomBytes(m_NoncePrefix, sizeof(m_NoncePrefix)))
         {
@@ -355,7 +356,7 @@ namespace osmium::mobile
         ::getsockname(m_Sock4, reinterpret_cast<sockaddr*>(&bindAddr4), &len4);
         m_LocalPort4 = ntohs(bindAddr4.sin_port);
 
-        if (!ipv4Only) m_Sock6 = ::socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP);
+        if (m_EnableIPv6Direct && !ipv4Only) m_Sock6 = ::socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP);
         if (m_Sock6 >= 0)
         {
             int v6Only = 1;
@@ -1130,7 +1131,7 @@ namespace osmium::mobile
                 inet_ntop(AF_INET6, &sa6->sin6_addr, ip, sizeof(ip));
                 port = ntohs(sa6->sin6_port);
             }
-            oss << "{\"ip\":\"" << ip << "\",\"port\":" << port << ",\"type\":\"" << list[i].type << "\"}";
+            oss << "{\"ip\":\"" << ip << "\",\"port\":" << port << ",\"type\":\"" << natpunch::DirectCandidateType(list[i].type) << "\"}";
         }
         oss << "]";
         return oss.str();
@@ -1182,7 +1183,7 @@ namespace osmium::mobile
             {
                 const char* resolvedType = nullptr;
                 int tier = 0;
-                if (!natpunch::ClassifyPeerIPv6Candidate(sa6.sin6_addr.s6_addr, typeStr, resolvedType, tier)) continue;
+                if (!natpunch::ClassifyOptedInIPv6Candidate(sa6.sin6_addr.s6_addr, typeStr, resolvedType, tier)) continue;
                 sa6.sin6_family = AF_INET6;
                 sa6.sin6_port = htons(static_cast<uint16_t>(portVal));
                 CandidateEndpoint ep;
@@ -1225,6 +1226,8 @@ namespace osmium::mobile
         setNonBlock(m_Sock6);
 
         auto peerCandidates = ParseCandidatesJson(peerCandidatesJson);
+        if (!m_EnableIPv6Direct || m_Sock6 < 0)
+            std::erase_if(peerCandidates, [](const auto& candidate) { return candidate.addr.ss_family == AF_INET6; });
         if (peerCandidates.empty())
         {
             LOGW("No valid peer candidates for direct P2P");
@@ -1233,6 +1236,10 @@ namespace osmium::mobile
         const size_t onLinkIPv6Count = std::erase_if(peerCandidates, [this](const CandidateEndpoint& candidate)
         {
             return IsOnLinkIPv6Peer(candidate.addr);
+        });
+        const bool useIPv6 = std::any_of(peerCandidates.begin(), peerCandidates.end(), [](const auto& candidate)
+        {
+            return candidate.addr.ss_family == AF_INET6;
         });
         if (onLinkIPv6Count > 0)
             LOGI("Excluded %zu on-link IPv6 candidates; LAN uses IPv4", onLinkIPv6Count);
@@ -1891,10 +1898,13 @@ namespace osmium::mobile
 
             pfds.clear();
             pfds.push_back({m_Sock4, POLLIN, 0});
-            if (m_Sock6 >= 0) pfds.push_back({m_Sock6, POLLIN, 0});
-            for (const auto& bv : m_ExtraV6Socks)
+            if (useIPv6)
             {
-                if (bv.sock >= 0) pfds.push_back({bv.sock, POLLIN, 0});
+                pfds.push_back({m_Sock6, POLLIN, 0});
+                for (const auto& bv : m_ExtraV6Socks)
+                {
+                    if (bv.sock >= 0) pfds.push_back({bv.sock, POLLIN, 0});
+                }
             }
             for (int xs : m_ExtraSocks) pfds.push_back({xs, POLLIN, 0});
             const nfds_t nfds = static_cast<nfds_t>(pfds.size());
@@ -3961,7 +3971,7 @@ namespace osmium::mobile
                     return;
                 }
 
-                auto probe = std::make_shared<MobileTransport>();
+                auto probe = std::make_shared<MobileTransport>(m_EnableIPv6Direct);
                 probe->m_BackgroundProbe = true;
                 {
                     std::lock_guard<std::mutex> lock(m_UpgradeMutex);
@@ -4090,7 +4100,7 @@ namespace osmium::mobile
                                                 std::try_to_lock);
             if (!budget.owns_lock()) continue;
 
-            auto probe = std::make_shared<MobileTransport>();
+            auto probe = std::make_shared<MobileTransport>(m_EnableIPv6Direct);
             probe->m_BackgroundProbe = true;
             {
                 std::lock_guard<std::mutex> lock(m_UpgradeMutex);

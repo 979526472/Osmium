@@ -201,6 +201,8 @@ class OsmiumEngine {
   TransportCreationResult? createTransport({
     required String? stunHost,
     required int stunPort,
+    required bool enableIpv6Direct,
+    bool interfaceOnly = false,
   }) {
     final b = _bindings;
     if (b == null) return null;
@@ -209,9 +211,11 @@ class OsmiumEngine {
     final outTransport = calloc<Pointer<Void>>();
     final jsonBuf = calloc<Uint8>(16384);
     try {
-      final ok = b.createTransport(
+      final ok = b.createSessionTransport(
         hostPtr,
         stunPort,
+        interfaceOnly ? 1 : 0,
+        enableIpv6Direct ? 1 : 0,
         outTransport,
         jsonBuf.cast<Utf8>(),
         16384,
@@ -237,28 +241,6 @@ class OsmiumEngine {
     final b = _bindings;
     if (b == null || transport == nullptr) return;
     b.setTransportPunchHint(transport, punchDelayMs, samePublicNetwork ? 1 : 0);
-  }
-
-  TransportCreationResult? createLocalTransport() {
-    final b = _bindings;
-    if (b == null) return null;
-    final outTransport = calloc<Pointer<Void>>();
-    final jsonBuf = calloc<Uint8>(4096);
-    try {
-      final ok = b.createLocalTransport(
-        outTransport,
-        jsonBuf.cast<Utf8>(),
-        4096,
-      );
-      if (ok == 0 || outTransport.value == nullptr) return null;
-      return TransportCreationResult(
-        handle: outTransport.value,
-        candidatesJson: jsonBuf.cast<Utf8>().toDartString(),
-      );
-    } finally {
-      calloc.free(outTransport);
-      calloc.free(jsonBuf);
-    }
   }
 
   void setNatPunchConservative(bool enabled) {

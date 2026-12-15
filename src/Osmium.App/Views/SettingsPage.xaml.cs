@@ -538,6 +538,7 @@ public sealed partial class SettingsPage : Page
         BypassProxySwitch.IsOn = s.BypassLocalProxy;
         SelectByTag(ConnectionModeCombo, ((int)s.ConnectionMode).ToString());
         AutomaticRelayFallbackSwitch.IsOn = s.AutomaticRelayFallback;
+        IPv6DirectSwitch.IsOn = s.EnableIPv6Direct;
         ConservativeNatPunchSwitch.IsOn = s.ConservativeNatPunch;
         EnableEncryptionSwitch.IsOn = s.EnableEncryption;
 
@@ -885,6 +886,8 @@ public sealed partial class SettingsPage : Page
         LocalizationService.SetComboItems(ConnectionModeCombo,
             ("Set_ConnModeAuto", "0"), ("Set_ConnModePunch", "1"), ("Set_ConnModeDirect", "2"),
             ("Set_ConnModeRelay", "3"));
+        RowIPv6Direct.Title = LocalizationService.GetString("Set_IPv6Direct");
+        RowIPv6Direct.Description = LocalizationService.GetString("Set_IPv6DirectDesc");
         RowConservativeNatPunch.Title = LocalizationService.GetString("Set_ConservativeNatPunch");
         RowConservativeNatPunch.Description = LocalizationService.GetString("Set_ConservativeNatPunchDesc");
         RowUdpPort.Title = LocalizationService.GetString("Set_UdpPort");

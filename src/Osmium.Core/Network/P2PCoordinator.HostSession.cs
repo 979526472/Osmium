@@ -361,10 +361,11 @@ public sealed partial class P2PCoordinator : IDisposable
                 if (warmVideo && args.SameAccountVerified) PrepareVideoAdapter(_settings.Settings.PreferredEncoderGpuId);
                 bool interfaceOnly = !args.FileTransferOnly && !args.WebRtcRequested && !relayOnly &&
                     hostMode == RemoteConnectionMode.DirectOnly;
-                preTransportTask = Task.Run(() => CreateSessionTransport(stunHost, stunPort, interfaceOnly));
+                bool enableIPv6Direct = !args.WebRtcRequested && _settings.Settings.EnableIPv6Direct;
+                preTransportTask = Task.Run(() => CreateSessionTransport(stunHost, stunPort, enableIPv6Direct, interfaceOnly));
                 if (!args.FileTransferOnly && (args.WebRtcRequested || !args.MultiplexedAudioOnly))
                     preAudioTransportTask = preTransportTask.ContinueWith(
-                        _ => CreateSessionTransport(stunHost, stunPort, interfaceOnly),
+                        _ => CreateSessionTransport(stunHost, stunPort, enableIPv6Direct, interfaceOnly),
                         TaskScheduler.Default);
 
                 ConnectAuthEventArgs authMsg;
@@ -459,12 +460,12 @@ public sealed partial class P2PCoordinator : IDisposable
                     var videoProbe = preTransportTask;
                     preTransportTask = null;
                     (transport, localCandidatesJson) =
-                        await CompleteTransportProbeAsync(videoProbe, relayOnly, probeTimeout.Token);
+                        await CompleteTransportProbeAsync(videoProbe, relayOnly, enableIPv6Direct, probeTimeout.Token);
                     var audioProbe = preAudioTransportTask;
                     preAudioTransportTask = null;
                     if (audioProbe != null)
                         (audioTransport, localAudioCandidatesJson) =
-                            await CompleteTransportProbeAsync(audioProbe, relayOnly, probeTimeout.Token);
+                            await CompleteTransportProbeAsync(audioProbe, relayOnly, enableIPv6Direct, probeTimeout.Token);
                 }
 
                 if (transport == IntPtr.Zero)

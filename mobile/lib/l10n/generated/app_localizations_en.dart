@@ -1624,6 +1624,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get conservativePunching => 'Conservative punching';
 
   @override
+  String get ipv6Direct => 'IPv6 direct connections';
+
+  @override
+  String get ipv6DirectHint =>
+      'Both devices must enable this for new connections to use IPv6. Direct connections use IPv4 by default. LAN connections always use IPv4.';
+
+  @override
   String get turnOnWhenTheRouterDropsOrStuttersLowersP2pProbe =>
       'Turn on when the router drops or stutters; lowers P2P probe concurrency';
 

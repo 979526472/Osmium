@@ -508,6 +508,8 @@
   "sessionRelaySwitching": "Connecting to a relay",
   "sessionRelaySwitched": "Using relay",
   "sessionRelaySwitchFailed": "Could not switch to a relay. Continuing on the current connection.",
+  "ipv6Direct": "IPv6 direct connections",
+  "ipv6DirectHint": "Both devices must enable this for new connections to use IPv6. Direct connections use IPv4 by default. LAN connections always use IPv4.",
   "conservativePunching": "Conservative punching",
   "turnOnWhenTheRouterDropsOrStuttersLowersP2pProbe": "Turn on when the router drops or stutters; lowers P2P probe concurrency",
   "clipboardSync": "Clipboard sync",

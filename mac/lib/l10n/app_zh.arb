@@ -206,6 +206,8 @@
   "connectionPromptsOff": "已关闭接入确认弹窗",
   "connectionPromptsOn": "已开启接入确认弹窗",
   "connectionRejectedReason": "连接被拒绝 - {reason}",
+  "ipv6Direct": "IPv6直连",
+  "ipv6DirectHint": "双方都开启后，新连接才可使用IPv6直连。默认使用IPv4 P2P，局域网始终使用IPv4。",
   "conservativeNatPunch": "保守打洞模式",
   "constantFrameRateHint": "画面静止时也按目标帧率发送。",
   "contactingTheHost": "正在联络目标主机",

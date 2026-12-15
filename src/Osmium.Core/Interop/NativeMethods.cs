@@ -582,17 +582,11 @@ public static partial class NativeMethods
     public static partial int Osmium_AddGamepadMapping(
         string mappingString);
 
-    public static int Osmium_CreateTransport(
-        string? stunHost,
-        ushort stunPort,
-        out IntPtr outTransport,
-        System.Text.StringBuilder outLocalCandidatesJson,
-        int jsonBufLen) =>
-        CreateTransportBinding.Value(stunHost, stunPort, out outTransport, outLocalCandidatesJson, jsonBufLen);
-
-    public static int Osmium_CreateLocalTransport(
+    public static int Osmium_CreateSessionTransport(
+        string? stunHost, ushort stunPort, bool interfaceOnly, bool enableIPv6Direct,
         out IntPtr outTransport, System.Text.StringBuilder outLocalCandidatesJson, int jsonBufLen) =>
-        CreateLocalTransportBinding.Value(out outTransport, outLocalCandidatesJson, jsonBufLen);
+        CreateSessionTransportBinding.Value(stunHost, stunPort, interfaceOnly ? 1 : 0, enableIPv6Direct ? 1 : 0,
+            out outTransport, outLocalCandidatesJson, jsonBufLen);
 
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
@@ -1052,22 +1046,12 @@ public static partial class NativeMethods
         new(() => GetEngineExport<GetConnectedGamepadsExport>(nameof(Osmium_GetConnectedGamepads)));
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
-    private delegate int CreateTransportExport(
-        string? stunHost,
-        ushort stunPort,
-        out IntPtr outTransport,
-        System.Text.StringBuilder outLocalCandidatesJson,
-        int jsonBufLen);
-
-    private static readonly Lazy<CreateTransportExport> CreateTransportBinding =
-        new(() => GetEngineExport<CreateTransportExport>(nameof(Osmium_CreateTransport)));
-
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    private delegate int CreateLocalTransportExport(
+    private delegate int CreateSessionTransportExport(
+        string? stunHost, ushort stunPort, int interfaceOnly, int enableIPv6Direct,
         out IntPtr outTransport, System.Text.StringBuilder outLocalCandidatesJson, int jsonBufLen);
 
-    private static readonly Lazy<CreateLocalTransportExport> CreateLocalTransportBinding =
-        new(() => GetEngineExport<CreateLocalTransportExport>(nameof(Osmium_CreateLocalTransport)));
+    private static readonly Lazy<CreateSessionTransportExport> CreateSessionTransportBinding =
+        new(() => GetEngineExport<CreateSessionTransportExport>(nameof(Osmium_CreateSessionTransport)));
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl, CharSet = CharSet.Ansi)]
     private delegate int ConnectPeerP2PExport(

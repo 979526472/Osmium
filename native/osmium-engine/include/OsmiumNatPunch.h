@@ -1415,6 +1415,21 @@ namespace osmium::natpunch
         return false;
     }
 
+    inline std::string DirectCandidateType(const std::string& type)
+    {
+        if (type == "pub6") return "pub6-optin";
+        if (type == "vpn6") return "vpn6-optin";
+        return type;
+    }
+
+    inline bool ClassifyOptedInIPv6Candidate(const uint8_t address[16], const std::string& type,
+                                            const char*& outType, int& outTier)
+    {
+        if (type != "pub6-optin" && type != "vpn6-optin") return false;
+        const auto base = type.substr(0, 4);
+        return ClassifyPeerIPv6Candidate(address, base, outType, outTier) && base == outType;
+    }
+
     inline int ClassifyIncomingIPv6Tier(const uint8_t b[16])
     {
         return IsUniqueLocalIPv6Bytes(b) ? 4 : 2;

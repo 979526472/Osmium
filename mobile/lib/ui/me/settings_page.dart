@@ -630,6 +630,14 @@ class AudioTransferSettingsPage extends ConsumerWidget {
                           ),
                           const MobileDivider(),
                           _SwitchRow(
+                            title: context.l10n.ipv6Direct,
+                            subtitle: context.l10n.ipv6DirectHint,
+                            value: s.enableIpv6Direct,
+                            onChanged: (v) =>
+                                update(s.copyWith(enableIpv6Direct: v)),
+                          ),
+                          const MobileDivider(),
+                          _SwitchRow(
                             title: context.l10n.conservativePunching,
                             subtitle: context
                                 .l10n

@@ -2721,6 +2721,10 @@ abstract class AppLocalizations {
   /// **'Conservative punching'**
   String get conservativePunching;
 
+  String get ipv6Direct;
+
+  String get ipv6DirectHint;
+
   /// No description provided for @turnOnWhenTheRouterDropsOrStuttersLowersP2pProbe.
   ///
   /// In en, this message translates to:

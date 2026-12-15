@@ -300,6 +300,8 @@
       }
     }
   },
+  "ipv6Direct": "IPv6 direct connections",
+  "ipv6DirectHint": "Both devices must enable this for new connections to use IPv6. Direct connections use IPv4 by default. LAN connections always use IPv4.",
   "conservativeNatPunch": "Conservative NAT Punch",
   "constantFrameRateHint": "Send frames at the target rate even when the screen is unchanged.",
   "contactingTheHost": "Contacting the host",

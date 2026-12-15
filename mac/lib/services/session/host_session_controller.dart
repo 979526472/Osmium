@@ -110,8 +110,12 @@ class HostSessionController extends ChangeNotifier {
     Future<void> Function(int address)? stopHost,
   }) : _standaloneFileRoots = standaloneFileRoots ??
            (() => _settings().standaloneFileTransferRoots),
-       _createTransportFn = createTransport ?? _createTransport,
-       _createLocalTransportFn = createLocalTransport ?? _createLocalTransport,
+       _createTransportFn = createTransport == null
+           ? _createTransport
+           : ((stun, port, _) => createTransport(stun, port)),
+       _createLocalTransportFn = createLocalTransport == null
+           ? ((ipv6) => _createTransport(null, 0, ipv6, interfaceOnly: true))
+           : ((_) => createLocalTransport()),
        _punchFn = punchPeer ?? _punch,
        _createVirtualDisplayFn = createVirtualDisplay,
        _destroyVirtualDisplayFn = destroyVirtualDisplay,
@@ -155,9 +159,9 @@ class HostSessionController extends ChangeNotifier {
   final PlatformBridge _platform;
   final OsmiumSettings Function() _settings;
   final List<String> Function() _standaloneFileRoots;
-  final Future<(int, String)?> Function(String? stun, int port)
+  final Future<(int, String)?> Function(String? stun, int port, bool enableIpv6Direct)
   _createTransportFn;
-  final Future<(int, String)?> Function() _createLocalTransportFn;
+  final Future<(int, String)?> Function(bool enableIpv6Direct) _createLocalTransportFn;
   final Future<bool> Function(int address, Uint8List token, String candidates)
   _punchFn;
   final Future<VirtualDisplayCreateResult?> Function({
@@ -1135,7 +1139,7 @@ class HostSessionController extends ChangeNotifier {
           ? request.stunPort
           : stunPort;
       if (request.sameAccountVerified && !fileOnly && !relayOnly) {
-        pendingVideo = _createTransportFn(effectiveStunHost, effectiveStunPort);
+        pendingVideo = _createTransportFn(effectiveStunHost, effectiveStunPort, settings.enableIpv6Direct);
         pendingVideo.ignore();
       }
       final proof = await auth;
@@ -1178,7 +1182,7 @@ class HostSessionController extends ChangeNotifier {
         _changed();
       }
       Future<(int, String)?> claimHostTransport() async {
-        final probe = pendingVideo ?? _createTransportFn(effectiveStunHost, effectiveStunPort);
+        final probe = pendingVideo ?? _createTransportFn(effectiveStunHost, effectiveStunPort, settings.enableIpv6Direct);
         pendingVideo = null;
         try {
           final res = relayOnly
@@ -1190,10 +1194,10 @@ class HostSessionController extends ChangeNotifier {
         }
         if (!attempt.active) return null;
         if (!relayOnly) {
-          final local = await _createLocalTransportFn();
+          final local = await _createLocalTransportFn(settings.enableIpv6Direct);
           if (local != null) return local;
         }
-        return _createTransportFn(null, 0);
+        return _createTransportFn(null, 0, settings.enableIpv6Direct);
       }
 
       final created = await claimHostTransport();
@@ -1226,6 +1230,7 @@ class HostSessionController extends ChangeNotifier {
             final audio = await _createTransportFn(
               effectiveStunHost,
               effectiveStunPort,
+              settings.enableIpv6Direct,
             );
             if (audio != null) {
               final pointer = Pointer<Void>.fromAddress(audio.$1);
@@ -2099,7 +2104,7 @@ class HostSessionController extends ChangeNotifier {
           : stunPort;
 
       Future<(int, String)?> claimHostTransport() async {
-        final probe = _createTransportFn(effectiveStunHost, effectiveStunPort);
+        final probe = _createTransportFn(effectiveStunHost, effectiveStunPort, settings.enableIpv6Direct);
         try {
           final res = relayOnly
               ? await probe
@@ -2116,10 +2121,10 @@ class HostSessionController extends ChangeNotifier {
         }
         if (!rt.active) return null;
         if (!relayOnly) {
-          final local = await _createLocalTransportFn();
+          final local = await _createLocalTransportFn(settings.enableIpv6Direct);
           if (local != null) return local;
         }
-        return _createTransportFn(null, 0);
+        return _createTransportFn(null, 0, settings.enableIpv6Direct);
       }
 
       final created = await claimHostTransport();
@@ -2581,19 +2586,18 @@ class _HostAttempt implements _ActiveSignal {
 }
 
 // Keep isolate closures outside the controller so they copy only FFI arguments.
-Future<(int, String)?> _createTransport(String? stun, int port) =>
-    Isolate.run(() {
-      final created = OsmiumEngine().createTransport(
-        stunHost: stun,
-        stunPort: port,
-      );
-      return created == null
-          ? null
-          : (created.handle.address, created.candidatesJson);
-    });
-
-Future<(int, String)?> _createLocalTransport() => Isolate.run(() {
-  final created = OsmiumEngine().createLocalTransport();
+Future<(int, String)?> _createTransport(
+  String? stun,
+  int port,
+  bool enableIpv6Direct, {
+  bool interfaceOnly = false,
+}) => Isolate.run(() {
+  final created = OsmiumEngine().createTransport(
+    stunHost: stun,
+    stunPort: port,
+    enableIpv6Direct: enableIpv6Direct,
+    interfaceOnly: interfaceOnly,
+  );
   return created == null
       ? null
       : (created.handle.address, created.candidatesJson);

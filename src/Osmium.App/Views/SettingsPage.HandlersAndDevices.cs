@@ -481,6 +481,14 @@ public sealed partial class SettingsPage : Page
         App.Engine.Logging.Info($"Connection method set to {mode}");
     }
 
+    private void IPv6DirectSwitch_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_loading) return;
+        var settings = App.Engine.SettingsService;
+        settings.Settings.EnableIPv6Direct = IPv6DirectSwitch.IsOn;
+        settings.SaveSettings();
+    }
+
     private void ConservativeNatPunchSwitch_Toggled(object sender, RoutedEventArgs e)
     {
         if (_loading) return;

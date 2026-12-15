@@ -961,12 +961,11 @@ public sealed partial class P2PCoordinator : IDisposable
     }
 
     private static (IntPtr Handle, string CandidatesJson) CreateSessionTransport(string? stunHost, ushort stunPort,
-        bool interfaceOnly = false)
+        bool enableIPv6Direct, bool interfaceOnly = false)
     {
         var candidates = new StringBuilder(4096);
-        int created = interfaceOnly
-            ? NativeMethods.Osmium_CreateLocalTransport(out IntPtr handle, candidates, candidates.Capacity)
-            : NativeMethods.Osmium_CreateTransport(stunHost, stunPort, out handle, candidates, candidates.Capacity);
+        int created = NativeMethods.Osmium_CreateSessionTransport(stunHost, stunPort, interfaceOnly,
+            enableIPv6Direct, out IntPtr handle, candidates, candidates.Capacity);
         return created != 0 && handle != IntPtr.Zero
             ? (handle, candidates.ToString())
             : (IntPtr.Zero, "[]");
@@ -985,7 +984,7 @@ public sealed partial class P2PCoordinator : IDisposable
     }
 
     private static async Task<(IntPtr Handle, string CandidatesJson)> CompleteTransportProbeAsync(
-        Task<(IntPtr Handle, string CandidatesJson)> probe, bool relayOnly, CancellationToken deadline,
+        Task<(IntPtr Handle, string CandidatesJson)> probe, bool relayOnly, bool enableIPv6Direct, CancellationToken deadline,
         CancellationToken cancellation = default)
     {
         try
@@ -1000,8 +999,8 @@ public sealed partial class P2PCoordinator : IDisposable
         }
 
 
-        var local = CreateSessionTransport(null, 0, interfaceOnly: !relayOnly);
-        return local.Handle != IntPtr.Zero || relayOnly ? local : CreateSessionTransport(null, 0);
+        var local = CreateSessionTransport(null, 0, enableIPv6Direct, interfaceOnly: !relayOnly);
+        return local.Handle != IntPtr.Zero || relayOnly ? local : CreateSessionTransport(null, 0, enableIPv6Direct);
     }
 
     private static byte[] DeriveSessionAesKey(
@@ -1389,7 +1388,8 @@ public sealed partial class P2PCoordinator : IDisposable
 
                 var (stunHost, stunPort) = relayOnly ? (null, (ushort)0) : GetStunEndpoint();
                 bool interfaceOnly = !relayOnly && !punchEnabled;
-                preTransportTask = Task.Run(() => CreateSessionTransport(stunHost, stunPort, interfaceOnly));
+                bool enableIPv6Direct = _settings.Settings.EnableIPv6Direct;
+                preTransportTask = Task.Run(() => CreateSessionTransport(stunHost, stunPort, enableIPv6Direct, interfaceOnly));
 
                 ct.ThrowIfCancellationRequested();
                 if (!fileTransferOnly) PrepareVideoAdapter(_settings.Settings.PreferredDecoderGpuId);
@@ -1625,7 +1625,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     var videoProbe = preTransportTask;
                     preTransportTask = null;
                     (transport, localCandidatesJson) =
-                        await CompleteTransportProbeAsync(videoProbe, relayOnly, probeTimeout.Token, ct);
+                        await CompleteTransportProbeAsync(videoProbe, relayOnly, enableIPv6Direct, probeTimeout.Token, ct);
                 }
 
                 if (transport == IntPtr.Zero)

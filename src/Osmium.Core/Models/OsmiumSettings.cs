@@ -358,6 +358,8 @@ public sealed class OsmiumSettings
         }
     }
 
+    public bool EnableIPv6Direct { get; set; }
+
     public bool ConservativeNatPunch
     {
         get;

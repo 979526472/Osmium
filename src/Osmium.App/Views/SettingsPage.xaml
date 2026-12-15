@@ -1060,6 +1060,12 @@
                                           Toggled="AutomaticRelayFallbackSwitch_Toggled" />
                         </controls:SettingsRowCard>
 
+                        <controls:SettingsRowCard x:Name="RowIPv6Direct" Glyph="&#xE774;">
+                            <ToggleSwitch x:Name="IPv6DirectSwitch"
+                                          Style="{StaticResource OsmiumCompactToggleStyle}"
+                                          Toggled="IPv6DirectSwitch_Toggled" />
+                        </controls:SettingsRowCard>
+
                         <controls:SettingsRowCard x:Name="RowConservativeNatPunch" Glyph="&#xE83D;">
                             <ToggleSwitch x:Name="ConservativeNatPunchSwitch"
                                           Style="{StaticResource OsmiumCompactToggleStyle}"

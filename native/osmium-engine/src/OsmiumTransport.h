@@ -43,7 +43,7 @@ namespace osmium
     class OsmiumTransport
     {
     public:
-        OsmiumTransport();
+        explicit OsmiumTransport(bool enableIPv6Direct = false);
         ~OsmiumTransport();
 
         OsmiumTransport(const OsmiumTransport&) = delete;
@@ -243,6 +243,7 @@ namespace osmium
         std::atomic<SOCKET> m_ActiveSock{INVALID_SOCKET};
         uint16_t m_LocalPort4 = 0;
         uint16_t m_LocalPort6 = 0;
+        const bool m_EnableIPv6Direct;
         bool m_LanOnly = false;
         std::atomic<uint16_t> m_ActiveLocalPort{0};
         bool m_HasPublicV6 = false;

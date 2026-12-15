@@ -48,7 +48,7 @@ namespace osmium::mobile
     class MobileTransport
     {
     public:
-        MobileTransport();
+        explicit MobileTransport(bool enableIPv6Direct = false);
         ~MobileTransport();
 
         MobileTransport(const MobileTransport&) = delete;
@@ -223,6 +223,7 @@ namespace osmium::mobile
         bool IsOnLinkIPv6Peer(const sockaddr_storage& addr) const;
 
         int m_Sock4 = -1;
+        const bool m_EnableIPv6Direct;
         bool m_LanOnly = false;
         int m_Sock6 = -1;
         std::atomic<int> m_ActiveSock{-1};

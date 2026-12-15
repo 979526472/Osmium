@@ -702,6 +702,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get conservativeNatPunch => 'Conservative NAT Punch';
 
   @override
+  String get ipv6Direct => 'IPv6 direct connections';
+
+  @override
+  String get ipv6DirectHint =>
+      'Both devices must enable this for new connections to use IPv6. Direct connections use IPv4 by default. LAN connections always use IPv4.';
+
+  @override
   String get constantFrameRateHint =>
       'Send frames at the target rate even when the screen is unchanged.';
 

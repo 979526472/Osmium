@@ -178,6 +178,8 @@ class OsmiumEngine {
   TransportCreationResult? createTransport({
     required String? stunHost,
     required int stunPort,
+    required bool enableIpv6Direct,
+    bool interfaceOnly = false,
   }) {
     final b = _bindings;
     if (b == null) return null;
@@ -186,9 +188,11 @@ class OsmiumEngine {
     final outTransport = calloc<Pointer<Void>>();
     final jsonBuf = calloc<Uint8>(16384);
     try {
-      final ok = b.createTransport(
+      final ok = b.createSessionTransport(
         hostPtr,
         stunPort,
+        interfaceOnly ? 1 : 0,
+        enableIpv6Direct ? 1 : 0,
         outTransport,
         jsonBuf.cast<Utf8>(),
         16384,
@@ -236,24 +240,6 @@ class OsmiumEngine {
     } finally {
       buffer.asTypedList(32).fillRange(0, 32, 0);
       calloc.free(buffer);
-    }
-  }
-
-  TransportCreationResult? createLocalTransport() {
-    final b = _bindings;
-    if (b == null) return null;
-    final outHandle = calloc<Pointer<Void>>();
-    final outJson = calloc<Uint8>(4096);
-    try {
-      final ok = b.createLocalTransport(outHandle, outJson.cast<Utf8>(), 4096);
-      if (ok == 0 || outHandle.value == nullptr) return null;
-      return TransportCreationResult(
-        handle: outHandle.value,
-        candidatesJson: outJson.cast<Utf8>().toDartString(),
-      );
-    } finally {
-      calloc.free(outHandle);
-      calloc.free(outJson);
     }
   }
 

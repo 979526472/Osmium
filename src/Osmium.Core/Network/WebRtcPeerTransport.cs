@@ -97,6 +97,7 @@ public sealed class WebRtcPeerTransport : IDisposable
             var config = new RTCConfiguration
             {
                 iceServers = iceServers,
+                X_BindAddress = System.Net.IPAddress.Any,
                 X_ICEIncludeAllInterfaceAddresses = true
             };
 

@@ -80,6 +80,7 @@ class OsmiumSettings {
     this.enableAudio = true,
     this.enableEncryption = true,
     this.relayOnly = false,
+    this.enableIpv6Direct = false,
     this.conservativeNatPunch = false,
     this.signalingServerOverride = '',
     this.muteOnFocusLoss = false,
@@ -234,6 +235,7 @@ class OsmiumSettings {
   final bool enableAudio;
   final bool enableEncryption;
   final bool relayOnly;
+  final bool enableIpv6Direct;
   final bool conservativeNatPunch;
   final String signalingServerOverride;
   final bool muteOnFocusLoss;
@@ -371,6 +373,7 @@ class OsmiumSettings {
     bool? enableAudio,
     bool? enableEncryption,
     bool? relayOnly,
+    bool? enableIpv6Direct,
     bool? conservativeNatPunch,
     String? signalingServerOverride,
     bool? muteOnFocusLoss,
@@ -462,6 +465,7 @@ class OsmiumSettings {
       enableAudio: enableAudio ?? this.enableAudio,
       enableEncryption: enableEncryption ?? this.enableEncryption,
       relayOnly: relayOnly ?? this.relayOnly,
+      enableIpv6Direct: enableIpv6Direct ?? this.enableIpv6Direct,
       conservativeNatPunch: conservativeNatPunch ?? this.conservativeNatPunch,
       signalingServerOverride:
           signalingServerOverride ?? this.signalingServerOverride,
@@ -584,6 +588,7 @@ class OsmiumSettings {
     'enableAudio': enableAudio,
     'enableEncryption': enableEncryption,
     'relayOnly': relayOnly,
+    'enableIpv6Direct': enableIpv6Direct,
     'conservativeNatPunch': conservativeNatPunch,
     'signalingServerOverride': signalingServerOverride,
     'muteOnFocusLoss': muteOnFocusLoss,
@@ -690,6 +695,7 @@ class OsmiumSettings {
       enableAudio: json['enableAudio'] != false,
       enableEncryption: json['enableEncryption'] != false,
       relayOnly: json['relayOnly'] == true,
+      enableIpv6Direct: json['enableIpv6Direct'] == true,
       conservativeNatPunch: json['conservativeNatPunch'] == true,
       signalingServerOverride: (json['signalingServerOverride'] ?? '')
           .toString()

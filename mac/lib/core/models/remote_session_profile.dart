@@ -103,7 +103,11 @@ class RemoteSessionProfile {
 
   OsmiumSettings apply(OsmiumSettings base) => settings.isEmpty
       ? base
-      : OsmiumSettings.fromJson({...base.toJson(), ...settings});
+      : OsmiumSettings.fromJson({
+          ...base.toJson(),
+          ...settings,
+          'enableIpv6Direct': base.enableIpv6Direct,
+        });
 
   /// Settings JSON entries in [next] that differ from [prev].
   static Map<String, dynamic> diff(OsmiumSettings prev, OsmiumSettings next) {

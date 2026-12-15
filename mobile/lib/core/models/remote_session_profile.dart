@@ -80,6 +80,7 @@ class RemoteSessionProfile {
       values['frameRateSource'] = StreamDisplaySource.host.name;
       values.addAll(_extendedStream);
     }
+    values['enableIpv6Direct'] = base.enableIpv6Direct;
     return OsmiumSettings.fromJson(values)
         .forStreamSession(extendedDisplay: extendedDisplay);
   }

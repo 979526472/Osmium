@@ -476,7 +476,8 @@ public sealed partial class P2PCoordinator : IDisposable
                     (stunHost, stunPort) = (args.StunHost, args.StunPort);
                 }
 
-                preTransportTask = Task.Run(() => CreateSessionTransport(stunHost, stunPort));
+                bool enableIPv6Direct = _settings.Settings.EnableIPv6Direct;
+                preTransportTask = Task.Run(() => CreateSessionTransport(stunHost, stunPort, enableIPv6Direct));
 
                 ConnectAuthEventArgs authMsg;
                 using (var authTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(15)))
@@ -521,7 +522,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     var probe = preTransportTask;
                     preTransportTask = null;
                     (transport, localCandidatesJson) =
-                        await CompleteTransportProbeAsync(probe, relayOnly, probeTimeout.Token);
+                        await CompleteTransportProbeAsync(probe, relayOnly, enableIPv6Direct, probeTimeout.Token);
                 }
 
                 if (transport == IntPtr.Zero)

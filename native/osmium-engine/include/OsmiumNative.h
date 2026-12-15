@@ -319,6 +319,10 @@ OSMIUM_API int32_t Osmium_PollGamepadState(int32_t joystickIndex, OsmiumGamepadL
 OSMIUM_API int32_t Osmium_AddGamepadMapping(const char* mappingString);
 
 
+OSMIUM_API int32_t Osmium_CreateSessionTransport(
+    const char* stunHost, uint16_t stunPort, int32_t interfaceOnly, int32_t enableIPv6Direct,
+    void** outTransport, char* outLocalCandidatesJson, int32_t jsonBufLen);
+
 OSMIUM_API int32_t Osmium_CreateTransport(
     const char* stunHost,
     uint16_t stunPort,

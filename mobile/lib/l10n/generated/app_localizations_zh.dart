@@ -1582,6 +1582,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get conservativePunching => '保守打洞模式';
 
   @override
+  String get ipv6Direct => 'IPv6直连';
+
+  @override
+  String get ipv6DirectHint =>
+      '双方都开启后，新连接才可使用IPv6直连。默认使用IPv4 P2P，局域网始终使用IPv4。';
+
+  @override
   String get turnOnWhenTheRouterDropsOrStuttersLowersP2pProbe =>
       '路由器易断流或卡顿时开启，降低 P2P 探测并发';
 

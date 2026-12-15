@@ -1340,6 +1340,10 @@ abstract class AppLocalizations {
   /// **'Conservative NAT Punch'**
   String get conservativeNatPunch;
 
+  String get ipv6Direct;
+
+  String get ipv6DirectHint;
+
   /// No description provided for @constantFrameRateHint.
   ///
   /// In en, this message translates to:

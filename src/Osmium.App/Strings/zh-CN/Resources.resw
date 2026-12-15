@@ -262,6 +262,8 @@
   <data name="Set_ConnModePunch" xml:space="preserve"><value>仅打洞</value></data>
   <data name="Set_ConnModeDirect" xml:space="preserve"><value>仅直连</value></data>
   <data name="Set_ConnModeRelay" xml:space="preserve"><value>仅中转</value></data>
+  <data name="Set_IPv6Direct" xml:space="preserve"><value>IPv6直连</value></data>
+  <data name="Set_IPv6DirectDesc" xml:space="preserve"><value>双方都开启后，新连接才可使用IPv6直连。默认使用IPv4 P2P，局域网始终使用IPv4。</value></data>
   <data name="Set_ConservativeNatPunch" xml:space="preserve"><value>保守打洞模式</value></data>
   <data name="Set_ConservativeNatPunchDesc" xml:space="preserve"><value>路由器易断流或卡顿时开启，降低本端P2P探测并发</value></data>
   <data name="Set_ConnWarn" xml:space="preserve"><value>显示网络波动警告</value></data>

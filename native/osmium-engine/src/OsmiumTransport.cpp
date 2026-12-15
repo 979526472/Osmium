@@ -182,7 +182,8 @@ namespace osmium
         }
     }
 
-    OsmiumTransport::OsmiumTransport()
+    OsmiumTransport::OsmiumTransport(bool enableIPv6Direct)
+        : m_EnableIPv6Direct(enableIPv6Direct)
     {
         if (!BCRYPT_SUCCESS(
             BCryptGenRandom(nullptr, m_NoncePrefix, sizeof(m_NoncePrefix), BCRYPT_USE_SYSTEM_PREFERRED_RNG)))
@@ -572,7 +573,7 @@ namespace osmium
     {
         if (!BindIpv4Socket(INADDR_ANY)) return false;
 
-        if (!ipv4Only) m_Sock6 = socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP);
+        if (m_EnableIPv6Direct && !ipv4Only) m_Sock6 = socket(AF_INET6, SOCK_DGRAM, IPPROTO_UDP);
         if (m_Sock6 != INVALID_SOCKET)
         {
             DWORD v6Only = 1;
@@ -1438,7 +1439,7 @@ namespace osmium
                 port = ntohs(sa6->sin6_port);
             }
             oss << "{\"ip\":\"" << ip << "\",\"port\":" << port
-                << ",\"type\":\"" << list[i].type << "\"}";
+                << ",\"type\":\"" << natpunch::DirectCandidateType(list[i].type) << "\"}";
         }
         oss << "]";
         return oss.str();
@@ -1488,7 +1489,7 @@ namespace osmium
                 {
                     const char* resolvedType = nullptr;
                     int tier = 0;
-                    if (!natpunch::ClassifyPeerIPv6Candidate(sa6.sin6_addr.u.Byte, candType, resolvedType, tier))
+                    if (!natpunch::ClassifyOptedInIPv6Candidate(sa6.sin6_addr.u.Byte, candType, resolvedType, tier))
                     {
                         continue;
                     }
@@ -1537,6 +1538,8 @@ namespace osmium
         }
 
         auto peerCandidates = ParseCandidatesJson(peerCandidatesJson);
+        if (!m_EnableIPv6Direct || m_Sock6 == INVALID_SOCKET)
+            std::erase_if(peerCandidates, [](const auto& candidate) { return candidate.addr.ss_family == AF_INET6; });
         if (excludedRoute != 0)
         {
             peerCandidates.erase(std::remove_if(peerCandidates.begin(), peerCandidates.end(),
@@ -1546,6 +1549,10 @@ namespace osmium
         const size_t onLinkIPv6Count = std::erase_if(peerCandidates, [this](const CandidateEndpoint& candidate)
         {
             return IsOnLinkIPv6Peer(candidate.addr);
+        });
+        const bool useIPv6 = std::any_of(peerCandidates.begin(), peerCandidates.end(), [](const auto& candidate)
+        {
+            return candidate.addr.ss_family == AF_INET6;
         });
         if (onLinkIPv6Count > 0)
             OSM_LOG_INFO("Excluded %zu on-link IPv6 candidates; LAN uses IPv4", onLinkIPv6Count);
@@ -2282,10 +2289,13 @@ namespace osmium
 
             pollFds.clear();
             pollFds.push_back(WSAPOLLFD{m_Sock4, POLLRDNORM, 0});
-            if (m_Sock6 != INVALID_SOCKET) pollFds.push_back(WSAPOLLFD{m_Sock6, POLLRDNORM, 0});
-            for (const auto& bv : m_ExtraV6Socks)
+            if (useIPv6)
             {
-                if (bv.sock != INVALID_SOCKET) pollFds.push_back(WSAPOLLFD{bv.sock, POLLRDNORM, 0});
+                pollFds.push_back(WSAPOLLFD{m_Sock6, POLLRDNORM, 0});
+                for (const auto& bv : m_ExtraV6Socks)
+                {
+                    if (bv.sock != INVALID_SOCKET) pollFds.push_back(WSAPOLLFD{bv.sock, POLLRDNORM, 0});
+                }
             }
             for (SOCKET xs : m_ExtraSocks) pollFds.push_back(WSAPOLLFD{xs, POLLRDNORM, 0});
             int sel = WSAPoll(pollFds.data(), static_cast<ULONG>(pollFds.size()), 8);
@@ -4817,7 +4827,7 @@ namespace osmium
                     return;
                 }
 
-                auto probe = std::make_shared<OsmiumTransport>();
+                auto probe = std::make_shared<OsmiumTransport>(m_EnableIPv6Direct);
                 probe->m_BackgroundProbe = true;
                 {
                     std::lock_guard<std::mutex> lock(m_UpgradeMutex);
@@ -4936,7 +4946,7 @@ namespace osmium
                                                 std::try_to_lock);
             if (!budget.owns_lock()) continue;
 
-            auto probe = std::make_shared<OsmiumTransport>();
+            auto probe = std::make_shared<OsmiumTransport>(m_EnableIPv6Direct);
             probe->m_BackgroundProbe = true;
             {
                 std::lock_guard<std::mutex> lock(m_UpgradeMutex);

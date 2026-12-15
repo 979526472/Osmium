@@ -7328,39 +7328,30 @@ OSMIUM_API int32_t Osmium_AddGamepadMapping(const char* mappingString)
     return SDL_AddGamepadMapping(mappingString) >= 0 ? 1 : 0;
 }
 
-OSMIUM_API int32_t Osmium_CreateTransport(
-    const char* stunHost,
-    uint16_t stunPort,
-    void** outTransport,
-    char* outLocalCandidatesJson,
-    int32_t jsonBufLen)
+OSMIUM_API int32_t Osmium_CreateSessionTransport(
+    const char* stunHost, uint16_t stunPort, int32_t interfaceOnly, int32_t enableIPv6Direct,
+    void** outTransport, char* outLocalCandidatesJson, int32_t jsonBufLen)
 {
     if (!outTransport) return 0;
-    auto* t = new OsmiumTransport();
-    std::string candidates;
-    if (!stunHost && stunPort == 0)
-    {
-        candidates = "[]";
-    }
-    else if (!t->InitializeAndProbeStun(stunHost, stunPort, candidates))
-    {
-        delete t;
-        return 0;
-    }
+    *outTransport = nullptr;
+    auto transport = std::make_unique<OsmiumTransport>(enableIPv6Direct == 1);
+    std::string candidates = "[]";
+    if ((interfaceOnly || stunHost || stunPort) &&
+        !transport->InitializeAndProbeStun(stunHost, stunPort, candidates, !interfaceOnly)) return 0;
     CopyStringSafe(outLocalCandidatesJson, static_cast<size_t>(jsonBufLen), candidates);
-    *outTransport = t;
+    *outTransport = transport.release();
     return 1;
+}
+
+OSMIUM_API int32_t Osmium_CreateTransport(
+    const char* stunHost, uint16_t stunPort, void** outTransport, char* outLocalCandidatesJson, int32_t jsonBufLen)
+{
+    return Osmium_CreateSessionTransport(stunHost, stunPort, 0, 0, outTransport, outLocalCandidatesJson, jsonBufLen);
 }
 
 OSMIUM_API int32_t Osmium_CreateLocalTransport(void** outTransport, char* outLocalCandidatesJson, int32_t jsonBufLen)
 {
-    if (!outTransport) return 0;
-    auto transport = std::make_unique<OsmiumTransport>();
-    std::string candidates;
-    if (!transport->InitializeAndProbeStun(nullptr, 0, candidates, false)) return 0;
-    CopyStringSafe(outLocalCandidatesJson, static_cast<size_t>(jsonBufLen), candidates);
-    *outTransport = transport.release();
-    return 1;
+    return Osmium_CreateSessionTransport(nullptr, 0, 1, 0, outTransport, outLocalCandidatesJson, jsonBufLen);
 }
 
 OSMIUM_API int32_t Osmium_CreateLanTransport(uint32_t localAddress, void** outTransport, uint16_t* outPort)

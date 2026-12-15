@@ -135,11 +135,13 @@ class NativeBindings {
           int Function(Pointer<Uint8>, Pointer<Uint8>)
         >('OsmiumMobile_DeriveAudioKey');
 
-    createTransport = _lib
+    createSessionTransport = _lib
         .lookupFunction<
           Int32 Function(
             Pointer<Utf8>,
             Uint16,
+            Int32,
+            Int32,
             Pointer<Pointer<Void>>,
             Pointer<Utf8>,
             Int32,
@@ -147,17 +149,13 @@ class NativeBindings {
           int Function(
             Pointer<Utf8>,
             int,
+            int,
+            int,
             Pointer<Pointer<Void>>,
             Pointer<Utf8>,
             int,
           )
-        >('OsmiumMobile_CreateTransport');
-
-    createLocalTransport = _lib
-        .lookupFunction<
-          Int32 Function(Pointer<Pointer<Void>>, Pointer<Utf8>, Int32),
-          int Function(Pointer<Pointer<Void>>, Pointer<Utf8>, int)
-        >('OsmiumMobile_CreateLocalTransport');
+        >('OsmiumMobile_CreateSessionTransport');
 
     setNatPunchConservative = _lib
         .lookupFunction<Void Function(Int32), void Function(int)>(
@@ -764,11 +762,13 @@ class NativeBindings {
   late final int Function(
     Pointer<Utf8>,
     int,
+    int,
+    int,
     Pointer<Pointer<Void>>,
     Pointer<Utf8>,
     int,
   )
-  createTransport;
+  createSessionTransport;
   late final int Function(
     Pointer<Void>,
     Pointer<Uint8>,
@@ -802,8 +802,6 @@ class NativeBindings {
     Pointer<Int32>,
   )
   transportReceivePacket;
-  late final int Function(Pointer<Pointer<Void>>, Pointer<Utf8>, int)
-  createLocalTransport;
   late final void Function(int) setNatPunchConservative;
   late final void Function(Pointer<Void>, int, Pointer<Utf8>, int, int, int)
   configureTransportP2pUpgrade;
