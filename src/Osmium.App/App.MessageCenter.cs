@@ -1,6 +1,7 @@
 using Microsoft.Windows.AppNotifications;
 using Microsoft.Windows.AppNotifications.Builder;
 using Osmium.App.Services;
+using Osmium.Core.Models;
 
 namespace Osmium.App;
 
@@ -42,7 +43,7 @@ public partial class App
                 window.ShowMessageNotification(message.Title, message.Preview);
             });
         MessageCenter.Changed += window.UpdateMessageCenterBadge;
-        MessageCenter.Deleted += DismissMessageNotification;
+        MessageCenter.DismissNotification += DismissMessageNotification;
         MessageCenter.ScopeChanged += window.CloseMessagePreviews;
         Engine.AccountService.SessionChanged += OnMessageAccountChanged;
         Engine.Signaling.AvatarReviewChanged += OnAvatarReviewChanged;
@@ -59,8 +60,8 @@ public partial class App
     private void OnMessageAccountChanged() =>
         MainWindowInstance?.DispatcherQueue.TryEnqueue(() => MessageCenter?.AccountChanged());
 
-    private void OnMessageCenterChanged(string? recipient, long? deletedId) =>
-        MainWindowInstance?.DispatcherQueue.TryEnqueue(() => MessageCenter?.InboxChanged(recipient, deletedId));
+    private void OnMessageCenterChanged(string? recipient, long? deletedId, MessageReadProgress? progress) =>
+        MainWindowInstance?.DispatcherQueue.TryEnqueue(() => MessageCenter?.InboxChanged(recipient, deletedId, progress));
 
     private async void DismissMessageNotification(long id)
     {
@@ -115,7 +116,7 @@ public partial class App
         window.CloseMessagePreviews();
         if (MessageCenter is { } center)
         {
-            center.Deleted -= DismissMessageNotification;
+            center.DismissNotification -= DismissMessageNotification;
             center.ScopeChanged -= window.CloseMessagePreviews;
             center.Changed -= window.UpdateMessageCenterBadge;
             center.Dispose();

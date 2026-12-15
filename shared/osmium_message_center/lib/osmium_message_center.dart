@@ -14,7 +14,7 @@ class _ExpiredSession implements Exception {}
 typedef MessageRequest = Future<Object?> Function(
   Uri uri,
   String? token,
-  int? deleteId,
+  Map<String, Object>? body,
 );
 typedef MessageNotification = Future<void> Function(InboxMessage message);
 
@@ -22,25 +22,22 @@ Future<Object?> fetchMessageJson(
   Uri uri, {
   required String version,
   String? token,
-  int? deleteId,
+  Map<String, Object>? body,
   required HttpClient Function() createClient,
 }) async {
   final client = createClient()..connectionTimeout = const Duration(seconds: 8);
   try {
     return await (() async {
-      final request = await client.openUrl(
-        deleteId == null ? 'GET' : 'POST',
-        uri,
-      );
+      final request = await client.openUrl(body == null ? 'GET' : 'POST', uri);
       request.followRedirects = false;
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
       request.headers.set('X-Client-Version', version);
       if (token != null) request.headers.set('X-LToken', token);
-      if (deleteId != null) {
+      if (body != null) {
         request.headers.contentType = ContentType.json;
-        final body = utf8.encode(jsonEncode({'id': deleteId}));
-        request.contentLength = body.length;
-        request.add(body);
+        final bytes = utf8.encode(jsonEncode(body));
+        request.contentLength = bytes.length;
+        request.add(bytes);
       }
       final response = await request.close();
       if (token != null &&
@@ -198,18 +195,42 @@ class _ReadState {
     notified = (data?['notified'] as int?) ?? 0;
     readThrough = (data?['readThrough'] as int?) ?? 0;
     final stored = data?['read'];
-    if (stored is List) read.addAll(stored.whereType<int>());
+    if (stored is List) {
+      read.addAll(stored.whereType<int>().where((id) => id > 0));
+    }
   }
 
   final String key;
   final read = <int>{};
+  final confirmed = <int>{};
+  int confirmedThrough = 0;
+  int latestUnread = 0;
   int latest = 0;
   int seen = 0;
   int notified = 0;
   int readThrough = 0;
 
+  bool get pending => readThrough > 0 || read.isNotEmpty;
+
+  bool unread(int id) =>
+      id > confirmedThrough &&
+      id > readThrough &&
+      !confirmed.contains(id) &&
+      !read.contains(id);
+
+  void merge(int through, int unreadId) {
+    latestUnread = unreadId;
+    if (through <= confirmedThrough) return;
+    confirmedThrough = through;
+    confirmed.removeWhere((id) => id <= through);
+  }
+
   void acknowledge() {
     if (latest > seen) seen = latest;
+  }
+
+  void advanceNotifications() {
+    if (latest > notified) notified = latest;
   }
 
   void markAllRead() {
@@ -272,27 +293,31 @@ class MessageCenter extends ChangeNotifier {
   bool _acknowledge = false;
   bool _loadingMore = false;
   bool _loaded = false;
+  bool _hasSnapshot = false;
+  bool _supportsReadSync = false;
+  bool _syncingReads = false;
   bool _failed = false;
   bool _disposed = false;
 
-  _Scope get _current =>
-      (origin: Uri.parse(Uri.parse(_baseUrl()).origin), user: _userId());
+  _Scope get _current {
+    final user = _userId();
+    return (
+      origin: Uri.parse(Uri.parse(_baseUrl()).origin),
+      user: user == null || user.isEmpty ? null : user,
+    );
+  }
+
   bool _active(int generation) =>
       !_disposed && generation == _generation && _scope == _current;
   List<InboxMessage> get messages => _messages;
-  bool get hasNew =>
-      _public.latest > _public.seen || _private.latest > _private.seen;
+  bool get hasNew => _hasUnreadAfter(_public.seen, _private.seen);
   bool get loading => !_loaded && _refreshing != null;
   bool get failed => _failed;
   bool get hasMore => _before != null;
   bool get loadingMore => _loadingMore;
-  bool get canMarkAllRead =>
-      !_disposed &&
-      (_public.latest > _public.readThrough ||
-          _private.latest > _private.readThrough) &&
-      (hasMore || _messages.any(isUnread));
+  bool get canMarkAllRead => !_disposed && _hasUnreadAfter(0, 0);
 
-  bool get signedIn => _scope?.user != null && _scope == _current;
+  bool get signedIn => !_disposed && _scope?.user != null && _scope == _current;
 
   bool owns(InboxMessage item) {
     if (!_active(item.generation) || _deleted.contains(item.id)) return false;
@@ -313,7 +338,7 @@ class MessageCenter extends ChangeNotifier {
       item.generation,
       '/api/account/message-center/delete',
       null,
-      item.id,
+      {'id': item.id},
     );
     if (!_active(item.generation)) return;
     if (receipt['deleted'] != true || receipt['id'] != item.id) {
@@ -322,9 +347,18 @@ class MessageCenter extends ChangeNotifier {
     if (_forget(item.id)) await refresh();
   }
 
-  Future<void> inboxChanged((String, int)? removal) {
-    if (removal != null &&
-        (!signedIn || _scope?.user != removal.$1 || !_forget(removal.$2))) {
+  Future<void> inboxChanged(Map<String, dynamic> change) {
+    final recipient = change['recipient'];
+    if (recipient != null && (!signedIn || recipient != _scope?.user)) {
+      return Future.value();
+    }
+    final progress = change['readState'];
+    if (recipient != null && _hasSnapshot && _mergeProgress(progress)) {
+      _changed();
+      return Future.value();
+    }
+    final removed = change['deletedId'];
+    if (removed is int && (recipient == null || !_forget(removed))) {
       return Future.value();
     }
     return refresh();
@@ -333,7 +367,9 @@ class MessageCenter extends ChangeNotifier {
   bool _forget(int id) {
     if (id == 0 || !_deleted.add(id)) return false;
     _messages = _messages.where((row) => row.id != id).toList(growable: false);
-    if (id < 0 && _private.read.remove(-id)) _save();
+    final state = id < 0 ? _private : _public;
+    state.confirmed.remove(id.abs());
+    if (state.read.remove(id.abs())) _save();
     unawaited(_dismiss(id).catchError((Object _) {}));
     _changed();
     return true;
@@ -342,18 +378,39 @@ class MessageCenter extends ChangeNotifier {
   _ReadState _state(InboxMessage message) =>
       message.id < 0 ? _private : _public;
 
-  bool isUnread(InboxMessage message) {
-    final state = _state(message);
-    return message.id.abs() > state.readThrough &&
-        !state.read.contains(message.id.abs());
+  bool isUnread(InboxMessage message) =>
+      _state(message).unread(message.id.abs());
+
+  bool _hasUnreadAfter(int announcements, int notices) {
+    bool beyondPage(_ReadState state, int after, int sign) {
+      if (!_supportsReadSync) {
+        return hasMore &&
+            state.latest > after &&
+            state.latest > state.readThrough;
+      }
+      final id = state.latestUnread;
+      return id > after && !_deleted.contains(sign * id) && state.unread(id);
+    }
+
+    return beyondPage(_public, announcements, 1) ||
+        beyondPage(_private, notices, -1) ||
+        _messages.any(
+          (item) =>
+              (item.id > 0 ? item.id > announcements : -item.id > notices) &&
+              isUnread(item),
+        );
   }
 
   void markAllRead() {
-    if (!canMarkAllRead) return;
+    if (!canMarkAllRead || !_active(_generation)) return;
+    for (final item in _messages.where(isUnread)) {
+      unawaited(_dismiss(item.id).catchError((Object _) {}));
+    }
     _public.markAllRead();
     _private.markAllRead();
     _save();
     _changed();
+    _syncReads();
   }
 
   Future<void> enter() {
@@ -382,6 +439,7 @@ class MessageCenter extends ChangeNotifier {
       _messages = const [];
       _public = _ReadState('');
       _private = _ReadState('');
+      _hasSnapshot = _supportsReadSync = _syncingReads = false;
       _loaded = _failed = false;
       _changed();
     }
@@ -427,7 +485,7 @@ class MessageCenter extends ChangeNotifier {
       if (!_active(generation)) return;
       final key = 'message_center.v1.${scope.origin.origin}';
       final states = await Future.wait([
-        _load(key),
+        _load(scope.user == null ? key : '$key.public.${scope.user}'),
         if (scope.user != null) _load('$key.shares.${scope.user}'),
       ]);
       if (!_active(generation)) return;
@@ -437,6 +495,7 @@ class MessageCenter extends ChangeNotifier {
     final page = await _page(scope, generation, null);
     if (!_active(generation)) return;
     final items = _items(page, generation);
+    _mergeProgress(page['readState']);
     _messages = items;
     _before = _cursor(page);
     _public.latest = page['latestId'] as int;
@@ -446,15 +505,22 @@ class MessageCenter extends ChangeNotifier {
       _private.acknowledge();
       _acknowledge = false;
     }
-    for (final message in items) {
-      final state = _state(message);
-      if (message.id.abs() <= state.notified) continue;
-      state.notified = message.id.abs();
-      if (message.id > 0 || !message.accepted) {
+    if (_hasSnapshot) {
+      for (final message in items) {
+        if (message.id.abs() <= _state(message).notified ||
+            message.accepted ||
+            !isUnread(message)) {
+          continue;
+        }
         unawaited(_notify(message).catchError((Object _) {}));
+        break;
       }
     }
+    _hasSnapshot = true;
+    _public.advanceNotifications();
+    _private.advanceNotifications();
     _save();
+    _syncReads();
   }
 
   Future<void> loadMore() async {
@@ -468,6 +534,7 @@ class MessageCenter extends ChangeNotifier {
     try {
       final result = await _page(scope, generation, before);
       if (_active(generation) && _before == before) {
+        _mergeProgress(result['readState']);
         _messages = [..._messages, ..._items(result, generation)];
         _before = _cursor(result);
       }
@@ -493,10 +560,115 @@ class MessageCenter extends ChangeNotifier {
     final document = MessageDocument.fromJson(data, message);
     final state = _state(message);
     if (isUnread(message) && state.read.add(message.id.abs())) {
+      unawaited(_dismiss(message.id).catchError((Object _) {}));
       _save();
       _changed();
+      _syncReads();
     }
     return document;
+  }
+
+  bool _mergeProgress(Object? payload) {
+    if (!signedIn || payload is! Map) return false;
+    final publicThrough = payload['publicThrough'];
+    final privateThrough = payload['privateThrough'];
+    final latestUnread = payload['latestUnreadId'];
+    final latestPrivateUnread = payload['latestUnreadShareId'];
+    final ids = payload['ids'];
+    if (publicThrough is! int ||
+        publicThrough < 0 ||
+        privateThrough is! int ||
+        privateThrough < 0 ||
+        latestUnread is! int ||
+        latestUnread < 0 ||
+        latestPrivateUnread is! int ||
+        latestPrivateUnread < 0 ||
+        ids is! List ||
+        ids.length > 64 ||
+        ids.any((id) => id is! int || id == 0)) {
+      return false;
+    }
+    _supportsReadSync = true;
+    if (_public.confirmedThrough < publicThrough ||
+        _private.confirmedThrough < privateThrough) {
+      for (final message in _messages.where(isUnread)) {
+        if (message.id > 0
+            ? message.id <= publicThrough
+            : -message.id <= privateThrough) {
+          unawaited(_dismiss(message.id).catchError((Object _) {}));
+        }
+      }
+    }
+    _public.merge(publicThrough, latestUnread);
+    _private.merge(privateThrough, latestPrivateUnread);
+    for (final id in ids.cast<int>()) {
+      final state = id < 0 ? _private : _public;
+      if (id.abs() <= state.confirmedThrough || _deleted.contains(id)) continue;
+      if (_hasSnapshot && state.unread(id.abs())) {
+        unawaited(_dismiss(id).catchError((Object _) {}));
+      }
+      state.confirmed.add(id.abs());
+    }
+    return true;
+  }
+
+  void _syncReads() {
+    final scope = _scope;
+    if (_syncingReads ||
+        !_supportsReadSync ||
+        scope == null ||
+        !signedIn ||
+        !(_public.pending || _private.pending)) {
+      return;
+    }
+    _syncingReads = true;
+    unawaited(_flushReads(scope, _generation));
+  }
+
+  Future<void> _flushReads(_Scope scope, int generation) async {
+    var retrySeconds = 3;
+    try {
+      while (_active(generation) && (_public.pending || _private.pending)) {
+        final publicThrough = _public.readThrough;
+        final privateThrough = _private.readThrough;
+        final ids = _public.read
+            .followedBy(_private.read.map((id) => -id))
+            .take(64)
+            .toList(growable: false);
+        try {
+          final response = await _fetch(
+            scope,
+            generation,
+            '/api/account/message-center/read',
+            null,
+            {
+              'publicThrough': publicThrough,
+              'privateThrough': privateThrough,
+              'ids': ids,
+            },
+          );
+          if (!_active(generation)) return;
+          if (!_mergeProgress(response)) {
+            throw const FormatException('Invalid read receipt');
+          }
+        } catch (_) {
+          if (!_active(generation)) return;
+          await Future<void>.delayed(Duration(seconds: retrySeconds));
+          retrySeconds = (retrySeconds * 2).clamp(3, 60).toInt();
+          continue;
+        }
+        if (_public.readThrough <= publicThrough) _public.readThrough = 0;
+        if (_private.readThrough <= privateThrough) _private.readThrough = 0;
+        for (final id in ids) {
+          (id < 0 ? _private : _public).read.remove(id.abs());
+        }
+        retrySeconds = 3;
+        _save();
+        _changed();
+      }
+    } finally {
+      if (generation == _generation) _syncingReads = false;
+    }
   }
 
   static String? _cursor(Map page) =>
@@ -517,12 +689,12 @@ class MessageCenter extends ChangeNotifier {
     int generation,
     String path, [
     Map<String, String>? query,
-    int? deleteId,
+    Map<String, Object>? body,
   ]) async {
     final private = path.startsWith('/api/account/');
     final uri = scope.origin.replace(
       path: path,
-      queryParameters: private && deleteId == null
+      queryParameters: private && body == null
           ? {...?query, 'loginAlerts': _language() == 'zh' ? 'zh' : 'en'}
           : query,
     );
@@ -533,7 +705,7 @@ class MessageCenter extends ChangeNotifier {
           (private && (scope.user == null || token!.isEmpty))) {
         throw StateError('Account changed');
       }
-      return _request(uri, token, deleteId);
+      return _request(uri, token, body);
     }
 
     Object? payload;

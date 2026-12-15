@@ -44,9 +44,9 @@ import 'shell_scope.dart';
 
 final messageRequestProvider = Provider<MessageRequest>((ref) {
   final proxy = ref.read(appControllerProvider).signaling.proxy;
-  return (uri, token, deleteId) => fetchMessageJson(
+  return (uri, token, body) => fetchMessageJson(
     uri,
-    deleteId: deleteId,
+    body: body,
     token: token,
     version: OsmiumConstants.protocolVersion,
     createClient: proxy.createClient,
@@ -74,7 +74,7 @@ class _MacShellState extends ConsumerState<MacShell>
   late final SessionWindows? _sessionWindows;
   bool get _hasSession => _sessionOpen || _sessionWindows?.isNotEmpty == true;
   StreamSubscription<void>? _unreachableSub;
-  StreamSubscription<(String, int)?>? _messagesSub;
+  StreamSubscription<Map<String, dynamic>>? _messagesSub;
   StreamSubscription<AccountSessionData?>? _messageAccountSub;
   StreamSubscription<void>? _reviewSub;
   late final _reviews = AvatarReviewMonitor(
@@ -137,8 +137,8 @@ class _MacShellState extends ConsumerState<MacShell>
       _reviews.update(session?.avatarReview ?? AvatarReview.none);
       if (mounted) _messageCenter.accountChanged();
     });
-    _messagesSub = app.signaling.messageCenterChanges.listen((removal) {
-      unawaited(_messageCenter.inboxChanged(removal));
+    _messagesSub = app.signaling.messageCenterChanges.listen((change) {
+      unawaited(_messageCenter.inboxChanged(change));
     });
     _extDisplayInviteSub = app.signaling.extendedDisplayInviteStream.listen((
       invite,

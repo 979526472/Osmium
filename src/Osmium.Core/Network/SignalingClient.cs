@@ -924,7 +924,7 @@ public sealed partial class SignalingClient : IDisposable
     public event Action<BridgeReadyEventArgs>? BridgeReady;
     public event Action<ExtendedDisplayInviteReplyEventArgs>? ExtendedDisplayInviteReplyReceived;
     public event Action? AvatarReviewChanged;
-    public event Action<string?, long?>? MessageCenterChanged;
+    public event Action<string?, long?, MessageReadProgress?>? MessageCenterChanged;
     public event Action<RelayFallbackEventArgs>? RelayFallbackReceived;
     public event Action<string>? RelayBitrateChanged;
     private readonly object _relaySessionLock = new();

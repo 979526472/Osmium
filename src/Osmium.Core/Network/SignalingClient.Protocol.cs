@@ -124,7 +124,10 @@ public sealed partial class SignalingClient : IDisposable
                         recipientValue.ValueKind == JsonValueKind.String ? recipientValue.GetString() : null;
                     long? removed = root.TryGetProperty("deletedId", out var noticeId) &&
                         noticeId.ValueKind == JsonValueKind.Number && noticeId.TryGetInt64(out var valueId) ? valueId : null;
-                    MessageCenterChanged?.Invoke(recipient, removed);
+                    var progress = recipient != null && root.TryGetProperty("readState", out var readState) &&
+                        readState.ValueKind == JsonValueKind.Object
+                        ? readState.Deserialize<MessageReadProgress>(JsonSerializerOptions.Web) : null;
+                    MessageCenterChanged?.Invoke(recipient, removed, progress);
                     break;
                 }
                 case "service_policy":

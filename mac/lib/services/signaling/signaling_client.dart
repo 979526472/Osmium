@@ -481,7 +481,7 @@ class SignalingClient {
   final _authVerifiedCtrl = StreamController<String>.broadcast();
   final _bridgeReadyCtrl = StreamController<BridgeReadyEvent>.broadcast();
   final _avatarReviewChanges = StreamController<void>.broadcast();
-  final _messageCenterChanges = StreamController<(String, int)?>.broadcast();
+  final _messageCenterChanges = StreamController<Map<String, dynamic>>.broadcast();
   final _relayBitrateCtrl = StreamController<String>.broadcast();
   Stream<String> get relayBitrateStream => _relayBitrateCtrl.stream;
   bool _guestControllerPolicy = false;
@@ -537,7 +537,7 @@ class SignalingClient {
   Stream<String> get authVerifiedStream => _authVerifiedCtrl.stream;
   Stream<BridgeReadyEvent> get bridgeReadyStream => _bridgeReadyCtrl.stream;
   Stream<void> get avatarReviewChanges => _avatarReviewChanges.stream;
-  Stream<(String, int)?> get messageCenterChanges => _messageCenterChanges.stream;
+  Stream<Map<String, dynamic>> get messageCenterChanges => _messageCenterChanges.stream;
   Stream<RelayFallbackEvent> get relayFallbackStream =>
       _relayFallbackCtrl.stream;
   Stream<ConnectRejectEvent> get rejectStream => _rejectCtrl.stream;
@@ -1167,11 +1167,7 @@ class SignalingClient {
         _avatarReviewChanges.add(null);
         break;
       case 'message_center_changed':
-        final recipient = root['recipient'];
-        final deletedId = root['deletedId'];
-        _messageCenterChanges.add(
-          recipient is String && deletedId is int ? (recipient, deletedId) : null,
-        );
+        _messageCenterChanges.add(root);
         break;
 
       case 'service_policy':
