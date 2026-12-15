@@ -15,38 +15,134 @@ class OsmiumButton extends StatelessWidget {
     required this.child,
     this.controlSize = ControlSize.regular,
     this.secondary = false,
+    this.destructive = false,
   });
 
   final VoidCallback? onPressed;
   final Widget child;
   final ControlSize controlSize;
-  final bool secondary;
+  final bool secondary, destructive;
 
   @override
   Widget build(BuildContext context) {
-    final (size, height, labelSize) = switch (controlSize) {
-      ControlSize.large => (GlassControlSize.large, 34.0, 14.0),
-      ControlSize.small || ControlSize.mini =>
-        (GlassControlSize.small, 22.0, 13.0),
-      _ => (GlassControlSize.regular, 28.0, 13.0),
-    };
-    final labelHeight =
-        MediaQuery.textScalerOf(context).scale(labelSize) *
-        OsmiumTypography.lineHeight;
-    final button = GlassButton(
-      onPressed: onPressed,
-      style: secondary ? GlassButtonStyle.bezel : GlassButtonStyle.primary,
-      size: size,
-      child: child,
+    final dark = OsmiumMacTheme.isDark(context);
+    final compact =
+        controlSize == ControlSize.small || controlSize == ControlSize.mini;
+    final height = compact
+        ? 26.0
+        : controlSize == ControlSize.large
+        ? kOsmiumControlHeight
+        : 32.0;
+    final fg = destructive
+        ? const Color(0xffffffff)
+        : secondary
+        ? MacosTheme.of(context).typography.body.color!
+        : dark
+        ? const Color(0xff101010)
+        : const Color(0xffffffff);
+    final fill = destructive
+        ? OsmiumMacTheme.danger
+        : secondary
+        ? OsmiumMacTheme.cardFill(context)
+        : OsmiumMacTheme.brand(context);
+    return Semantics(
+      button: true,
+      enabled: onPressed != null,
+      child: GlassFocus(
+        onActivate: onPressed,
+        child: Opacity(
+          opacity: onPressed == null ? 0.45 : 1,
+          child: GlassPressable(
+            onPressed: onPressed,
+            builder: (context, hovered, pressed) => Container(
+              constraints: BoxConstraints(minHeight: height),
+              padding: EdgeInsets.symmetric(
+                horizontal: compact ? 8 : 12,
+                vertical: 2,
+              ),
+              decoration: BoxDecoration(
+                color: Color.alphaBlend(
+                  fg.withValues(
+                    alpha: pressed
+                        ? 0.12
+                        : hovered
+                        ? 0.06
+                        : 0,
+                  ),
+                  fill,
+                ),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: OsmiumMacTheme.cardStroke(context)),
+                boxShadow: pressed
+                    ? null
+                    : const [
+                        BoxShadow(
+                          offset: Offset(0, 1),
+                          color: Color(0x14000000),
+                        ),
+                      ],
+              ),
+              child: Center(
+                widthFactor: 1,
+                heightFactor: 1,
+                child: IconTheme.merge(
+                  data: IconThemeData(color: fg),
+                  child: DefaultTextStyle.merge(
+                    style: TextStyle(color: fg, fontSize: compact ? 13 : 14),
+                    child: child,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
-    // The glass control has a fixed height. Expand it when scaled type
-    // needs a taller line box.
-    final scaledHeight = labelHeight.ceilToDouble() + 4;
-    return GlassFocus(
-      onActivate: onPressed,
-      child: labelHeight > height
-          ? SizedBox(height: scaledHeight, child: button)
-          : button,
+  }
+}
+
+class OsmiumSwitch extends StatelessWidget {
+  const OsmiumSwitch({super.key, required this.value, required this.onChanged});
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+  @override
+  Widget build(BuildContext context) {
+    final dark = OsmiumMacTheme.isDark(context);
+    final ink = OsmiumMacTheme.secondaryText(context);
+    return Semantics(
+      toggled: value,
+      enabled: onChanged != null,
+      child: GlassPressable(
+        onPressed: onChanged == null ? null : () => onChanged!(!value),
+        builder: (context, hovered, pressed) => AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          width: 40,
+          height: 20,
+          padding: const EdgeInsets.symmetric(horizontal: 3),
+          alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+          decoration: BoxDecoration(
+            color: value
+                ? OsmiumMacTheme.brand(context)
+                : ink.withValues(alpha: hovered ? 0.13 : 0.04),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: value ? OsmiumMacTheme.brand(context) : ink,
+            ),
+          ),
+          child: Container(
+            width: pressed ? 16 : 12,
+            height: 12,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(6),
+              color: !value
+                  ? ink
+                  : dark
+                  ? const Color(0xff111111)
+                  : const Color(0xffffffff),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -81,7 +177,7 @@ class OsmiumToolbarButton extends StatelessWidget {
 
 /// Shared control height so fields and buttons in one row line up (Windows
 /// uses 36–38 for inputs and their action buttons).
-const double kOsmiumControlHeight = 34;
+const double kOsmiumControlHeight = 36;
 
 /// Single-line text field at [kOsmiumControlHeight], with an optional
 /// show/hide toggle for secrets.
@@ -131,16 +227,28 @@ class _OsmiumFieldState extends State<OsmiumField> {
   Widget build(BuildContext context) {
     final t = GlassTheme.of(context);
     final focused = _focus.hasFocus;
+    final body = MacosTheme.of(context).typography.body;
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: kOsmiumControlHeight),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: t.fieldFill,
-          borderRadius: BorderRadius.circular(7),
+          color: OsmiumMacTheme.isDark(context)
+              ? const Color(0xff343434)
+              : const Color(0xffffffff),
+          borderRadius: BorderRadius.circular(6),
           border: Border.all(
-            color: focused ? t.accent : t.fieldBorder,
-            width: focused ? 1.5 : 0.8,
+            color: focused
+                ? OsmiumMacTheme.brand(context)
+                : OsmiumMacTheme.cardStroke(context),
           ),
+          boxShadow: [
+            BoxShadow(
+              color: focused
+                  ? OsmiumMacTheme.brand(context)
+                  : OsmiumMacTheme.tertiaryText(context),
+              offset: Offset(0, focused ? 1.5 : 0.8),
+            ),
+          ],
         ),
         child: Row(
           children: [
@@ -155,13 +263,13 @@ class _OsmiumFieldState extends State<OsmiumField> {
                 onChanged: widget.onChanged,
                 inputFormatters: widget.inputFormatters,
                 obscureText: _obscure,
-                cursorColor: t.accent,
+                cursorColor: OsmiumMacTheme.brand(context),
                 cursorWidth: 1.5,
                 style: widget.enabled
-                    ? t.body
-                    : t.body.copyWith(color: t.tertiaryLabel),
-                strutStyle: OsmiumTypography.strut(t.body),
-                placeholderStyle: t.body.copyWith(color: t.tertiaryLabel),
+                    ? body
+                    : body.copyWith(color: t.tertiaryLabel),
+                strutStyle: OsmiumTypography.strut(body),
+                placeholderStyle: body.copyWith(color: t.tertiaryLabel),
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 // Empty (non-null) decoration: a null one paints a grey band when disabled.
                 decoration: const BoxDecoration(),
@@ -372,14 +480,14 @@ class SwitchRow extends StatelessWidget {
         onActivate: onChanged == null ? null : () => onChanged!(!value),
         child: Semantics(
           label: title,
-          child: GlassSwitch(value: value, onChanged: onChanged),
+          child: OsmiumSwitch(value: value, onChanged: onChanged),
         ),
       ),
     );
   }
 }
 
-/// [SettingsRow] with a [MacosPopupButton] over [options].
+/// [SettingsRow] with an [OsmiumDropdown] over [options].
 class PopupRow<T> extends StatelessWidget {
   const PopupRow({
     super.key,
@@ -405,16 +513,57 @@ class PopupRow<T> extends StatelessWidget {
       icon: icon,
       caption: caption,
       enabled: onChanged != null,
-      trailing: MacosPopupButton<T>(
-        value: options.containsKey(value) ? value : null,
-        onChanged: onChanged == null
-            ? null
-            : (v) {
-                if (v != null) onChanged!(v);
-              },
+      trailing: OsmiumDropdown<T>(
+        value: value,
+        options: options,
+        onChanged: onChanged,
+      ),
+    );
+  }
+}
+
+class OsmiumDropdown<T> extends StatelessWidget {
+  const OsmiumDropdown({
+    super.key,
+    required this.value,
+    required this.options,
+    required this.onChanged,
+  });
+  final T? value;
+  final Map<T, String> options;
+  final ValueChanged<T>? onChanged;
+  @override
+  Widget build(BuildContext context) {
+    Future<void> open() async {
+      final box = context.findRenderObject() as RenderBox;
+      final item = await showGlassMenu<T>(
+        context,
+        anchor: box.localToGlobal(Offset.zero) & box.size,
         items: [
-          for (final e in options.entries)
-            MacosPopupMenuItem<T>(value: e.key, child: OsmiumText(e.value)),
+          for (final entry in options.entries)
+            GlassMenuItem(value: entry.key, label: entry.value),
+        ],
+        selected: value,
+        hasSelection: options.containsKey(value),
+      );
+      if (context.mounted && item != null) onChanged?.call(item.value);
+    }
+
+    return OsmiumButton(
+      secondary: true,
+      onPressed: onChanged == null ? null : open,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 12,
+        children: [
+          Flexible(
+            child: OsmiumText(
+              options[value] ?? '—',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const Icon(CupertinoIcons.chevron_down, size: 12),
         ],
       ),
     );

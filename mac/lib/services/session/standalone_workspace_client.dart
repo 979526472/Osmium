@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../../core/strings.dart';
 import 'aux_channel.dart';
 import 'workspace_file_sink.dart';
 import 'workspace_partial.dart';
@@ -85,7 +86,7 @@ class StandaloneWorkspaceClient {
     String operation,
     Map<String, Object> fields,
   ) async {
-    if (_closed) throw const FileSystemException('文件通道已断开');
+    if (_closed) throw FileSystemException(appStrings.fileChannelDisconnected);
     final reply = _replies[id] = Completer<Map<String, dynamic>>();
     final payload = Uint8List.fromList(
       utf8.encode(jsonEncode({'id': id, 'op': operation, ...fields})),
@@ -101,14 +102,14 @@ class StandaloneWorkspaceClient {
       final data = await reply.future.timeout(const Duration(seconds: 20));
       if (data['error'] case final String code) {
         throw FileSystemException(switch (code) {
-          'denied' => '目标设备未授权此操作',
-          'volume' => '目标磁盘不支持安全保存文件，请选择其它磁盘',
-          'directoryChanged' => '远程目录已改变或列表已过期，请刷新',
-          'limit' => '远程文件列表已达显示上限',
-          'source' || 'changed' => '源文件已经改变，请刷新后重试',
-          'busy' => '目标设备正在处理其它文件',
-          'disconnected' => '文件通道已断开',
-          _ => '目标设备无法处理这个文件路径',
+          'denied' => appStrings.theTargetDeviceDidNotAuthorizeThisAction,
+          'volume' => appStrings.unsafeDestinationVolume,
+          'directoryChanged' => appStrings.directoryListingExpired,
+          'limit' => appStrings.remoteFileLimitReached,
+          'source' || 'changed' => appStrings.sourceFileChangedRefreshAndTryAgain,
+          'busy' => appStrings.theDeviceIsBusyWithAnotherFile,
+          'disconnected' => appStrings.fileChannelDisconnected,
+          _ => appStrings.thisDeviceCannotHandleTheFilePath,
         });
       }
       return data;
@@ -134,7 +135,7 @@ class StandaloneWorkspaceClient {
     final parent = page['parent'];
     final items = page['entries'];
     final next = page['next'];
-    const changed = FileSystemException('远程目录已改变或列表无效，请刷新');
+    final changed = FileSystemException(appStrings.refreshRemoteFolderHint);
     if (directory is! String ||
         !_absoluteWorkspacePath(directory) ||
         (parent != null &&
@@ -186,13 +187,13 @@ class StandaloneWorkspaceClient {
   Future<void> upload(File source, String path, {String? ticket, int? expectedSize}) async {
     if (await FileSystemEntity.type(source.path, followLinks: false) !=
         FileSystemEntityType.file) {
-      throw const FileSystemException('只能上传普通文件');
+      throw FileSystemException(appStrings.onlyRegularFilesCanBeUploaded);
     }
     RandomAccessFile? file = await source.open();
     try {
       final size = await file.length();
       final id = _next();
-      if (expectedSize != null && size != expectedSize) throw const FileSystemException('源文件已改变');
+      if (expectedSize != null && size != expectedSize) throw FileSystemException(appStrings.sourceFileChanged);
       final reply = await _request(id, 'upload', {
         'path': path, 'size': size, 'ticket': ?ticket,
       });
@@ -201,7 +202,7 @@ class StandaloneWorkspaceClient {
       // AUX owns the descriptor after this call.
       file = null;
       if (!await _aux.sendWorkspaceFile(selected, size - start, id, () => !_closed)) {
-        throw const FileSystemException('上传未完成');
+        throw FileSystemException(appStrings.uploadIncomplete);
       }
     } finally {
       await file?.close();
@@ -210,13 +211,13 @@ class StandaloneWorkspaceClient {
 
   Future<void> download(String path, int size, File target, {String? ticket}) async {
     final root = await target.parent.resolveSymbolicLinks();
-    if (_closed) throw const FileSystemException('文件通道已断开');
+    if (_closed) throw FileSystemException(appStrings.fileChannelDisconnected);
     if (!WorkspaceFileSink.canPublish(target.path)) {
-      throw const FileSystemException('本机磁盘不支持安全保存文件，请选择其它磁盘');
+      throw FileSystemException(appStrings.unsafeFileDestination);
     }
     final id = _next();
     final resume = await WorkspacePartial.inspect(ticket, target.path, size);
-    if (_closed) throw const FileSystemException('文件通道已断开');
+    if (_closed) throw FileSystemException(appStrings.fileChannelDisconnected);
     final job = _downloads[id] = _Download(size, target, root, ticket, resume.start);
     try {
       await _request(id, 'download', {
@@ -229,7 +230,7 @@ class StandaloneWorkspaceClient {
             onTimeout: () => false,
           ) ||
           !await job.done.future) {
-        throw const FileSystemException('下载未完成或目标文件已存在');
+        throw FileSystemException(appStrings.downloadIncompleteOrFileAlreadyExists);
       }
     } finally {
       await job.abort();
@@ -247,13 +248,13 @@ class StandaloneWorkspaceClient {
       if (job.target.parent.resolveSymbolicLinksSync() != job.root ||
           FileSystemEntity.typeSync(job.target.path, followLinks: false) !=
               FileSystemEntityType.notFound) {
-        throw const FileSystemException('目标文件已存在或目录已改变');
+        throw FileSystemException(appStrings.destinationExistsOrFolderChanged);
       }
       final sink = job.sink = WorkspaceFileSink(
         job.target.path,
         () {
           if (job.target.parent.resolveSymbolicLinksSync() != job.root) {
-            throw const FileSystemException('目标目录已改变');
+            throw FileSystemException(appStrings.destinationFolderChanged);
           }
         },
         () => !_closed && identical(_downloads[id], job),

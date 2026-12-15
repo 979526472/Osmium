@@ -362,6 +362,8 @@ class PlatformBridge {
   Future<Map<Object?, Object?>?> desktopOptions() =>
       _invoke<Map<Object?, Object?>>('desktopOptions');
 
+  Future<void> setEnglish(bool enabled) => _invoke<void>('setEnglish', {'enabled':enabled});
+
   Future<bool> setMenuBarEnabled(bool enabled) async =>
       await _invoke<bool>('setMenuBarEnabled', {'enabled': enabled}) ?? false;
 

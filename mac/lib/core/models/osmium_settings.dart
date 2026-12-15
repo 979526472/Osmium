@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
+import '../strings.dart';
 import 'gamepad_mapping.dart';
+import 'port_rule.dart';
 
 import '../constants/osmium_constants.dart';
 import '../input/hid_key_map.dart';
@@ -99,6 +101,7 @@ class OsmiumSettings {
     this.hostRememberAuthorization = false,
     this.hostAllowRemotePower = false,
     this.osdLevel = OsdLevel.compact,
+    this.languagePreference = AppLanguage.system,
     this.themePreference = ThemePreference.system,
     this.sharedClipboardEnabled = true,
     this.clipboardInlineLimitMiB = defaultClipboardInlineLimitMiB,
@@ -119,6 +122,8 @@ class OsmiumSettings {
     this.gamepadProfiles = const {},
     this.keepAwake = true,
     this.connectionWarnings = true,
+    this.portRules = const [],
+    this.showLocalDeviceInSidebar = true,
     this.showSidebarDevices = true,
     this.hiddenSidebarDeviceIds = const [],
     this.unlockBitrate = false,
@@ -151,7 +156,10 @@ class OsmiumSettings {
   final VideoCodecPref codecPref;
 
   OsmiumSettings get forDecoder {
-    final size = OsmiumConstants.fitDecoderResolution(desiredWidth, desiredHeight);
+    final size = OsmiumConstants.fitDecoderResolution(
+      desiredWidth,
+      desiredHeight,
+    );
     if (size == (desiredWidth, desiredHeight)) return this;
     return copyWith(desiredWidth: size.$1, desiredHeight: size.$2);
   }
@@ -250,10 +258,12 @@ class OsmiumSettings {
   ];
   final bool hostAllowClipboard;
   final bool hostAllowQuickLaunch;
+
   /// Reuse a portal grant when the user next enables hosting.
   final bool hostRememberAuthorization;
   final bool hostAllowRemotePower;
   final OsdLevel osdLevel;
+  final AppLanguage languagePreference;
   final ThemePreference themePreference;
   final bool sharedClipboardEnabled;
   final int clipboardInlineLimitMiB;
@@ -284,6 +294,8 @@ class OsmiumSettings {
 
   final bool keepAwake;
   final bool connectionWarnings;
+  final List<PortRule> portRules;
+  final bool showLocalDeviceInSidebar;
   final bool showSidebarDevices;
   final List<String> hiddenSidebarDeviceIds;
 
@@ -361,6 +373,7 @@ class OsmiumSettings {
     bool? hostRememberAuthorization,
     bool? hostAllowRemotePower,
     OsdLevel? osdLevel,
+    AppLanguage? languagePreference,
     ThemePreference? themePreference,
     bool? sharedClipboardEnabled,
     int? clipboardInlineLimitMiB,
@@ -381,6 +394,8 @@ class OsmiumSettings {
     Map<String, Map<String, String>>? gamepadProfiles,
     bool? keepAwake,
     bool? connectionWarnings,
+    List<PortRule>? portRules,
+    bool? showLocalDeviceInSidebar,
     bool? showSidebarDevices,
     List<String>? hiddenSidebarDeviceIds,
     bool? unlockBitrate,
@@ -435,22 +450,26 @@ class OsmiumSettings {
       hostCaptureCursor: hostCaptureCursor ?? this.hostCaptureCursor,
       hostAllowInputControl:
           hostAllowInputControl ?? this.hostAllowInputControl,
-      hostAllowFileTransfer: hostAllowFileTransfer ?? this.hostAllowFileTransfer,
+      hostAllowFileTransfer:
+          hostAllowFileTransfer ?? this.hostAllowFileTransfer,
       standaloneFileTransferEnabled:
           standaloneFileTransferEnabled ?? this.standaloneFileTransferEnabled,
       standaloneFileTransferExplicit: standaloneFileTransferEnabled == false
           ? false
-          : standaloneFileTransferExplicit ?? this.standaloneFileTransferExplicit,
+          : standaloneFileTransferExplicit ??
+                this.standaloneFileTransferExplicit,
       standaloneFileTransferRoot:
           standaloneFileTransferRoot ?? this.standaloneFileTransferRoot,
       standaloneFileTransferExtraRoots:
-          standaloneFileTransferExtraRoots ?? this.standaloneFileTransferExtraRoots,
+          standaloneFileTransferExtraRoots ??
+          this.standaloneFileTransferExtraRoots,
       hostAllowClipboard: hostAllowClipboard ?? this.hostAllowClipboard,
       hostAllowQuickLaunch: hostAllowQuickLaunch ?? this.hostAllowQuickLaunch,
       hostRememberAuthorization:
           hostRememberAuthorization ?? this.hostRememberAuthorization,
       hostAllowRemotePower: hostAllowRemotePower ?? this.hostAllowRemotePower,
       osdLevel: osdLevel ?? this.osdLevel,
+      languagePreference: languagePreference ?? this.languagePreference,
       themePreference: themePreference ?? this.themePreference,
       sharedClipboardEnabled:
           sharedClipboardEnabled ?? this.sharedClipboardEnabled,
@@ -460,7 +479,8 @@ class OsmiumSettings {
       fileTransferDirection:
           fileTransferDirection ?? this.fileTransferDirection,
       sessionWindowMode: sessionWindowMode ?? this.sessionWindowMode,
-      confirmCloseSessionWindow: confirmCloseSessionWindow ?? this.confirmCloseSessionWindow,
+      confirmCloseSessionWindow:
+          confirmCloseSessionWindow ?? this.confirmCloseSessionWindow,
       commandKeyMapping: commandKeyMapping ?? this.commandKeyMapping,
       captureSystemKeys: captureSystemKeys ?? this.captureSystemKeys,
       absoluteMouse: absoluteMouse ?? this.absoluteMouse,
@@ -474,6 +494,9 @@ class OsmiumSettings {
       gamepadProfiles: gamepadProfiles ?? this.gamepadProfiles,
       keepAwake: keepAwake ?? this.keepAwake,
       connectionWarnings: connectionWarnings ?? this.connectionWarnings,
+      portRules: portRules ?? this.portRules,
+      showLocalDeviceInSidebar:
+          showLocalDeviceInSidebar ?? this.showLocalDeviceInSidebar,
       showSidebarDevices: showSidebarDevices ?? this.showSidebarDevices,
       hiddenSidebarDeviceIds:
           hiddenSidebarDeviceIds ?? this.hiddenSidebarDeviceIds,
@@ -499,7 +522,8 @@ class OsmiumSettings {
       hostFlashDockOnConnect:
           hostFlashDockOnConnect ?? this.hostFlashDockOnConnect,
       allowCaptureSettingsWhileControlled:
-          allowCaptureSettingsWhileControlled ?? this.allowCaptureSettingsWhileControlled,
+          allowCaptureSettingsWhileControlled ??
+          this.allowCaptureSettingsWhileControlled,
       hostLockWindowDuringRemote:
           hostLockWindowDuringRemote ?? this.hostLockWindowDuringRemote,
       hostLockScreenAfterSession:
@@ -543,6 +567,7 @@ class OsmiumSettings {
     'hostRememberAuthorization': hostRememberAuthorization,
     'hostAllowRemotePower': hostAllowRemotePower,
     'osdLevel': osdLevel.index,
+    'languagePreference': languagePreference.name,
     'themePreference': themePreference.index,
     'sharedClipboardEnabled': sharedClipboardEnabled,
     'clipboardInlineLimitMiB': clipboardInlineLimitMiB,
@@ -563,6 +588,8 @@ class OsmiumSettings {
     'gamepadProfiles': gamepadProfiles,
     'keepAwake': keepAwake,
     'connectionWarnings': connectionWarnings,
+    'portRules': [for (final rule in portRules) rule.toJson()],
+    'showLocalDeviceInSidebar': showLocalDeviceInSidebar,
     'showSidebarDevices': showSidebarDevices,
     'hiddenSidebarDeviceIds': hiddenSidebarDeviceIds,
     'unlockBitrate': unlockBitrate,
@@ -615,8 +642,9 @@ class OsmiumSettings {
       enableEncryption: json['enableEncryption'] != false,
       relayOnly: json['relayOnly'] == true,
       conservativeNatPunch: json['conservativeNatPunch'] == true,
-      signalingServerOverride:
-          (json['signalingServerOverride'] ?? '').toString().trim(),
+      signalingServerOverride: (json['signalingServerOverride'] ?? '')
+          .toString()
+          .trim(),
       udpVideoMtu: (json['udpVideoMtu'] as num?)?.toInt() ?? 0,
       muteOnFocusLoss: json['muteOnFocusLoss'] == true,
       muteHostSpeakers: json['muteHostSpeakers'] == true,
@@ -626,31 +654,39 @@ class OsmiumSettings {
       requireApprovalDialog: json['requireApprovalDialog'] == true,
       useFixedAccessCode: json['useFixedAccessCode'] == true,
       allowRemoteControl: json['allowRemoteControl'] != false,
-      hostViewOnlyApproved: json['allowRemoteControl'] == true &&
+      hostViewOnlyApproved:
+          json['allowRemoteControl'] == true &&
           json['hostViewOnlyApproved'] == true,
       hostCaptureAudio: json['hostCaptureAudio'] != false,
       hostCaptureCursor: json['hostCaptureCursor'] != false,
       hostAllowInputControl: json['hostAllowInputControl'] != false,
       hostAllowFileTransfer: json['hostAllowFileTransfer'] != false,
-      standaloneFileTransferEnabled: json['standaloneFileTransferEnabled'] != false,
+      standaloneFileTransferEnabled:
+          json['standaloneFileTransferEnabled'] != false,
       standaloneFileTransferExplicit:
           json['standaloneFileTransferEnabled'] == true &&
           json['standaloneFileTransferExplicit'] == true,
       standaloneFileTransferRoot: json['standaloneFileTransferRoot'] is String
-          ? json['standaloneFileTransferRoot'] as String : '',
-      standaloneFileTransferExtraRoots: (json['standaloneFileTransferExtraRoots'] is List
-              ? json['standaloneFileTransferExtraRoots'] as List
-              : const [])
-          .whereType<String>()
-          .where((path) => path.startsWith('/') &&
-              path != json['standaloneFileTransferRoot'])
-          .toSet()
-          .toList(growable: false),
+          ? json['standaloneFileTransferRoot'] as String
+          : '',
+      standaloneFileTransferExtraRoots:
+          (json['standaloneFileTransferExtraRoots'] is List
+                  ? json['standaloneFileTransferExtraRoots'] as List
+                  : const [])
+              .whereType<String>()
+              .where(
+                (path) =>
+                    path.startsWith('/') &&
+                    path != json['standaloneFileTransferRoot'],
+              )
+              .toSet()
+              .toList(growable: false),
       hostAllowClipboard: json['hostAllowClipboard'] == true,
       hostAllowQuickLaunch: json['hostAllowQuickLaunch'] == true,
       hostRememberAuthorization: json['hostRememberAuthorization'] == true,
       hostAllowRemotePower: json['hostAllowRemotePower'] == true,
       osdLevel: enumAt(OsdLevel.values, json['osdLevel'], OsdLevel.compact),
+      languagePreference: AppLanguage.parse(json['languagePreference']),
       themePreference: enumAt(
         ThemePreference.values,
         json['themePreference'],
@@ -697,6 +733,12 @@ class OsmiumSettings {
       },
       keepAwake: json['keepAwake'] != false,
       connectionWarnings: json['connectionWarnings'] != false,
+      portRules:
+          (json['portRules'] is List ? json['portRules'] as List : const [])
+              .map(PortRule.parse)
+              .whereType<PortRule>()
+              .toList(),
+      showLocalDeviceInSidebar: json['showLocalDeviceInSidebar'] != false,
       showSidebarDevices: json['showSidebarDevices'] != false,
       hiddenSidebarDeviceIds:
           (json['hiddenSidebarDeviceIds'] as List<dynamic>? ?? const [])

@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/strings.dart';
 import '../core/constants/osmium_constants.dart';
 import '../core/models/account_models.dart';
 import '../core/models/device_identity.dart';
@@ -643,10 +644,10 @@ class AppController extends ChangeNotifier {
 
   Future<AccountApiResult<AccountSessionData>> refreshAccountProfile() async {
     if (!accountService.isLoggedIn) {
-      return const AccountApiResult(
+      return AccountApiResult(
         ok: false,
         httpStatusCode: 401,
-        message: '未登录',
+        message: appStrings.notSignedInLabel,
       );
     }
     final res = await accountService.fetchAccountStatus();
@@ -663,10 +664,10 @@ class AppController extends ChangeNotifier {
       _oauthBindings = null;
       _oauthBindingsLoading = false;
       _oauthBindingsFailed = false;
-      return const AccountApiResult(
+      return AccountApiResult(
         ok: false,
         httpStatusCode: 401,
-        message: '未登录',
+        message: appStrings.notSignedInLabel,
       );
     }
     final generation = _accountGeneration;
@@ -1068,45 +1069,45 @@ class AppController extends ChangeNotifier {
     switch (reason.toUpperCase()) {
       case 'DIRECTORY_NOT_FOUND':
       case 'PATH_NOT_FOUND':
-        return '目标计算机上不存在该目录，请检查路径是否正确';
+        return appStrings.remoteDirectoryMissing;
       case 'BINARY_NOT_FOUND':
       case 'NO_EXECUTABLE_IN_DIR':
       case 'NOT_VALID_EXE':
       case 'INVALID_EXECUTABLE':
-        return '目标目录中未找到有效的可执行二进制文件';
+        return appStrings.launchTargetNotFound;
       case 'PROCESS_EXITED_EARLY':
-        return '程序启动后已提前退出，未检测到前台窗口';
+        return appStrings.launchExitedEarly;
       case 'FOREGROUND_TIMEOUT':
       case 'LAUNCH_TIMEOUT':
-        return '等待程序窗口抵达前台超时，请检查目标计算机状态';
+        return appStrings.launchWindowTimeout;
       case 'HOST_BUSY':
-        return '目标计算机当前正在进行其他远程会话，请稍后再试';
+        return appStrings.targetSessionBusy;
       case 'ACCESS_DENIED':
-        return '无权访问目标计算机上的该目录';
+        return appStrings.accessDeniedWhileReadingTheTargetFolder;
     }
     switch (code) {
       case OsmiumErrorCode.deviceOffline:
-        return '目标计算机当前离线，无法校验并启动程序';
+        return appStrings.targetComputerIsCurrentlyOffline;
       case OsmiumErrorCode.forbidden:
-        return '目标设备不属于当前登录账户，无法操作';
+        return appStrings.targetComputerDoesNotBelongToYourAccount;
       case OsmiumErrorCode.quickLaunchDisabled:
-        return '目标计算机未开启快速启动功能';
+        return appStrings.quickLaunchIsDisabledOnTheTargetComputer;
       case OsmiumErrorCode.remoteDisabled:
-        return '目标计算机未允许远程控制';
+        return appStrings.remoteControlDisabled;
       case OsmiumErrorCode.quickLaunchNotFound:
-        return '目标目录中未找到有效的可执行二进制文件';
+        return appStrings.launchTargetNotFound;
       case OsmiumErrorCode.selfConnect:
-        return '无法对当前设备发起远程控制';
+        return appStrings.youCanTStartARemoteSessionOnThisDevice;
       case OsmiumErrorCode.reverseSession:
         return reverseSessionMessage;
       case OsmiumErrorCode.accountLocked:
-        return '账号已锁定，请先解锁';
+        return appStrings.theAccountIsLockedUnlockItFirst;
       case OsmiumErrorCode.accountAuthRequired:
-        return '请先登录同一账户后再使用快速启动';
+        return appStrings.quickLaunchSignIn;
       case OsmiumErrorCode.rateLimited:
-        return '操作过于频繁，请稍后再试';
+        return appStrings.tooManyAttemptsTryAgainLater;
     }
-    return '启动失败，请检查网络与目标计算机状态后重试';
+    return appStrings.quickLaunchFailed;
   }
 
   Future<({bool ok, String message, String deviceName, bool cancelled})>
@@ -1118,7 +1119,7 @@ class AppController extends ChangeNotifier {
     if (!accountService.isLoggedIn) {
       return (
         ok: false,
-        message: '请先登录同一账户后再使用快速启动',
+        message: appStrings.quickLaunchSignIn,
         deviceName: app.deviceName,
         cancelled: false,
       );
@@ -1126,7 +1127,7 @@ class AppController extends ChangeNotifier {
     if (_signalingState != SignalingConnectionState.connected) {
       return (
         ok: false,
-        message: '尚未连接到信令服务器，请稍候重试',
+        message: appStrings.notConnectedToSignalingYetTryAgainShortly,
         deviceName: app.deviceName,
         cancelled: false,
       );
@@ -1146,7 +1147,7 @@ class AppController extends ChangeNotifier {
     if (peer == null) {
       return (
         ok: false,
-        message: '目标设备不属于当前登录账户，无法操作',
+        message: appStrings.targetComputerDoesNotBelongToYourAccount,
         deviceName: displayName,
         cancelled: false,
       );
@@ -1154,7 +1155,7 @@ class AppController extends ChangeNotifier {
     if (!peer.isOnline) {
       return (
         ok: false,
-        message: '目标计算机当前离线，无法校验并启动程序',
+        message: appStrings.targetComputerIsCurrentlyOffline,
         deviceName: displayName,
         cancelled: false,
       );
@@ -1162,7 +1163,7 @@ class AppController extends ChangeNotifier {
     if (!peer.allowQuickLaunch) {
       return (
         ok: false,
-        message: '目标计算机未开启快速启动功能',
+        message: appStrings.quickLaunchIsDisabledOnTheTargetComputer,
         deviceName: displayName,
         cancelled: false,
       );
@@ -1170,7 +1171,7 @@ class AppController extends ChangeNotifier {
     if (!peer.allowRemote) {
       return (
         ok: false,
-        message: '目标计算机未允许远程控制',
+        message: appStrings.remoteControlDisabled,
         deviceName: displayName,
         cancelled: false,
       );
@@ -1178,13 +1179,13 @@ class AppController extends ChangeNotifier {
     if (peer.isBeingControlled) {
       return (
         ok: false,
-        message: '目标计算机当前正在进行其他远程会话，请稍后再试',
+        message: appStrings.targetSessionBusy,
         deviceName: displayName,
         cancelled: false,
       );
     }
 
-    onStage('正在校验目标设备在线状态、权限与程序目录…');
+    onStage(appStrings.launchVerifying);
 
     final rnd = Random.secure();
     final reqId =
@@ -1195,7 +1196,7 @@ class AppController extends ChangeNotifier {
     sub = signaling.quickLaunchStartResponseStream.listen((evt) {
       if (evt.requestId != reqId) return;
       if (evt.status.toLowerCase() == 'launching') {
-        onStage('校验通过，正在启动程序并等待窗口抵达前台…');
+        onStage(appStrings.launchWaitingForWindow);
         return;
       }
       if (!completer.isCompleted) {
@@ -1246,7 +1247,7 @@ class AppController extends ChangeNotifier {
       if (!sent) {
         return (
           ok: false,
-          message: '信令连接不可用，请稍后重试',
+          message: appStrings.signalingIsnTAvailableTryAgainShortly,
           deviceName: displayName,
           cancelled: false,
         );
@@ -1262,7 +1263,7 @@ class AppController extends ChangeNotifier {
         );
       }
       if (evt.ok && evt.status.toLowerCase() == 'ready') {
-        onStage('程序窗口已抵达前台，正在启动远程控制…');
+        onStage(appStrings.appReadyForRemoteControl);
         return (
           ok: true,
           message: '',
@@ -1390,16 +1391,16 @@ class AppController extends ChangeNotifier {
   ) async {
     final normAction = action.trim().toLowerCase();
     if (!accountService.isLoggedIn) {
-      return (ok: false, message: '请先登录同一账户后再执行远程电源操作');
+      return (ok: false, message: appStrings.remotePowerSignIn);
     }
     if (!isProfileComplete) {
       return (
         ok: false,
-        message: '为了保障设备安全，请先在「我的」中绑定邮箱并设置登录密码，完成后即可使用远程开关机功能',
+        message: appStrings.secureAccountHint,
       );
     }
     if (!device.isComputerDevice) {
-      return (ok: false, message: '仅支持对同账户电脑设备执行远程电源操作');
+      return (ok: false, message: appStrings.remotePowerSameAccount);
     }
 
     final res = await accountService.sendDevicePowerCommand(
@@ -1409,7 +1410,7 @@ class AppController extends ChangeNotifier {
     if (!res.ok || res.data == null) {
       return (
         ok: false,
-        message: res.message.isNotEmpty ? res.message : '远程电源操作失败',
+        message: res.message.isNotEmpty ? res.message : appStrings.remotePowerActionFailed,
       );
     }
 
@@ -1417,7 +1418,7 @@ class AppController extends ChangeNotifier {
     final name = device.displayName;
     if (normAction == 'wake') {
       if (data.alreadyOnline) {
-        return (ok: true, message: '「$name」当前已处于在线状态，无需唤醒。');
+        return (ok: true, message: appStrings.wakeAlreadyOnline(name));
       }
       final macs = data.wolMacs.isNotEmpty ? data.wolMacs : device.wolMacs;
       final broadcasts = data.wolBroadcasts.isNotEmpty
@@ -1435,22 +1436,22 @@ class AppController extends ChangeNotifier {
         return (
           ok: true,
           message:
-              '已向「$name」发送远程开机信号（通过本机局域网及${data.relayedCount}台在线设备协助唤醒），请等待15-60秒。',
+              appStrings.wakeViaPeers(name, data.relayedCount),
         );
       }
       return (
         ok: true,
-        message: '已通过本机局域网向「$name」发送远程开机信号。若不在同一Wi-Fi/局域网，需目标局域网内有同账号在线电脑协助唤醒。',
+        message: appStrings.wakeViaLan(name),
       );
     }
 
     if (normAction == 'restart') {
       final delay = data.delaySeconds > 0 ? data.delaySeconds : 3;
-      return (ok: true, message: '已向「$name」发送远程重启指令，目标电脑将在约$delay秒后重启。');
+      return (ok: true, message: appStrings.restartCommandSent(name, delay));
     }
 
     final delay = data.delaySeconds > 0 ? data.delaySeconds : 3;
-    return (ok: true, message: '已向「$name」发送远程关机指令，目标电脑将在约$delay秒后关机。');
+    return (ok: true, message: appStrings.shutdownCommandSent(name, delay));
   }
 
   Future<void> recordConnectionHistory({

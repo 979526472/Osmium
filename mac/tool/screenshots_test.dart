@@ -1,5 +1,12 @@
+import 'package:osmium_mac/core/strings.dart';
+import 'package:osmium_mac/ui/shell/window_language.dart';
+
 // Renders the main pages with demo data: flutter test tool/screenshots_test.dart
 import 'dart:async';
+
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -10,6 +17,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:osmium_mac/app.dart';
+import 'package:osmium_mac/ui/shell/mac_shell.dart';
+import 'package:osmium_mac/ui/files/standalone_file_page.dart';
 import 'package:osmium_mac/core/models/account_models.dart';
 import 'package:osmium_mac/core/models/device_identity.dart';
 import 'package:osmium_mac/core/models/host_status.dart';
@@ -231,10 +240,17 @@ class _DemoApp extends AppController {
     required super.signaling,
     required this.loggedIn,
     this.dark = false,
+    required this.language,
   }) : super(settingsRepo: SettingsRepository(), platformBridge: _bridge);
 
   final bool loggedIn;
   final bool dark;
+  AppLanguage language;
+  @override
+  Future<void> updateSettings(OsmiumSettings next) async {
+    language = next.languagePreference;
+    notifyListeners();
+  }
 
   /// Quick-launch outcome; null keeps the progress dialog spinning.
   _LaunchResult? launchResult;
@@ -276,7 +292,8 @@ class _DemoApp extends AppController {
 
   @override
   OsmiumSettings get settings => OsmiumSettings(
-    themePreference: dark ? ThemePreference.dark : ThemePreference.system,
+    languagePreference: language,
+    themePreference: dark ? ThemePreference.dark : ThemePreference.light,
   );
 
   @override
@@ -382,16 +399,28 @@ class _DemoApp extends AppController {
 }
 
 Future<void> _loadFonts() async {
-  final cjk = File(r'C:\Windows\Fonts\msyh.ttc').readAsBytesSync();
+  final cjk = await rootBundle.load('assets/fonts/zh-cn-l.ttf');
   for (final family in [
     '.AppleSystemUIFont',
     'Roboto',
     'CupertinoSystemText',
     'CupertinoSystemDisplay',
+    'monospace',
+    'Ahem',
   ]) {
-    await (FontLoader(
-      family,
-    )..addFont(Future.value(ByteData.sublistView(cjk)))).load();
+    final loader = FontLoader(family);
+    if (Platform.isMacOS) {
+      for (final face in ['Arial', 'Arial Bold']) {
+        final file = File('/System/Library/Fonts/Supplemental/$face.ttf');
+        if (file.existsSync()) {
+          loader.addFont(
+            Future.value(ByteData.sublistView(file.readAsBytesSync())),
+          );
+        }
+      }
+    }
+    loader.addFont(Future.value(cjk));
+    await loader.load();
   }
   final manifest =
       jsonDecode(await rootBundle.loadString('FontManifest.json')) as List;
@@ -405,60 +434,130 @@ Future<void> _loadFonts() async {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   const out = 'build/screenshots';
   setUpAll(() async {
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
     await _loadFonts();
     Directory(out).createSync(recursive: true);
   });
 
-  final pages = <(String, String?, bool)>[
+  final pages = <(String, List<String> Function()?, bool)>[
     ('1_local', null, true),
-    ('2_peer', 'Studio PC', true),
-    ('2b_peer_offline', 'Office Laptop', true),
-    ('2c_peer_controlled', '● Living Room', true),
-    ('3_connect', '开始协助', true),
-    ('4_quick_launch', '快速启动', true),
-    ('5_gamepad', '手柄映射', true),
-    ('6_account', 'Demo', true),
-    ('6b_account_devices', 'Demo>已登录设备', true),
-    ('6c_account_signed_out', '账户管理', false),
-    ('6d_account_register', '账户管理>注册新账户', false),
-    ('7_settings', '设置', true),
-    ('7b_settings_security', '设置>采集与安全', true),
-    ('7c_settings_power', '设置>远程开关机', true),
-    ('7d_settings_video', '设置>画面', true),
-    ('7e_settings_input', '设置>音频与输入', true),
-    ('7f_settings_network', '设置>网络', true),
-    ('7g_settings_devices', '设置>设备管理', true),
-    ('7h_settings_about', '设置>关于', true),
-    ('8_connect_dark', '开始协助', true),
-    ('8_quick_launch_dark', '快速启动', true),
-    ('8_gamepad_dark', '手柄映射', true),
-    ('8_account_dark', 'Demo', true),
-    ('8_settings_dark', '设置', true),
-    ('9_quick_launch_confirm', '快速启动>添加程序>Studio PC>steam.exe', true),
-    ('9_quick_launch_progress', '快速启动>Steam', true),
-    ('9_quick_launch_error', '快速启动>Steam', true),
+    ('2_peer', () => ['Studio PC'], true),
+    ('2b_peer_offline', () => ['Office Laptop'], true),
+    ('2c_peer_controlled', () => ['Living Room'], true),
+    ('3_connect', () => [appStrings.connectDevice], true),
+    ('4_quick_launch', () => [appStrings.quickLaunch], true),
+    ('5_gamepad', () => [appStrings.gamepadMapper], true),
+    ('6_account', () => ['Demo'], true),
+    ('6b_account_devices', () => ['Demo', appStrings.loggedInDevices], true),
+    ('6c_account_signed_out', () => [appStrings.account], false),
+    (
+      '6d_account_register',
+      () => [appStrings.account, appStrings.createAccount],
+      false,
+    ),
+    ('7_settings', () => [appStrings.settings], true),
+    (
+      '7b_settings_security',
+      () => [appStrings.settings, appStrings.captureSecurity],
+      true,
+    ),
+    (
+      '7c_settings_power',
+      () => [appStrings.settings, appStrings.remotePower],
+      true,
+    ),
+    ('7d_settings_video', () => [appStrings.settings, appStrings.video], true),
+    (
+      '7e_settings_input',
+      () => [appStrings.settings, appStrings.audioInput],
+      true,
+    ),
+    (
+      '7f_settings_network',
+      () => [appStrings.settings, appStrings.network],
+      true,
+    ),
+    (
+      '7g_settings_devices',
+      () => [appStrings.settings, appStrings.devices],
+      true,
+    ),
+    ('7h_settings_about', () => [appStrings.settings, appStrings.about], true),
+    ('8_connect_dark', () => [appStrings.connectDevice], true),
+    ('8_quick_launch_dark', () => [appStrings.quickLaunch], true),
+    ('8_gamepad_dark', () => [appStrings.gamepadMapper], true),
+    ('8_account_dark', () => ['Demo'], true),
+    ('8_settings_dark', () => [appStrings.settings], true),
+    (
+      '9_quick_launch_confirm',
+      () => [
+        appStrings.quickLaunch,
+        appStrings.addApp,
+        'Studio PC',
+        'steam.exe',
+      ],
+      true,
+    ),
+    ('9_quick_launch_progress', () => [appStrings.quickLaunch, 'Steam'], true),
+    ('9_quick_launch_error', () => [appStrings.quickLaunch, 'Steam'], true),
+    ('11_messages', () => [appStrings.messageCenter], true),
+    ('11_messages_empty', () => [appStrings.messageCenter], true),
+    ('11_messages_error', () => [appStrings.messageCenter], true),
+    ('16_files', null, true),
+    ('16_files_dark', null, true),
+    if (Platform.isMacOS) ...[
+      ('12_mapping', () => [appStrings.portMapping], true),
+      ('13_lan', () => [appStrings.addAndManage], true),
+    ],
+    ('14_small_gamepad', () => [appStrings.gamepadMapper], true),
+    ('14_small_account', () => ['Demo'], true),
+    ('14_small_account_out', () => [appStrings.account], false),
+    ('14_small_connect', () => [appStrings.connectDevice], false),
+    ('14_small_settings', () => [appStrings.settings], true),
+    ('14_small_quick_launch', () => [appStrings.quickLaunch], true),
+    ('14_small_peer', () => ['Studio PC'], true),
+    ('15_wide_dark', null, true),
     ('10_session', null, true),
     ('10_session_menu', null, true),
+    ('10_session_quality_menu', null, true),
   ];
-  for (final (name, tab, loggedIn) in pages) {
+  for (final (name, tab, loggedIn) in [
+    ...pages,
+    for (final (id, route, logged) in pages) ('en_$id', route, logged),
+  ]) {
     testWidgets(name, (tester) async {
-      tester.view.physicalSize = const Size(1920, 1240);
+      tester.view.physicalSize = name.contains('_small_')
+          ? const Size(1520, 1040)
+          : name.contains('_wide_')
+          ? const Size(2688, 1720)
+          : const Size(1920, 1240);
       tester.view.devicePixelRatio = 2;
       addTearDown(tester.view.reset);
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('appkit_ui_element_colors'),
+        (call) async => {'hueComponent': 0.6085324903200698},
+      );
+      final english = name.startsWith('en_');
+      windowLanguage.value = english
+          ? AppLanguage.parse('en')
+          : AppLanguage.parse('zh');
       final service = AccountService(SecureStorageService());
       final signaling = _DemoSignaling();
       final app = _DemoApp(
         accountService: service,
         signaling: signaling,
         loggedIn: loggedIn,
+        language: windowLanguage.value,
         dark: name.endsWith('dark'),
       );
-      if (name == '9_quick_launch_error') {
+      if (name.endsWith('9_quick_launch_error')) {
         app.launchResult = (
           ok: false,
-          message: '目标计算机当前离线，无法启动程序',
+          message: english ? 'The computer is offline.' : '目标计算机当前离线，无法启动程序',
           deviceName: 'Studio PC',
           cancelled: false,
         );
@@ -473,6 +572,33 @@ void main() {
             color: app.dark ? const Color(0xFF252525) : const Color(0xFFF1F1F3),
             child: ProviderScope(
               overrides: [
+                messageRequestProvider.overrideWithValue((
+                  uri,
+                  token,
+                  deleteId,
+                ) async {
+                  if (name.endsWith('11_messages_error')) {
+                    throw const FormatException();
+                  }
+                  final empty = name.endsWith('11_messages_empty');
+                  return {
+                    'ok': true,
+                    'data': {
+                      'latestId': empty ? 0 : 1,
+                      'items': [
+                        if (!empty)
+                          {
+                            'id': 1,
+                            'title': 'Osmium',
+                            'preview': english
+                                ? 'Welcome to Osmium remote assistance.'
+                                : '欢迎使用 Osmium 远程协助。',
+                            'publishedAt': _now,
+                          },
+                      ],
+                    },
+                  };
+                }),
                 appControllerProvider.overrideWith((_) => app),
                 platformBridgeProvider.overrideWithValue(_bridge),
               ],
@@ -482,18 +608,28 @@ void main() {
         ),
       );
       await tester.pump(const Duration(milliseconds: 500));
-      final steps = tab?.split('>') ?? const <String>[];
+      final steps = tab?.call() ?? const <String>[];
       for (final (i, step) in steps.indexed) {
         final targets = name.endsWith('_confirm') && i == 2
             ? find.widgetWithText(SettingsRow, step)
             : find.text(step);
+        if (i == 0 && targets.evaluate().isEmpty) {
+          await tester.drag(
+            find.byKey(const ValueKey('navigation')),
+            const Offset(0, -280),
+          );
+          await tester.pumpAndSettle();
+        }
         expect(
           targets,
           findsWidgets,
           reason: 'tap $step (browse requests: ${signaling.browseRequests})',
         );
         final target = i == 0 ? targets.first : targets.last;
-        if (i > 0) await tester.ensureVisible(target);
+        if (target.hitTestable().evaluate().isEmpty) {
+          await tester.ensureVisible(target);
+        }
+        await tester.pump();
         await tester.tap(target);
         await tester.pump();
         if (name.endsWith('_confirm')) {
@@ -501,7 +637,57 @@ void main() {
         }
         await tester.pump(const Duration(milliseconds: 800));
       }
-      if (name.startsWith('10_session')) {
+      if (name.contains('16_files')) {
+        FilePane pane(bool local) {
+          final path = local ? '/Users/demo/Documents' : 'D:/Osmium';
+          final controller = TextEditingController(text: path);
+          addTearDown(controller.dispose);
+          return FilePane(
+            title: local ? appStrings.local : 'Studio PC',
+            path: path,
+            controller: controller,
+            onEdit: (_) {},
+            entries: [
+              (
+                name: local ? 'Projects' : 'Downloads',
+                directory: true,
+                size: 0,
+              ),
+              (
+                name: local ? 'notes.txt' : 'report.pdf',
+                directory: false,
+                size: 38210,
+              ),
+            ],
+            limited: false,
+            volumes: const [],
+            selected: null,
+            onSelect: (_) {},
+            onOpen: (_) {},
+            onPath: (_) {},
+            onUp: () {},
+            transferLabel: local ? appStrings.upload : appStrings.download,
+            transfer: null,
+          );
+        }
+
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: key,
+            child: ProviderScope(
+              child: OsmiumMacApp(
+                sessionTheme: app.settings.themePreference,
+                sessionPage: FileTransferLayout(
+                  local: pane(true),
+                  remote: pane(false),
+                  status: appStrings.fileChannelConnected,
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+      if (name.contains('10_session')) {
         final nav = tester.state<NavigatorState>(find.byType(Navigator).first);
         unawaited(
           nav.push<void>(
@@ -519,26 +705,80 @@ void main() {
         );
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
-        expect(find.text('当前已锁屏'), findsOneWidget);
+        expect(find.text(appStrings.screenLocked), findsOneWidget);
         expect(find.text('2. LG HDR 4K'), findsOneWidget);
         if (name.endsWith('menu')) {
-          await tester.tap(find.text('控制中心'));
+          await tester.tap(find.text(appStrings.controlCenter));
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 500));
-          expect(find.text('画质'), findsOneWidget);
+          expect(find.text(appStrings.quality), findsOneWidget);
+          expect(find.text(appStrings.disconnectLabel), findsOneWidget);
+          if (name.endsWith('quality_menu')) {
+            await tester.tap(find.text(appStrings.quality));
+            await tester.pumpAndSettle();
+            expect(find.text(appStrings.resolution), findsOneWidget);
+            expect(find.text(appStrings.frameRateLimit), findsOneWidget);
+          }
         }
       }
+      if (name.endsWith('12_mapping')) {
+        expect(
+          tester
+              .widget<OsmiumButton>(
+                find.widgetWithText(OsmiumButton, appStrings.addRule),
+              )
+              .onPressed,
+          isNull,
+        );
+        expect(
+          find.text(appStrings.connectADeviceToAddAMapping),
+          findsOneWidget,
+        );
+      }
+      if (name == '7_settings') {
+        await tester.tap(find.text('简体中文'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('English').last);
+        await tester.pumpAndSettle();
+        expect(app.language, AppLanguage.parse('en'));
+        expect(find.text('Language'), findsOneWidget);
+        expect(find.text('Quick Launch'), findsOneWidget);
+        await tester.tap(find.text('English'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('简体中文').last);
+        await tester.pumpAndSettle();
+        expect(app.language, AppLanguage.parse('zh'));
+        expect(find.text('界面语言'), findsOneWidget);
+      }
       if (name.endsWith('_confirm')) {
-        expect(find.widgetWithText(OsmiumButton, '确认添加'), findsOneWidget);
+        expect(
+          find.widgetWithText(OsmiumButton, appStrings.confirm),
+          findsOneWidget,
+        );
         expect(find.text('3 / 3'), findsOneWidget);
       }
-      if (name.endsWith('_progress')) expect(find.text('取消连接'), findsOneWidget);
-      if (name.endsWith('_error')) expect(find.text('连接失败'), findsOneWidget);
+      if (name.endsWith('_progress')) {
+        expect(find.text(appStrings.cancelLabel), findsOneWidget);
+      }
+      if (name.endsWith('11_messages_empty')) {
+        expect(find.text(english ? 'No messages' : '暂无消息'), findsOneWidget);
+      }
+      if (name.endsWith('11_messages_error')) {
+        expect(
+          find.text(
+            english ? 'Could not load messages. Try again.' : '消息加载失败，请重试。',
+          ),
+          findsOneWidget,
+        );
+      }
+      if (name.endsWith('9_quick_launch_error')) {
+        expect(find.text(appStrings.connectionFailed), findsOneWidget);
+      }
       await tester.pump(const Duration(milliseconds: 800));
       await tester.runAsync(() async {
         final boundary =
             key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-        final image = await boundary.toImage(pixelRatio: 2);
+        final image = await boundary.toImage(pixelRatio: 1);
         final png = await image.toByteData(format: ui.ImageByteFormat.png);
         File('$out/$name.png').writeAsBytesSync(png!.buffer.asUint8List());
       });

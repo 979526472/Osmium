@@ -29,15 +29,26 @@ dependencies:
   cupertino_icons: ^2.0.0
   flutter_localizations:
     sdk: flutter
+  intl: any
   macos_glass: 0.1.4
 
 dev_dependencies:
+  shared_preferences_platform_interface: ^2.4.2
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
 
 flutter:
+  generate: true
   uses-material-design: true
 
   assets:
     - assets/images/osmium_logo.png
+
+  fonts:
+    - family: OsmiumDesktop
+      fonts:
+        - asset: assets/fonts/zh-cn-l.ttf
+    - family: OsmiumFluent
+      fonts:
+        - asset: assets/fonts/FluentSystemIcons-Regular.ttf

@@ -1,3 +1,6 @@
+import '../../core/strings.dart';
+import '../widgets/osmium_card.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -54,7 +57,10 @@ class _AvatarCropSheetState extends State<_AvatarCropSheet> {
   double _gestureStartZoom = 1.0;
   Offset _gestureStartOffset = Offset.zero;
   Offset _gestureStartFocal = Offset.zero;
-  Offset _lastDoubleTapLocal = const Offset(_viewportSize / 2, _viewportSize / 2);
+  Offset _lastDoubleTapLocal = const Offset(
+    _viewportSize / 2,
+    _viewportSize / 2,
+  );
 
   @override
   void initState() {
@@ -251,7 +257,10 @@ class _AvatarCropSheetState extends State<_AvatarCropSheet> {
       final double totalScale = _baseScale * _zoom * exportFactor;
 
       final recorder = ui.PictureRecorder();
-      final canvas = Canvas(recorder, const Rect.fromLTWH(0, 0, outSize, outSize));
+      final canvas = Canvas(
+        recorder,
+        const Rect.fromLTWH(0, 0, outSize, outSize),
+      );
       canvas.drawRect(
         const Rect.fromLTWH(0, 0, outSize, outSize),
         Paint()..color = const Color(0xFFFFFFFF),
@@ -273,9 +282,7 @@ class _AvatarCropSheetState extends State<_AvatarCropSheet> {
       final picture = recorder.endRecording();
       cropped = await picture.toImage(_exportSize, _exportSize);
       picture.dispose();
-      final byteData = await cropped.toByteData(
-        format: ui.ImageByteFormat.png,
-      );
+      final byteData = await cropped.toByteData(format: ui.ImageByteFormat.png);
       if (!mounted) return;
       final bytes = byteData?.buffer.asUint8List();
       if (bytes == null || bytes.isEmpty) {
@@ -297,20 +304,20 @@ class _AvatarCropSheetState extends State<_AvatarCropSheet> {
     final accent = OsmiumMacTheme.brand(context);
 
     return OsmiumSheet(
-      title: '裁切头像',
+      title: context.l10n.cropAvatar,
       width: 400,
       maxHeight: 580,
       actions: [
-        PushButton(
+        OsmiumButton(
           controlSize: ControlSize.large,
           secondary: true,
           onPressed: _exporting ? null : () => Navigator.of(context).pop(),
-          child: const OsmiumText('取消'),
+          child: OsmiumText(context.l10n.actionCancel),
         ),
-        PushButton(
+        OsmiumButton(
           controlSize: ControlSize.large,
           onPressed: canInteract && !_exporting ? _confirmAndExport : null,
-          child: OsmiumText(_exporting ? '处理中…' : '确认并上传'),
+          child: OsmiumText(_exporting ? context.l10n.working : context.l10n.confirmUpload),
         ),
       ],
       child: Column(
@@ -330,11 +337,11 @@ class _AvatarCropSheetState extends State<_AvatarCropSheet> {
               child: _loading
                   ? const Center(child: CupertinoActivityIndicator(radius: 12))
                   : (_decodeFailed || _image == null)
-                  ? const Center(
+                  ? Center(
                       child: Padding(
                         padding: EdgeInsets.symmetric(horizontal: 24),
                         child: OsmiumText(
-                          '无法读取所选图片，请更换其他图片重试',
+                          context.l10n.couldNotReadImageChooseADifferentImage,
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 13,
@@ -385,7 +392,7 @@ class _AvatarCropSheetState extends State<_AvatarCropSheet> {
                   min: _minZoom,
                   max: _maxZoom,
                   value: _zoom.clamp(_minZoom, _maxZoom),
-                  semanticLabel: '头像缩放',
+                  semanticLabel: context.l10n.avatarZoom,
                   onChanged: (v) {
                     if (!canInteract || _exporting) return;
                     _zoomAroundViewportPoint(
@@ -404,29 +411,29 @@ class _AvatarCropSheetState extends State<_AvatarCropSheet> {
             children: [
               Expanded(
                 child: OsmiumText(
-                  '拖动调整位置，滚轮或滑块缩放',
+                  context.l10n.dragToRepositionScrollOrSlideToZoom,
                   style: TextStyle(fontSize: 12, color: secondaryText),
                 ),
               ),
-              PushButton(
+              OsmiumButton(
                 controlSize: ControlSize.regular,
                 secondary: true,
                 onPressed: canInteract && !_exporting ? _rotateClockwise : null,
-                child: const Row(
+                child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(CupertinoIcons.rotate_right, size: 13),
                     SizedBox(width: 4),
-                    OsmiumText('旋转'),
+                    OsmiumText(context.l10n.cropAvatarRotate),
                   ],
                 ),
               ),
               const SizedBox(width: 8),
-              PushButton(
+              OsmiumButton(
                 controlSize: ControlSize.regular,
                 secondary: true,
                 onPressed: canInteract && !_exporting ? _reset : null,
-                child: const OsmiumText('重置'),
+                child: OsmiumText(context.l10n.cropAvatarReset),
               ),
             ],
           ),
@@ -483,19 +490,13 @@ class _DesktopAvatarCropPainter extends CustomPainter {
       ..fillType = PathFillType.evenOdd
       ..addRect(Offset.zero & size)
       ..addRect(cropRect);
-    canvas.drawPath(
-      outerPath,
-      Paint()..color = const Color(0xAD000000),
-    );
+    canvas.drawPath(outerPath, Paint()..color = const Color(0xAD000000));
 
     final cornerPath = Path()
       ..fillType = PathFillType.evenOdd
       ..addRect(cropRect)
       ..addOval(cropRect);
-    canvas.drawPath(
-      cornerPath,
-      Paint()..color = const Color(0x5A000000),
-    );
+    canvas.drawPath(cornerPath, Paint()..color = const Color(0x5A000000));
 
     if (showGrid) {
       final gridPaint = Paint()

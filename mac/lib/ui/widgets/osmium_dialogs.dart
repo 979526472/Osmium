@@ -1,35 +1,36 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:flutter/cupertino.dart' show showCupertinoDialog;
+import 'package:flutter/services.dart';
+
+import '../../core/strings.dart';
+import 'osmium_card.dart';
+
 import 'package:macos_ui/macos_ui.dart';
 
 import '../theme/osmium_typography.dart';
 import '../theme/osmium_mac_theme.dart';
-
-Widget _appIcon() => const Image(
-  image: AssetImage('assets/images/osmium_logo.png'),
-  width: 56,
-  height: 56,
-);
 
 /// Single-button information alert.
 Future<void> showOsmiumAlert(
   BuildContext context, {
   required String title,
   String message = '',
-  String okLabel = '好',
+  String? okLabel,
 }) {
-  return showMacosAlertDialog<void>(
+  return showCupertinoDialog<void>(
     context: context,
-    builder: (ctx) => MacosAlertDialog(
-      appIcon: _appIcon(),
-      title: OsmiumText(title),
-      message: OsmiumText(message, textAlign: TextAlign.center),
-      primaryButton: PushButton(
-        controlSize: ControlSize.large,
-        onPressed: () => Navigator.of(ctx).pop(),
-        child: OsmiumText(okLabel),
-      ),
+    builder: (ctx) => OsmiumSheet(
+      title: title,
+      width: 440,
+      actions: [
+        OsmiumButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: OsmiumText(okLabel ?? ctx.l10n.actionOk),
+        ),
+      ],
+      child: OsmiumText(message),
     ),
   );
 }
@@ -39,30 +40,30 @@ Future<bool> showOsmiumConfirm(
   BuildContext context, {
   required String title,
   String message = '',
-  String confirmLabel = '确定',
-  String cancelLabel = '取消',
+  String? confirmLabel,
+  String? cancelLabel,
   bool destructive = false,
   Future<void>? dismissOn,
 }) async {
   return showSessionAlert(
-    context: context,
     dismissOn: dismissOn,
-    builder: (ctx) => MacosAlertDialog(
-      appIcon: _appIcon(),
-      title: OsmiumText(title),
-      message: OsmiumText(message, textAlign: TextAlign.center),
-      primaryButton: PushButton(
-        controlSize: ControlSize.large,
-        color: destructive ? OsmiumMacTheme.danger : null,
-        onPressed: () => Navigator.of(ctx).pop(true),
-        child: OsmiumText(confirmLabel),
-      ),
-      secondaryButton: PushButton(
-        controlSize: ControlSize.large,
-        secondary: true,
-        onPressed: () => Navigator.of(ctx).pop(false),
-        child: OsmiumText(cancelLabel),
-      ),
+    context: context,
+    builder: (ctx) => OsmiumSheet(
+      title: title,
+      width: 460,
+      actions: [
+        OsmiumButton(
+          destructive: destructive,
+          onPressed: () => Navigator.pop(ctx, true),
+          child: OsmiumText(confirmLabel ?? ctx.l10n.actionConfirm),
+        ),
+        OsmiumButton(
+          secondary: true,
+          onPressed: () => Navigator.pop(ctx, false),
+          child: OsmiumText(cancelLabel ?? ctx.l10n.actionCancel),
+        ),
+      ],
+      child: OsmiumText(message),
     ),
   );
 }
@@ -103,7 +104,7 @@ Future<String?> showOsmiumTextInput(
   required String title,
   String initial = '',
   String placeholder = '',
-  String confirmLabel = '确定',
+  String? confirmLabel,
   int? maxLength,
   bool obscure = false,
   bool trim = true,
@@ -116,7 +117,7 @@ Future<String?> showOsmiumTextInput(
       title: title,
       initial: initial,
       placeholder: placeholder,
-      confirmLabel: confirmLabel,
+      confirmLabel: confirmLabel ?? ctx.l10n.actionConfirm,
       maxLength: maxLength,
       obscure: obscure,
       trim: trim,
@@ -179,13 +180,13 @@ class _TextInputSheetState extends State<_TextInputSheet> {
       title: widget.title,
       width: 420,
       actions: [
-        PushButton(
+        OsmiumButton(
           controlSize: ControlSize.large,
           secondary: true,
           onPressed: () => Navigator.of(context).pop(),
-          child: const OsmiumText('取消'),
+          child: OsmiumText(context.l10n.actionCancel),
         ),
-        PushButton(
+        OsmiumButton(
           controlSize: ControlSize.large,
           onPressed: _submit,
           child: OsmiumText(widget.confirmLabel),
@@ -195,19 +196,22 @@ class _TextInputSheetState extends State<_TextInputSheet> {
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: 6,
         children: [
-          MacosTextField(
+          OsmiumField(
             controller: _ctrl,
-            strutStyle: OsmiumTypography.strut(
-              MacosTheme.of(context).typography.body,
-            ),
             autofocus: true,
             placeholder: widget.placeholder,
-            maxLength: widget.maxLength,
-            obscureText: widget.obscure,
+            secret: widget.obscure,
+            inputFormatters: [
+              if (widget.maxLength != null)
+                LengthLimitingTextInputFormatter(widget.maxLength),
+            ],
             onSubmitted: (_) => _submit(),
           ),
           if (_error != null)
-            OsmiumText(_error!, style: const TextStyle(color: OsmiumMacTheme.danger)),
+            OsmiumText(
+              _error!,
+              style: const TextStyle(color: OsmiumMacTheme.danger),
+            ),
         ],
       ),
     );
@@ -237,15 +241,34 @@ class OsmiumSheet extends StatelessWidget {
     return Center(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: width, maxHeight: maxHeight),
-        child: MacosSheet(
-          insetPadding: EdgeInsets.zero,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: OsmiumMacTheme.isDark(context)
+                ? const Color(0xff2c2c2c)
+                : const Color(0xffffffff),
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: OsmiumMacTheme.cardStroke(context)),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x33000000),
+                blurRadius: 28,
+                offset: Offset(0, 8),
+              ),
+            ],
+          ),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                OsmiumText(title, style: theme.typography.title2),
+                OsmiumText(
+                  title,
+                  style: theme.typography.title2.copyWith(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
                 const SizedBox(height: 16),
                 Flexible(child: SingleChildScrollView(child: child)),
                 if (actions.isNotEmpty) ...[

@@ -16,15 +16,15 @@ class OsmiumMacTheme {
 
   /// Page content padding, matching the Windows content frame (24,16,24,20).
   static const pagePadding = EdgeInsets.fromLTRB(24, 16, 24, 20);
-  static const double pageMaxWidth = 960;
+  static const double pageMaxWidth = 1120;
   static const double cardRadius = 10;
   static const double rowMinHeight = 52;
 
   /// Window backdrop. macos_ui normally gets this from the macOS vibrancy
   /// layer; Linux has none, so the colour must be explicit or the sidebar and
   /// window chrome render on black.
-  static const windowBackdropLight = Color(0xFFF2F2F7);
-  static const windowBackdropDark = Color(0xFF1E1E1E);
+  static const windowBackdropLight = Color(0xFFF3F3F3);
+  static const windowBackdropDark = Color(0xFF202020);
 
   static MacosThemeData light() =>
       _apply(MacosThemeData.light(), brandLight, windowBackdropLight);
@@ -50,7 +50,7 @@ class OsmiumMacTheme {
         title3: apply(type.title3),
         headline: apply(type.headline),
         subheadline: apply(type.subheadline),
-        body: apply(type.body),
+        body: apply(type.body.copyWith(fontSize: 14)),
         callout: apply(type.callout),
         footnote: apply(type.footnote),
         caption1: apply(type.caption1),
@@ -66,13 +66,13 @@ class OsmiumMacTheme {
       isDark(context) ? brandDark : brandLight;
 
   static Color cardFill(BuildContext context) =>
-      isDark(context) ? const Color(0x0DFFFFFF) : const Color(0xB3FFFFFF);
+      isDark(context) ? const Color(0x0EFFFFFF) : const Color(0xFFFFFFFF);
 
   static Color cardStroke(BuildContext context) =>
-      isDark(context) ? const Color(0x1AFFFFFF) : const Color(0x14000000);
+      isDark(context) ? const Color(0x1EFFFFFF) : const Color(0x14000000);
 
   static Color divider(BuildContext context) =>
-      isDark(context) ? const Color(0x14FFFFFF) : const Color(0x0F000000);
+      isDark(context) ? const Color(0x18FFFFFF) : const Color(0x10000000);
 
   static Color controlledStatusColor(BuildContext context) =>
       isDark(context) ? const Color(0xFFFF9090) : danger;

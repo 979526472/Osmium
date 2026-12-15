@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:osmium_network/session_hint.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../core/strings.dart';
+import '../shell/window_language.dart';
 import '../../core/models/account_models.dart';
 import '../../core/models/device_identity.dart';
 import '../../core/models/osmium_settings.dart';
@@ -16,6 +18,8 @@ import '../../services/session/remote_session_controller.dart';
 import '../../services/signaling/signaling_client.dart';
 import '../../services/storage/secure_storage_service.dart';
 import '../../state/app_controller.dart';
+import '../../core/models/port_rule.dart';
+import '../../services/session/port_mapping_client.dart';
 import 'remote_session_page.dart';
 
 const _windowChannel = MethodChannel('com.osmium.mac/session_window');
@@ -43,6 +47,23 @@ class SessionWindows {
   late final bool Function()? _previousHostClipboardWatch;
   late final bool Function() _watchHostClipboard;
 
+  final mappingChanges = ValueNotifier<int>(0);
+  Map<String, String> get devices => {
+    for (final w in _windows.values) w.target: w.request.targetDeviceName,
+  };
+  String? route(String device) => switch (_windows[device]?.route) {
+    'direct' => appStrings.p2PDirect,
+    'relay' => appStrings.relay,
+    _ => null,
+  };
+  String? status(PortRule rule) => _windows[rule.device]?.states[rule.key];
+  void toggle(PortRule rule, bool enable) {
+    final w = _windows[rule.device];
+    if (w?.route != null && (!enable || !_app.host.windowLocked)) {
+      w?.client?.send(['mapping', rule.toJson(), enable]);
+    }
+  }
+
   bool get isNotEmpty => _windows.isNotEmpty;
   bool contains(String deviceId) =>
       _windows.containsKey(DeviceIdentity.normalizeDeviceId(deviceId));
@@ -59,6 +80,7 @@ class SessionWindows {
     final window = _Window(target, request, name, port,
         (_app.accountService.session?.userId, _app.accountService.apiBaseUrl));
     _windows[target] = window;
+    mappingChanges.value++;
     port.listen((message) => unawaited(_receive(window, message)));
     try {
       return await _native.invokeMethod<bool>('openSessionWindow', {
@@ -72,6 +94,7 @@ class SessionWindows {
   }
 
   Map<String, Object> _sharedState() => {
+    'language': _app.settings.languagePreference.name,
     'signaling': _app.signaling.sessionWindowState,
     'hostLocked': _app.host.windowLocked,
     'confirmClose': _app.settings.confirmCloseSessionWindow,
@@ -120,6 +143,14 @@ class SessionWindows {
           'allowRemotePower': peer?.allowRemotePower ?? false,
         }),
       ]);
+    } else if (message case [
+      'mappingState',
+      final String? route,
+      final Map states,
+    ]) {
+      window.route = route;
+      window.states = Map<String, String>.from(states);
+      mappingChanges.value++;
     } else if (message case ['clipboardWatch', final bool selected]) {
       window.watchesClipboard = selected;
     } else if (message case ['send', final String payload]) {
@@ -157,7 +188,7 @@ class SessionWindows {
             'type': 'connect_reject',
             'sessionId': sid,
             'code': 'HOST_BUSY',
-            'reason': '本机当前无法发起远程控制',
+            'reason': appStrings.sessionStartUnavailable,
           }),
         ]);
         return;
@@ -234,7 +265,7 @@ class SessionWindows {
       case 'power':
         final peer = _app.findAccountDevice(window.target);
         if (peer == null || !window.request.sameAccount) {
-          return {'ok': false, 'message': '设备当前不可用'};
+          return {'ok': false, 'message': appStrings.deviceUnavailable};
         }
         final res = await _app.executeRemotePowerAction(peer, value as String);
         return {'ok': res.ok, 'message': res.message};
@@ -246,6 +277,7 @@ class SessionWindows {
     if (!_current(window)) return;
     window.hint?.finish();
     _windows.remove(window.target);
+    mappingChanges.value++;
     IsolateNameServer.removePortNameMapping(window.portName);
     window.port.close();
     for (final entry in window.sessions.entries) {
@@ -269,6 +301,7 @@ class SessionWindows {
     for (final window in _windows.values.toList()) {
       _detach(window);
     }
+    mappingChanges.dispose();
   }
 }
 
@@ -281,6 +314,8 @@ class _Window {
   final String portName;
   final ReceivePort port;
   SendPort? client;
+  String? route;
+  Map<String, String> states = {};
   bool watchesClipboard = false;
   final sessions = <String, String>{};
 }
@@ -308,10 +343,48 @@ class SessionWindowClient extends ChangeNotifier {
   int clipboardLimitMiB = OsmiumSettings.defaultClipboardInlineLimitMiB;
   bool _watchingClipboard = false;
 
+  PortMappingClient? _mapper;
+  String? _route;
+  void _publishMappings() => _main.send([
+    'mappingState',
+    _route,
+    _mapper?.states ?? <String, String>{},
+  ]);
+  void syncMappings(RemoteSessionController? session) {
+    final channel = hostLocked ? null : session?.mappingChannel;
+    final route = channel == null
+        ? null
+        : session!.mappingRelay
+        ? 'relay'
+        : 'direct';
+    if (_mapper?.channel == channel && _route == route) return;
+    _route = route;
+    if (_mapper?.channel != channel) {
+      final old = _mapper;
+      _mapper = null;
+      old?.dispose();
+      if (channel != null) {
+        _mapper = PortMappingClient(channel, _publishMappings);
+      }
+    }
+    _publishMappings();
+  }
+
   void accept(Object? message) {
+    if (message case ['mapping', final Map data, final bool enable]) {
+      final rule = PortRule.parse(data);
+      if (rule == null || hostLocked) return;
+      if (enable) {
+        unawaited(_mapper?.start(rule));
+      } else {
+        _mapper?.stop(rule.key);
+      }
+      return;
+    }
     if (message case ['state' || 'ready', final String payload]) {
       if (message case ['ready', _] when boot.isCompleted) return;
       final state = jsonDecode(payload) as Map<String, Object?>;
+      updateWindowLanguage(state['language']);
       _applyState(state);
       if (message case ['ready', _] when !boot.isCompleted) {
         boot.complete(state);

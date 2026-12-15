@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 
+import '../../core/strings.dart';
 import '../../core/constants/osmium_constants.dart';
 import '../signaling/local_proxy_policy.dart';
 
@@ -27,9 +28,8 @@ class MacUpdate {
     }
     final version = data['version'] as String;
     List<int> parts(String value) {
-      final match = RegExp(
-        r'^([0-9]+)\.([0-9]+)\.([0-9]+)(?:\.([0-9]+))?$',
-      ).firstMatch(value);
+      final match = RegExp(r'^([0-9]+)\.([0-9]+)\.([0-9]+)(?:\.([0-9]+))?$')
+          .firstMatch(value);
       if (match == null) throw const FormatException('Invalid update version');
       return [
         int.parse(match[1]!),
@@ -121,9 +121,7 @@ class MacUpdate {
       path: '/api/update',
       queryParameters: {
         'platform': linux ? 'linux' : 'macos',
-        'lang': Platform.localeName.toLowerCase().startsWith('en')
-            ? 'en-US'
-            : 'zh-CN',
+        'lang': appStrings.localeName == 'zh' ? 'zh-CN' : 'en-US',
         if (architecture != null) 'arch': architecture,
       },
     );
@@ -142,6 +140,10 @@ class MacUpdate {
       }
       bytes.addAll(chunk);
     }
-    return fromManifest(jsonDecode(utf8.decode(bytes)), installed, linux: linux);
+    return fromManifest(
+      jsonDecode(utf8.decode(bytes)),
+      installed,
+      linux: linux,
+    );
   }
 }

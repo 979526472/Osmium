@@ -4,6 +4,7 @@ import 'package:osmium_network/session_hint.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:macos_ui/macos_ui.dart';
 
+import '../../core/strings.dart';
 import '../theme/osmium_typography.dart';
 import '../../core/models/device_identity.dart';
 import '../../services/session/remote_session_controller.dart';
@@ -55,7 +56,7 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
       _code.clear();
       setState(() {
         _resumeViewOnly = hint.viewOnly ? hint.target : null;
-        _error = '请重新输入远控代码';
+        _error = appStrings.resumeEnterCode;
       });
       return;
     }
@@ -79,11 +80,11 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
     final peer = app.findAccountDevice(id);
     final code = DeviceIdentity.normalizeAccessCode(_code.text);
     if (id.length != 9 || id == app.identity.deviceId) {
-      setState(() => _error = '请输入其他设备的 9 位设备ID');
+      setState(() => _error = appStrings.enterAnotherDeviceS9DigitId);
       return;
     }
     if (code.isEmpty && peer == null) {
-      setState(() => _error = '请输入远控代码');
+      setState(() => _error = appStrings.accessCode);
       return;
     }
     setState(() => _error = null);
@@ -114,7 +115,7 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
     );
     final hostControlled = app.host.streaming;
     return OsmiumPage(
-      title: '开始协助',
+      title: context.l10n.connectDevice,
       children: [
         LocalAccessCard(app: app),
         OsmiumCard(
@@ -126,19 +127,20 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
               Row(
                 spacing: 6,
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: OsmiumText(
-                      '远控伙伴设备',
+                      context.l10n.controlPartnerDevice,
                       style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
-                  if (!app.isLoggedIn && !app.signaling.guestControllerEnabled) ...[
-                    OsmiumText('请先登录后发起远程控制', style: label),
+                  if (!app.isLoggedIn &&
+                      !app.signaling.guestControllerEnabled) ...[
+                    OsmiumText(context.l10n.signInToInitiateRemoteControl, style: label),
                     _Link(
-                      '前往登录',
+                      context.l10n.signIn,
                       () =>
                           ShellScope.of(context)
                               .navigate(ShellDestination.account),
@@ -156,10 +158,10 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       spacing: 6,
                       children: [
-                        OsmiumText('伙伴的设备ID', style: label),
+                        OsmiumText(context.l10n.partnerDeviceId, style: label),
                         OsmiumField(
                           controller: _id,
-                          placeholder: '请输入设备ID',
+                          placeholder: context.l10n.enterDeviceId,
                           inputFormatters: [
                             FilteringTextInputFormatter.allow(
                               RegExp(r'[0-9 ]'),
@@ -177,10 +179,10 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       spacing: 6,
                       children: [
-                        OsmiumText('远控代码', style: label),
+                        OsmiumText(context.l10n.accessCodeLabel, style: label),
                         OsmiumField(
                           controller: _code,
-                          placeholder: '请输入远控代码',
+                          placeholder: context.l10n.accessCode,
                           secret: true,
                           onSubmitted: (_) => _connect(),
                         ),
@@ -192,7 +194,7 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
                     child: OsmiumButton(
                       controlSize: ControlSize.large,
                       onPressed: _connect,
-                      child: const OsmiumText('连接'),
+                      child: OsmiumText(context.l10n.connect),
                     ),
                   ),
                 ],
@@ -209,9 +211,9 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
               ),
               Row(
                 children: [
-                  const Expanded(
+                  Expanded(
                     child: OsmiumText(
-                      '最近连接',
+                      context.l10n.recentConnections,
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -220,13 +222,13 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
                   ),
                   if (app.history.isNotEmpty)
                     _Link(
-                      '清除记录',
+                      context.l10n.clear,
                       hostControlled
                           ? null
                           : () async {
                               if (await showOsmiumConfirm(
                                 context,
-                                title: '清除最近连接记录？',
+                                title: context.l10n.clearRecentConnections,
                                 destructive: true,
                               )) {
                                 await app.clearConnectionHistory();
@@ -244,12 +246,12 @@ class _ConnectPageState extends ConsumerState<ConnectPage> {
                       final hint = snapshot.data;
                       if (hint == null) return const SizedBox.shrink();
                       final target = hint.peer?.name ?? DeviceIdentity.formatDeviceId(hint.target);
-                      return _Link('恢复上次中断的连接 - $target', () => _restore(hint),
+                      return _Link(context.l10n.resumeConnectionTo(target), () => _restore(hint),
                           icon: CupertinoIcons.arrow_clockwise);
                     },
                   ),
               if (app.history.isEmpty)
-                OsmiumText('暂无历史连接记录', style: label)
+                OsmiumText(context.l10n.noRecentConnections, style: label)
               else
                 Wrap(
                   spacing: 10,
@@ -310,7 +312,10 @@ class _Link extends StatelessWidget {
                 spacing: 5,
                 children: [
                   if (icon != null) MacosIcon(icon, size: 14, color: color),
-                  OsmiumText(text, style: TextStyle(fontSize: 12, color: color)),
+                  OsmiumText(
+                    text,
+                    style: TextStyle(fontSize: 12, color: color),
+                  ),
                 ],
               ),
             ),

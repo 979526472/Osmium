@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:macos_glass/macos_glass.dart';
 import 'package:macos_ui/macos_ui.dart';
 
+import '../../core/strings.dart';
 import '../theme/osmium_typography.dart';
 import '../../core/constants/osmium_constants.dart';
 import '../../core/models/account_models.dart';
@@ -40,19 +41,19 @@ class SettingsPage extends ConsumerStatefulWidget {
 }
 
 class _SettingsPageState extends ConsumerState<SettingsPage> {
-  static const _tabs = [
-    '常规',
-    '采集与安全',
-    '远程开关机',
-    '画面',
-    '音频与输入',
-    '网络',
-    '设备管理',
-    '关于',
+  static List<String> get _tabs => [
+    appStrings.general,
+    appStrings.captureSecurity,
+    appStrings.remotePower,
+    appStrings.video,
+    appStrings.audioInput,
+    appStrings.network,
+    appStrings.devices,
+    appStrings.about,
   ];
   static const _bitrateMinKbps = 1000;
-  static const _captureEditing = '被控时允许修改采集设置';
-  static const _hostLockScreenLabel = '串流结束后自动锁屏';
+  static String get _captureEditing => appStrings.allowCaptureSettingsDuringSession;
+  static String get _hostLockScreenLabel => appStrings.lockScreenAfterAnIncomingStreamEnds;
 
   late int _tab = widget.initialTab.clamp(0, _tabs.length - 1);
   late final _platform = ref.read(platformBridgeProvider);
@@ -109,7 +110,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       _changingDesktopOption = false;
       _desktopOptions = _platform.desktopOptions();
     });
-    if (!ok) OsmiumToast.show(context, '无法更改这项 macOS 设置。');
+    if (!ok) OsmiumToast.show(context, appStrings.couldNotChangeThisMacosSetting);
   }
 
   Future<void> _choosePrivacyWallpaper(AppController app) async {
@@ -122,7 +123,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           app.settings.copyWith(hostUsePrivacyWallpaper: true),
         );
       } else if (result == false && mounted) {
-        OsmiumToast.show(context, '无法导入图片。请选择不超过 64 MB 的 JPG、PNG 或 BMP。');
+        OsmiumToast.show(context, appStrings.chooseAJpgPngOrBmpImageUp);
       }
     } finally {
       if (mounted) setState(() => _choosingPrivacyWallpaper = false);
@@ -133,14 +134,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   Future<bool> _editFixedCode(AppController app) async {
     final code = await showOsmiumTextInput(
       context,
-      title: '固定安全代码',
-      placeholder: '至少4位字符',
+      title: appStrings.fixedSecurityCodeLabel,
+      placeholder: appStrings.min4Characters,
       maxLength: 32,
       obscure: true,
     );
     if (code == null) return false;
     if (code.length < 4) {
-      if (mounted) OsmiumToast.show(context, '固定安全代码至少需要4位字符');
+      if (mounted) OsmiumToast.show(context, appStrings.fixedCodeLengthHint);
       return false;
     }
     await app.setFixedAccessCode(code);
@@ -160,17 +161,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   Widget build(BuildContext context) {
     final app = ref.watch(appControllerProvider);
     return OsmiumPage(
-      title: '设置',
+      title: context.l10n.settings,
       spacing: 14,
+      tabs: OsmiumTabs(
+        labels: _tabs,
+        selected: _tab,
+        onChanged: (i) => setState(() => _tab = i),
+      ),
       children: [
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: _TabStrip(
-            labels: _tabs,
-            selected: _tab,
-            onChanged: (i) => setState(() => _tab = i),
-          ),
-        ),
         if (_tab == 0 || _tab == 1)
           ListenableBuilder(
             listenable: app.host,
@@ -203,14 +201,27 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       _Group(
         children: [
           _Row(
+            icon: CupertinoIcons.globe,
+            title: context.l10n.interfaceLanguage,
+            trailing: _Popup(
+              value: s.languagePreference,
+              options: {
+                AppLanguage.system: context.l10n.languageSystem,
+                for (final entry in AppLanguage.choices.entries)
+                  entry.key: languageName(entry.value),
+              },
+              onChanged: (value) => save(s.copyWith(languagePreference: value)),
+            ),
+          ),
+          _Row(
             icon: CupertinoIcons.circle_lefthalf_fill,
-            title: '外观主题',
+            title: context.l10n.appearance,
             trailing: _Popup(
               value: s.themePreference,
-              options: const {
-                ThemePreference.system: '跟随系统',
-                ThemePreference.light: '浅色',
-                ThemePreference.dark: '深色',
+              options: {
+                ThemePreference.system: context.l10n.languageSystem,
+                ThemePreference.light: context.l10n.light,
+                ThemePreference.dark: context.l10n.dark,
               },
               onChanged: (v) => save(s.copyWith(themePreference: v)),
             ),
@@ -225,18 +236,18 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             children: [
               _Row(
                 icon: CupertinoIcons.moon_zzz,
-                title: '串流时防止睡眠',
+                title: context.l10n.preventSleepWhileStreaming,
                 trailing: _Switch(
-                  label: '串流时防止睡眠',
+                  label: context.l10n.preventSleepWhileStreaming,
                   value: s.keepAwake,
                   onChanged: (v) => save(s.copyWith(keepAwake: v)),
                 ),
               ),
               if (snapshot.data?['menuBar'] case final bool enabled)
                 _Row(
-                  title: '在菜单栏显示图标',
+                  title: context.l10n.showMenuBarIcon,
                   trailing: _Switch(
-                    label: '在菜单栏显示图标',
+                    label: context.l10n.showMenuBarIcon,
                     value: enabled,
                     onChanged: busy
                         ? null
@@ -245,9 +256,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 ),
               if (snapshot.data?['login'] case final bool enabled)
                 _Row(
-                  title: '开机自动启动',
+                  title: context.l10n.launchAtStartup,
                   trailing: _Switch(
-                    label: '开机自动启动',
+                    label: context.l10n.launchAtStartup,
                     value: enabled,
                     onChanged: busy
                         ? null
@@ -256,56 +267,56 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 ),
               if (snapshot.data?['loginRequiresApproval'] == true)
                 _Row(
-                  title: '需在系统设置中允许登录时打开',
+                  title: context.l10n.allowOpenAtLoginInSystemSettings,
                   trailing: OsmiumButton(
                     secondary: true,
                     onPressed: _platform.openLoginItemsSettings,
-                    child: const OsmiumText('打开系统设置'),
+                    child: OsmiumText(context.l10n.openSystemSettings),
                   ),
                 ),
             ],
           );
         },
       ),
-      const _Header('剪贴板'),
+      _Header(context.l10n.clipboard),
       _Group(
         children: [
           _Row(
             icon: CupertinoIcons.doc_on_clipboard,
-            title: '默认开启共享剪贴板',
+            title: context.l10n.enableSharedClipboardByDefault,
             trailing: _Switch(
-              label: '默认开启共享剪贴板',
+              label: context.l10n.enableSharedClipboardByDefault,
               value: s.sharedClipboardEnabled,
               onChanged: (v) => save(s.copyWith(sharedClipboardEnabled: v)),
             ),
           ),
           if (Platform.isMacOS)
             _Row(
-              title: '访达文件粘贴',
-              caption: '在「登录项与扩展」中启用 Osmium 文件提供程序以使用访达原生进度。',
+              title: context.l10n.pasteFilesInFinder,
+              caption: context.l10n.fileProviderSettingsHint,
               trailing: OsmiumButton(
                 secondary: true,
                 onPressed: PlatformBridge().openClipboardFileProviderSettings,
-                child: const Text('打开系统设置'),
+                child: Text(context.l10n.openSystemSettings),
               ),
             ),
           _Row(
-            title: '剪贴板大小上限',
-            caption: '文本、图片等非文件内容超出上限后无法粘贴。',
+            title: context.l10n.clipboardSizeLimit,
+            caption: context.l10n.clipboardSyncHint,
             trailing: OsmiumButton(
               secondary: true,
               onPressed: () async {
                 const maximum = OsmiumSettings.maxClipboardInlineLimitMiB;
                 final text = await showOsmiumTextInput(
                   context,
-                  title: '剪贴板大小上限（MiB）',
+                  title: appStrings.clipboardLimitMib,
                   initial: '${app.settings.clipboardInlineLimitMiB}',
                   maxLength: 2,
                   validate: (text) {
                     final value = int.tryParse(text);
                     return value != null && value >= 1 && value <= maximum
                         ? null
-                        : '请输入 1–$maximum';
+                        : context.l10n.enterRangeFromOne(maximum);
                   },
                 );
                 if (mounted && text != null) {
@@ -325,22 +336,22 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         children: [
           _Row(
             icon: CupertinoIcons.doc_on_doc,
-            title: '默认开启剪贴板文件粘贴',
+            title: context.l10n.enableClipboardFilePastingByDefault,
             trailing: _Switch(
-              label: '默认开启剪贴板文件粘贴',
+              label: context.l10n.enableClipboardFilePastingByDefault,
               value: s.fileTransferEnabled,
               onChanged: (v) => save(s.copyWith(fileTransferEnabled: v)),
             ),
           ),
           _Row(
-            title: '剪贴板文件方向',
+            title: context.l10n.clipboardFileDirection,
             enabled: s.fileTransferEnabled,
             trailing: _Popup<FileTransferDirection>(
               value: s.fileTransferDirection,
-              options: const {
-                FileTransferDirection.bidirectional: '双向复制粘贴',
-                FileTransferDirection.controllerToHost: '仅主控端 → 被控端',
-                FileTransferDirection.hostToController: '仅被控端 → 主控端',
+              options: {
+                FileTransferDirection.bidirectional: context.l10n.copyAndPasteBothWays,
+                FileTransferDirection.controllerToHost: context.l10n.controllerHostOnly,
+                FileTransferDirection.hostToController: context.l10n.hostControllerOnly,
               },
               onChanged: s.fileTransferEnabled
                   ? (v) => save(s.copyWith(fileTransferDirection: v))
@@ -350,30 +361,29 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         ],
       ),
       if (app.supportsStandaloneFileHost) ...[
-        const _Header('独立文件传输'),
+        _Header(context.l10n.standaloneFileTransfer),
         _Group(
           children: [
             _Row(
               icon: CupertinoIcons.folder,
-              title: '允许同账号设备传输文件',
+              title: context.l10n.allowFileTransfersBetweenMyDevices,
               footer: OsmiumText(
                 [
-                  '同账号设备可按系统权限浏览、上传和下载文件。手动开启后，即使关闭远程控制也可传输文件。关闭此开关会断开现有独立文件连接并阻止新连接。',
+                  context.l10n.sharedFoldersHint,
                   if (roots.isEmpty)
-                    '当前没有可用目录。'
+                    context.l10n.noFoldersAvailable
                   else ...[
-                    '起始目录：${roots.first}',
-                    '可访问目录：${roots.join('、')} 及其子目录。',
+                    context.l10n.startFolder(roots.first),
+                    context.l10n.accessibleFoldersHint(roots.join('、')),
                     if (Platform.isLinux && roots.contains('/'))
-                      '访问范围包括根目录和挂载的外置盘，部分系统虚拟目录除外。',
+                      context.l10n.accessibleRootHint,
                   ],
                 ].join('\n'),
-                style: MacosTheme.of(context).typography.footnote.copyWith(
-                  color: OsmiumMacTheme.secondaryText(context),
-                ),
+                style: MacosTheme.of(context).typography.footnote
+                    .copyWith(color: OsmiumMacTheme.secondaryText(context)),
               ),
               trailing: _Switch(
-                label: '允许同账号设备传输文件',
+                label: context.l10n.allowFileTransfersBetweenMyDevices,
                 value: app.host.standaloneFileTransferAvailable,
                 onChanged: app.choosingStandaloneFileDirectory
                     ? null
@@ -398,11 +408,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   title: root,
                   caption: app.isStandaloneFileDirectoryAvailable(root)
                       ? null
-                      : '目录不可用',
+                      : context.l10n.folderUnavailable,
                   trailing: OsmiumButton(
                     secondary: true,
                     onPressed: () => app.removeStandaloneFileDirectory(root),
-                    child: const Text('移除'),
+                    child: Text(context.l10n.actionRemove),
                   ),
                 ),
           ],
@@ -413,19 +423,19 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   Widget _fileDirectoryPermission(AppController app) => _Row(
     icon: CupertinoIcons.folder,
-    title: '文件访问',
+    title: context.l10n.fileAccess,
     trailing: Row(
       mainAxisSize: MainAxisSize.min,
       spacing: 8,
       children: [
-        _Pill(app.standaloneFileDirectoryAvailable ? '已授权' : '未授权'),
+        _Pill(app.standaloneFileDirectoryAvailable ? context.l10n.granted : context.l10n.notGranted),
         OsmiumButton(
           secondary: true,
           onPressed: app.choosingStandaloneFileDirectory
               ? null
               : () => showFileDirectoryPicker(context, app),
           child: Text(
-            app.standaloneFileDirectoryAvailable ? '添加目录' : '选择目录',
+            app.standaloneFileDirectoryAvailable ? context.l10n.addFolder : context.l10n.chooseFolder,
           ),
         ),
       ],
@@ -438,8 +448,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final s = app.settings;
     final save = app.updateSettings;
     final locked = app.host.streaming;
-    final captureLocked = locked &&
-        (!s.allowCaptureSettingsWhileControlled || s.hostLockWindowDuringRemote);
+    final captureLocked =
+        locked &&
+        (!s.allowCaptureSettingsWhileControlled ||
+            s.hostLockWindowDuringRemote);
     // Recheck when a popup opened before the session returns its selection.
     void saveCapture(OsmiumSettings next) {
       if (app.host.streaming &&
@@ -449,10 +461,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       }
       unawaited(save(next));
     }
+
     final privacyLocked = app.host.controllerName != null;
     final hasFixed = app.fixedAccessCode.isNotEmpty;
     return [
-      const _Header('采集与编码', first: true),
+      _Header(context.l10n.captureEncoding, first: true),
       _Group(
         children: [
           FutureBuilder(
@@ -462,7 +475,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               final key = Platform.isMacOS
                   ? s.hostMacDisplayUuid
                   : s.hostX11Monitor;
-              final options = <Object, String>{0: '主显示器'};
+              final options = <Object, String>{0: context.l10n.primaryDisplay};
               final legacy = key.isEmpty
                   ? null
                   : displays.where((d) => d.legacyUuid == key).singleOrNull;
@@ -470,7 +483,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               for (final (i, display) in displays.indexed) {
                 final id = display.key;
                 // A duplicated ID can't identify one panel. Keep both selectable by index.
-                final value = id != null && id.isNotEmpty &&
+                final value =
+                    id != null &&
+                        id.isNotEmpty &&
                         displays.where((d) => d.key == id).length == 1
                     ? id
                     : i;
@@ -484,7 +499,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               }
               return _Row(
                 icon: CupertinoIcons.desktopcomputer,
-                title: '首选显示器',
+                title: context.l10n.preferredDisplay,
                 trailing: _Popup<Object>(
                   value: selected,
                   options: options,
@@ -508,12 +523,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             },
           ),
           _Row(
-            title: '最大采集分辨率',
-            caption: '仅限制串流编码尺寸上限，超出时等比缩小，不会改变显示器物理分辨率',
+            title: context.l10n.maximumCaptureResolution,
+            caption: context.l10n.encodingScaleHint,
             trailing: _Popup<(int, int)>(
               value: (s.hostMaxWidth, s.hostMaxHeight),
               options: {
-                (0, 0): '自动',
+                (0, 0): context.l10n.auto,
                 for (final (w, h, label) in HostCaptureConfig.resolutionOptions)
                   (w, h): '$label · $w×$h',
               },
@@ -528,17 +543,19 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ),
           ),
           _Row(
-            title: '限制帧率和码率',
+            title: context.l10n.limitFrameRateAndBitrate,
             trailing: _Switch(
-              label: '限制帧率和码率',
+              label: context.l10n.limitFrameRateAndBitrate,
               value: s.hostLimitVideoRates,
               onChanged: captureLocked
                   ? null
-                  : (v) => saveCapture(app.settings.copyWith(hostLimitVideoRates: v)),
+                  : (v) => saveCapture(
+                      app.settings.copyWith(hostLimitVideoRates: v),
+                    ),
             ),
           ),
           _Row(
-            title: '最大采集帧率',
+            title: context.l10n.maximumCaptureFrameRate,
             trailing: _Popup<int>(
               value: s.hostMaxFps,
               options: {
@@ -550,7 +567,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ),
           ),
           _Row(
-            title: '最大视频码率',
+            title: context.l10n.maximumVideoBitrate,
             trailing: _Popup<int>(
               value: s.hostMaxBitrateKbps,
               options: {
@@ -562,27 +579,31 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               },
               onChanged: captureLocked || !s.hostLimitVideoRates
                   ? null
-                  : (v) => saveCapture(app.settings.copyWith(hostMaxBitrateKbps: v)),
+                  : (v) => saveCapture(
+                      app.settings.copyWith(hostMaxBitrateKbps: v),
+                    ),
             ),
           ),
           if (Platform.isMacOS)
             _Row(
-              title: '固定帧率传输',
-              caption: '画面静止时也按目标帧率发送。',
+              title: context.l10n.fixedFrameRate,
+              caption: context.l10n.constantFrameRateHint,
               trailing: _Switch(
-                label: '固定帧率传输',
+                label: context.l10n.fixedFrameRate,
                 value: s.hostFixedFrameRate,
                 onChanged: captureLocked
                     ? null
-                    : (v) => saveCapture(app.settings.copyWith(hostFixedFrameRate: v)),
+                    : (v) => saveCapture(
+                        app.settings.copyWith(hostFixedFrameRate: v),
+                      ),
               ),
             ),
           _Row(
-            title: '视频编码格式',
+            title: context.l10n.videoCodec,
             trailing: _Popup<VideoCodecPref>(
               value: s.hostCodec,
-              options: const {
-                VideoCodecPref.auto: '自动',
+              options: {
+                VideoCodecPref.auto: context.l10n.auto,
                 VideoCodecPref.h264: 'H.264',
                 VideoCodecPref.hevc: 'HEVC',
               },
@@ -592,30 +613,32 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ),
           ),
           if (Platform.isLinux)
-            const _Row(title: '编码器模式', trailing: _Pill('软件编码'))
+            _Row(title: context.l10n.encoderMode, trailing: _Pill(context.l10n.softwareEncoding))
           else
             _Row(
-              title: '编码器模式',
+              title: context.l10n.encoderMode,
               trailing: _Popup<HostEncoderMode>(
                 value: s.hostEncoderMode,
-                options: const {
-                  HostEncoderMode.auto: '自动',
-                  HostEncoderMode.hardware: '硬件编码',
-                  HostEncoderMode.software: '软件编码',
+                options: {
+                  HostEncoderMode.auto: context.l10n.auto,
+                  HostEncoderMode.hardware: context.l10n.hardwareEncoding,
+                  HostEncoderMode.software: context.l10n.softwareEncoding,
                 },
                 onChanged: captureLocked
                     ? null
-                    : (v) => saveCapture(app.settings.copyWith(hostEncoderMode: v)),
+                    : (v) => saveCapture(
+                        app.settings.copyWith(hostEncoderMode: v),
+                      ),
               ),
             ),
         ],
       ),
-      const _Header('访问与安全'),
+      _Header(context.l10n.accessSecurity),
       _Group(
         children: [
           _Row(
             icon: CupertinoIcons.tag,
-            title: '本机显示名称',
+            title: context.l10n.deviceDisplayName,
             enabled: !locked,
             trailing: SizedBox(
               width: _kTrailingWidth,
@@ -640,10 +663,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         children: [
           _Row(
             icon: CupertinoIcons.lock_shield,
-            title: '启用固定安全代码',
+            title: context.l10n.enableFixedSecurityCode,
             enabled: !locked,
             trailing: _Switch(
-              label: '启用固定安全代码',
+              label: context.l10n.enableFixedSecurityCode,
               value: s.useFixedAccessCode && hasFixed,
               onChanged: locked
                   ? null
@@ -656,13 +679,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ),
           ),
           _Row(
-            title: '临时代码刷新策略',
+            title: context.l10n.temporaryCodeRefreshPolicy,
             trailing: _Popup<AccessCodeRefreshPolicy>(
               value: s.accessCodeRefreshPolicy,
-              options: const {
-                AccessCodeRefreshPolicy.manualOnly: '仅手动刷新',
-                AccessCodeRefreshPolicy.afterEachSession: '每次会话结束后刷新',
-                AccessCodeRefreshPolicy.onAppStartup: '每次启动及会话结束后刷新',
+              options: {
+                AccessCodeRefreshPolicy.manualOnly: context.l10n.manualOnly,
+                AccessCodeRefreshPolicy.afterEachSession: context.l10n.afterEachSession,
+                AccessCodeRefreshPolicy.onAppStartup: context.l10n.onStartupAndAfterSessions,
               },
               onChanged: locked
                   ? null
@@ -671,12 +694,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ),
           ),
           _Row(
-            title: '固定安全代码',
+            title: context.l10n.fixedSecurityCodeLabel,
             enabled: !locked,
             trailing: OsmiumButton(
               secondary: true,
               onPressed: locked ? null : () => _editFixedCode(app),
-              child: OsmiumText(hasFixed ? '修改' : '设置'),
+              child: OsmiumText(hasFixed ? context.l10n.change : context.l10n.settings),
             ),
           ),
         ],
@@ -685,10 +708,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         children: [
           _Row(
             icon: CupertinoIcons.eye_slash,
-            title: '允许隐私屏',
-            caption: s.hostAllowPrivacyScreen ? '本机按 ⌃⌥⇧P 可退出隐私屏并断开连接。' : null,
+            title: context.l10n.allowPrivacyScreen,
+            caption: s.hostAllowPrivacyScreen
+                ? context.l10n.exitPrivacyModeShortcut
+                : null,
             trailing: _Switch(
-              label: '允许隐私屏',
+              label: context.l10n.allowPrivacyScreen,
               value: s.hostAllowInputControl && s.hostAllowPrivacyScreen,
               onChanged: privacyLocked || !s.hostAllowInputControl
                   ? null
@@ -697,7 +722,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ),
           ),
           _Row(
-            title: '隐私屏壁纸',
+            title: context.l10n.privacyScreenWallpaper,
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               spacing: 8,
@@ -712,28 +737,30 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                               hostUsePrivacyWallpaper: false,
                             ),
                           ),
-                    child: const OsmiumText('恢复黑屏'),
+                    child: OsmiumText(context.l10n.resetToBlack),
                   ),
                 OsmiumButton(
                   secondary: true,
                   onPressed: privacyLocked || _choosingPrivacyWallpaper
                       ? null
                       : () => _choosePrivacyWallpaper(app),
-                  child: OsmiumText(s.hostUsePrivacyWallpaper ? '更换图片' : '选择图片'),
+                  child: OsmiumText(
+                    s.hostUsePrivacyWallpaper ? context.l10n.changeImage : context.l10n.chooseImage,
+                  ),
                 ),
               ],
             ),
           ),
         ],
       ),
-      const _Header('被控连接提醒'),
+      _Header(context.l10n.incomingConnectionAlerts),
       _Group(
         children: [
           _Row(
             icon: CupertinoIcons.bell,
-            title: '连接时显示系统通知',
+            title: context.l10n.showNotificationOnConnection,
             trailing: _Switch(
-              label: '连接时显示系统通知',
+              label: context.l10n.showNotificationOnConnection,
               value: s.hostNotifyOnConnect,
               onChanged: locked
                   ? null
@@ -741,9 +768,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ),
           ),
           _Row(
-            title: '连接时在程序坞提醒',
+            title: context.l10n.bounceDockIconOnConnection,
             trailing: _Switch(
-              label: '连接时在程序坞提醒',
+              label: context.l10n.bounceDockIconOnConnection,
               value: s.hostFlashDockOnConnect,
               onChanged: locked
                   ? null
@@ -752,9 +779,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ),
           ),
           _Row(
-            title: '被控期间锁定应用窗口',
+            title: context.l10n.lockAppWindowWhileControlled,
             trailing: _Switch(
-              label: '被控期间锁定应用窗口',
+              label: context.l10n.lockAppWindowWhileControlled,
               value: s.hostLockWindowDuringRemote,
               onChanged: locked
                   ? null
@@ -768,10 +795,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               future: _hostPermissions,
               builder: (_, snapshot) => _Row(
                 title: _hostLockScreenLabel,
-                caption: s.hostLockScreenAfterSession &&
+                caption:
+                    s.hostLockScreenAfterSession &&
                         snapshot.data?['input'] == false
-                    ? '自动锁屏暂不可用，请恢复 Osmium 的辅助功能权限。'
-                    : '被控串流结束后锁定本机屏幕，需要 Osmium 的辅助功能权限。',
+                    ? context.l10n.restoreAccessibilityHint
+                    : context.l10n.lockOnDisconnectHint,
                 trailing: _Switch(
                   label: _hostLockScreenLabel,
                   value: s.hostLockScreenAfterSession,
@@ -779,16 +807,21 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       ? null
                       : (v) async {
                           if (v &&
-                              (await _platform.hostPermissionStatus())['input'] !=
+                              (await _platform
+                                      .hostPermissionStatus())['input'] !=
                                   true) {
                             if (mounted) {
-                              await _platform.openHostPermissionSettings('input');
+                              await _platform.openHostPermissionSettings(
+                                'input',
+                              );
                             }
                             return;
                           }
                           if (mounted && !app.host.streaming) {
                             await save(
-                              app.settings.copyWith(hostLockScreenAfterSession: v),
+                              app.settings.copyWith(
+                                hostLockScreenAfterSession: v,
+                              ),
                             );
                           }
                         },
@@ -797,15 +830,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ),
         ],
       ),
-      const _Header('声音与权限'),
+      _Header(context.l10n.audioPermissions),
       FutureBuilder(
         future: _hostPermissions,
         builder: (_, snapshot) => _Group(
           children: [
-            for (final (permission, label, icon) in const [
-              ('screen', '屏幕录制', CupertinoIcons.desktopcomputer),
-              ('input', '辅助功能', CupertinoIcons.keyboard),
-              ('microphone', '麦克风', CupertinoIcons.mic),
+            for (final (permission, label, icon) in [
+              ('screen', context.l10n.screenRecording, CupertinoIcons.desktopcomputer),
+              ('input', context.l10n.accessibility, CupertinoIcons.keyboard),
+              ('microphone', context.l10n.microphone, CupertinoIcons.mic),
             ])
               _Row(
                 icon: icon,
@@ -815,8 +848,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   spacing: 8,
                   children: [
                     _Pill(switch (snapshot.data?[permission]) {
-                      true => '已授权',
-                      false => '未授权',
+                      true => context.l10n.granted,
+                      false => context.l10n.notGranted,
                       _ => '—',
                     }),
                     OsmiumButton(
@@ -827,16 +860,18 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                                   .openHostPermissionSettings(permission);
                               if (!mounted) return;
                               setState(() {
-                                _hostPermissions =
-                                    _platform.hostPermissionStatus();
+                                _hostPermissions = _platform
+                                    .hostPermissionStatus();
                               });
                               if (!ok) {
-                                OsmiumToast.show(context, '无法打开系统设置');
+                                OsmiumToast.show(context, appStrings.couldNotOpenSystemSettings);
                               }
                             }
                           : null,
                       child: Text(
-                        snapshot.data?[permission] == true ? '系统设置' : '去授权',
+                        snapshot.data?[permission] == true
+                            ? context.l10n.systemSettings
+                            : context.l10n.grantAccess,
                       ),
                     ),
                   ],
@@ -845,8 +880,8 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             if (Platform.isMacOS && app.supportsStandaloneFileHost)
               _fileDirectoryPermission(app),
             _Row(
-              title: '列表中找不到 Osmium？',
-              caption: '点击权限列表下方的 + 添加应用；屏幕录制授权后需要重新启动 Osmium 才会生效。',
+              title: context.l10n.canTFindOsmiumInTheList,
+              caption: context.l10n.addPermissionHint,
             ),
           ],
         ),
@@ -855,9 +890,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         children: [
           _Row(
             icon: CupertinoIcons.speaker_2,
-            title: '传输系统声音',
+            title: context.l10n.streamSystemAudio,
             trailing: _Switch(
-              label: '传输系统声音',
+              label: context.l10n.streamSystemAudio,
               value: s.hostCaptureAudio,
               onChanged: (v) => save(s.copyWith(hostCaptureAudio: v)),
             ),
@@ -868,44 +903,44 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         children: [
           _Row(
             icon: CupertinoIcons.keyboard,
-            title: '允许远端键鼠与手柄操作',
+            title: context.l10n.allowRemoteInputControl,
             trailing: _Switch(
-              label: '允许远端键鼠与手柄操作',
+              label: context.l10n.allowRemoteInputControl,
               value: s.hostAllowInputControl,
               onChanged: (v) => save(s.copyWith(hostAllowInputControl: v)),
             ),
           ),
           _Row(
-            title: '采集本地鼠标指针',
+            title: context.l10n.captureLocalCursor,
             trailing: _Switch(
-              label: '采集本地鼠标指针',
+              label: context.l10n.captureLocalCursor,
               value: s.hostCaptureCursor,
               onChanged: (v) => save(s.copyWith(hostCaptureCursor: v)),
             ),
           ),
           _Row(
             icon: CupertinoIcons.doc_on_clipboard,
-            title: '允许同步本机剪贴板',
+            title: context.l10n.syncThisClipboard,
             trailing: _Switch(
-              label: '允许同步本机剪贴板',
+              label: context.l10n.syncThisClipboard,
               value: s.hostAllowClipboard,
               onChanged: (v) => save(s.copyWith(hostAllowClipboard: v)),
             ),
           ),
           _Row(
             icon: CupertinoIcons.doc_on_doc,
-            title: '允许主控端使用文件传输',
+            title: context.l10n.allowControllerFileTransfers,
             trailing: _Switch(
-              label: '允许主控端使用文件传输',
+              label: context.l10n.allowControllerFileTransfers,
               value: s.hostAllowFileTransfer,
               onChanged: (v) => save(s.copyWith(hostAllowFileTransfer: v)),
             ),
           ),
           _Row(
             icon: CupertinoIcons.rocket,
-            title: '允许快速启动程序',
+            title: context.l10n.allowQuickLaunch,
             trailing: _Switch(
-              label: '允许快速启动程序',
+              label: context.l10n.allowQuickLaunch,
               value: s.hostAllowQuickLaunch,
               onChanged: (v) => save(s.copyWith(hostAllowQuickLaunch: v)),
             ),
@@ -913,28 +948,33 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           if (Platform.isLinux)
             _Row(
               icon: CupertinoIcons.lock_shield,
-              title: '记住远程控制授权',
-              caption: '再次开启远程控制时尝试复用系统授权',
+              title: context.l10n.rememberRemoteAccessPermission,
+              caption: context.l10n.reuseHostPermissions,
               trailing: _Switch(
-                label: '记住远程控制授权',
+                label: context.l10n.rememberRemoteAccessPermission,
                 value: s.hostRememberAuthorization,
-                onChanged: (v) => save(s.copyWith(hostRememberAuthorization: v)),
+                onChanged: (v) =>
+                    save(s.copyWith(hostRememberAuthorization: v)),
               ),
             ),
         ],
       ),
-      const _Header('高级选项'),
+      _Header(context.l10n.advancedOptions),
       _Group(
         children: [
           _Row(
             title: _captureEditing,
-            caption: '允许调整画质、帧率和编码设置，下次连接生效。访问权限和安全设置仍需在断开后修改。',
+            caption: context.l10n.videoChangesHint,
             trailing: _Switch(
               label: _captureEditing,
               value: s.allowCaptureSettingsWhileControlled,
               onChanged: locked || app.host.controllerName != null
                   ? null
-                  : (v) => save(app.settings.copyWith(allowCaptureSettingsWhileControlled: v)),
+                  : (v) => save(
+                      app.settings.copyWith(
+                        allowCaptureSettingsWhileControlled: v,
+                      ),
+                    ),
             ),
           ),
         ],
@@ -947,14 +987,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   List<Widget> _remotePower(AppController app) {
     final s = app.settings;
     return [
-      const _Header('本机远程开关机', first: true),
+      _Header(context.l10n.thisPcRemotePower, first: true),
       _Group(
         children: [
           _Row(
             icon: CupertinoIcons.power,
-            title: '允许同账户设备远程开关机/重启',
+            title: context.l10n.allowRemotePowerControlFromSameAccount,
             trailing: _Switch(
-              label: '允许同账户设备远程开关机/重启',
+              label: context.l10n.allowRemotePowerControlFromSameAccount,
               value: s.hostAllowRemotePower,
               onChanged: (v) async {
                 if (v &&
@@ -962,7 +1002,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   if (mounted) {
                     OsmiumToast.show(
                       context,
-                      '请在系统设置的自动化权限中允许 Osmium 控制 System Events。',
+                      appStrings.automationPermissionHint,
                     );
                   }
                   return;
@@ -975,7 +1015,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           ),
         ],
       ),
-      const _Header('网卡与唤醒环境'),
+      _Header(context.l10n.networkAdapterWakeEnvironment),
       FutureBuilder(
         future: _wakeAddresses,
         builder: (context, snapshot) {
@@ -986,18 +1026,18 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             children: [
               _Row(
                 icon: CupertinoIcons.antenna_radiowaves_left_right,
-                title: '已识别物理网卡',
+                title: context.l10n.detectedNetworkAdapter,
                 trailing: _Pill(macs.isEmpty ? '-' : macs.join('  ')),
               ),
               _Row(
-                title: '远程开机使用说明',
-                caption: '网络唤醒需要有线网络，并在 macOS 系统设置中开启「唤醒以供网络访问」。',
+                title: context.l10n.remoteWakeNotes,
+                caption: context.l10n.wakeOnLanRequirements,
                 trailing: OsmiumButton(
                   secondary: true,
                   onPressed: () => setState(
                     () => _wakeAddresses = _platform.ethernetWakeAddresses(),
                   ),
-                  child: const OsmiumText('刷新'),
+                  child: OsmiumText(context.l10n.refresh),
                 ),
               ),
             ],
@@ -1034,10 +1074,12 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         children: [
           _Row(
             icon: CupertinoIcons.viewfinder,
-            title: '分辨率',
-            caption: selected != (app.settings.desiredWidth, app.settings.desiredHeight)
-                ? '原分辨率超过 Linux 解码上限，已按 ${s.desiredWidth}×${s.desiredHeight} 请求串流'
-                : '串流编码尺寸上限，超出时等比缩小，不会修改远端显示器分辨率',
+            title: context.l10n.resolution,
+            caption:
+                selected !=
+                    (app.settings.desiredWidth, app.settings.desiredHeight)
+                ? context.l10n.linuxDecoderResolutionLimit(s.desiredWidth, s.desiredHeight)
+                : context.l10n.encodingSizeHint,
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -1046,7 +1088,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   options: {
                     for (final (w, h) in presets) (w, h): '$w × $h',
                     if (!presets.contains(selected))
-                      selected: '自定义 - ${selected.$1}×${selected.$2}',
+                      selected: context.l10n.customResolutionLabel(selected.$1, selected.$2),
                   },
                   onChanged: (v) => save(
                     app.settings.copyWith(
@@ -1059,7 +1101,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 OsmiumButton(
                   secondary: true,
                   onPressed: () => _customResolution(app),
-                  child: const OsmiumText('自定义'),
+                  child: OsmiumText(context.l10n.custom),
                 ),
               ],
             ),
@@ -1070,7 +1112,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         children: [
           _Row(
             icon: CupertinoIcons.speedometer,
-            title: '帧率上限',
+            title: context.l10n.frameRateLimit,
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -1083,7 +1125,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 OsmiumButton(
                   secondary: true,
                   onPressed: () => _customFps(app),
-                  child: const OsmiumText('自定义'),
+                  child: OsmiumText(context.l10n.custom),
                 ),
               ],
             ),
@@ -1094,7 +1136,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         children: [
           _Row(
             icon: CupertinoIcons.waveform,
-            title: '视频码率',
+            title: context.l10n.videoBitrate,
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -1112,7 +1154,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                         ),
                       );
                     },
-                    child: OsmiumText('推荐${(rec / 1000).round()} Mbps'),
+                    child: OsmiumText(context.l10n.recommendedBitrate((rec / 1000).round())),
                   ),
                   const SizedBox(width: 8),
                 ],
@@ -1123,22 +1165,22 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               min: _bitrateMinKbps.toDouble(),
               max: maxKbps.toDouble(),
               value: bitrate.toDouble(),
-              semanticLabel: '视频码率',
+              semanticLabel: context.l10n.videoBitrate,
               onChanged: (v) => _dragBitrate(app, v),
             ),
           ),
           _Row(
-            title: '自动匹配推荐码率',
+            title: context.l10n.autoAdjustBitrate,
             trailing: _Switch(
-              label: '自动匹配推荐码率',
+              label: context.l10n.autoAdjustBitrate,
               value: auto,
               onChanged: (v) => save(app.settings.copyWith(autoBitrate: v)),
             ),
           ),
           _Row(
-            title: '解锁超高码率上限',
+            title: context.l10n.unlockUltraBitrate,
             trailing: _Switch(
-              label: '解锁超高码率上限',
+              label: context.l10n.unlockUltraBitrate,
               value: s.unlockBitrate,
               onChanged: (v) => save(
                 app.settings.copyWith(
@@ -1159,23 +1201,24 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         children: [
           _Row(
             icon: CupertinoIcons.macwindow,
-            title: '串流窗口模式',
+            title: context.l10n.streamWindowMode,
             trailing: _Popup(
               value: s.sessionWindowMode,
-              options: const {
-                SessionWindowMode.windowed: '窗口',
-                SessionWindowMode.fullScreen: '全屏',
+              options: {
+                SessionWindowMode.windowed: context.l10n.window,
+                SessionWindowMode.fullScreen: context.l10n.fullscreen,
               },
               onChanged: (v) => save(s.copyWith(sessionWindowMode: v)),
             ),
           ),
           if (Platform.isMacOS)
             _Row(
-              title: '关闭远控窗口前确认',
+              title: context.l10n.confirmBeforeClosingARemoteWindow,
               trailing: _Switch(
-                label: '关闭远控窗口前确认',
+                label: context.l10n.confirmBeforeClosingARemoteWindow,
                 value: s.confirmCloseSessionWindow,
-                onChanged: (v) => save(s.copyWith(confirmCloseSessionWindow: v)),
+                onChanged: (v) =>
+                    save(s.copyWith(confirmCloseSessionWindow: v)),
               ),
             ),
         ],
@@ -1184,25 +1227,25 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         children: [
           _Row(
             icon: CupertinoIcons.film,
-            title: '视频编码格式',
+            title: context.l10n.videoCodec,
             trailing: _Popup(
               value: s.codecPref,
               options: {
-                VideoCodecPref.auto: '自动选择',
+                VideoCodecPref.auto: context.l10n.autoLabel,
                 VideoCodecPref.h264: 'H.264',
                 VideoCodecPref.hevc: 'HEVC',
                 if (_supportsAv1 || s.codecPref == VideoCodecPref.av1)
-                  VideoCodecPref.av1: _supportsAv1 ? 'AV1' : 'AV1（不可用）',
+                  VideoCodecPref.av1: _supportsAv1 ? 'AV1' : context.l10n.av1Unavailable,
               },
               onChanged: (v) => save(s.copyWith(codecPref: v)),
             ),
           ),
           _Row(
             icon: CupertinoIcons.sun_max,
-            title: 'HDR 串流',
-            caption: '被控端开启 HDR 时启用 10-bit PQ 串流并自动色调映射',
+            title: context.l10n.hdrStreaming,
+            caption: context.l10n.hdrStreamingHint,
             trailing: _Switch(
-              label: 'HDR 串流',
+              label: context.l10n.hdrStreaming,
               value: s.enableHdr,
               onChanged: (v) => save(s.copyWith(enableHdr: v)),
             ),
@@ -1213,14 +1256,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         children: [
           _Row(
             icon: CupertinoIcons.chart_bar,
-            title: '默认显示性能监控悬浮窗',
+            title: context.l10n.showPerformanceHudByDefault,
             trailing: _Popup(
               value: s.osdLevel,
-              options: const {
-                OsdLevel.off: '关闭',
-                OsdLevel.compact: '简洁',
-                OsdLevel.standard: '标准',
-                OsdLevel.detailed: '详细',
+              options: {
+                OsdLevel.off: context.l10n.off,
+                OsdLevel.compact: context.l10n.compact,
+                OsdLevel.standard: context.l10n.standardMode,
+                OsdLevel.detailed: context.l10n.detailsMode,
               },
               onChanged: (v) => save(s.copyWith(osdLevel: v)),
             ),
@@ -1250,7 +1293,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final s = app.settings.forDecoder;
     final value = await showOsmiumTextInput(
       context,
-      title: '自定义分辨率',
+      title: appStrings.customResolution,
       initial: '${s.desiredWidth}×${s.desiredHeight}',
     );
     if (!mounted || value == null) return;
@@ -1265,11 +1308,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         h > 4320 ||
         w.isOdd ||
         h.isOdd) {
-      OsmiumToast.show(context, '请输入有效的偶数分辨率，如 1920×1080');
+      OsmiumToast.show(context, appStrings.useEvenDimensionsSuchAs19201080);
       return;
     }
     if (OsmiumConstants.fitDecoderResolution(w, h) != (w, h)) {
-      OsmiumToast.show(context, '超过 Linux 解码上限，请将总像素数降至 16,777,216 以内');
+      OsmiumToast.show(context, appStrings.resolutionLimitHint);
       return;
     }
     await app.updateSettings(
@@ -1280,7 +1323,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   Future<void> _customFps(AppController app) async {
     final text = await showOsmiumTextInput(
       context,
-      title: '自定义帧率',
+      title: appStrings.customFrameRate,
       initial: '${app.settings.desiredFps}',
       maxLength: 3,
     );
@@ -1289,7 +1332,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     if (parsed == null ||
         parsed < OsmiumConstants.minStreamFps ||
         parsed > OsmiumConstants.maxStreamFps) {
-      OsmiumToast.show(context, '请输入${OsmiumConstants.minStreamFps}–${OsmiumConstants.maxStreamFps} FPS');
+      OsmiumToast.show(
+        context,
+        appStrings.enterFpsRange(OsmiumConstants.minStreamFps, OsmiumConstants.maxStreamFps),
+      );
       return;
     }
     await app.updateSettings(app.settings.copyWith(desiredFps: parsed));
@@ -1305,9 +1351,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         children: [
           _Row(
             icon: CupertinoIcons.speaker_slash,
-            title: '失焦静音',
+            title: context.l10n.muteWhenUnfocused,
             trailing: _Switch(
-              label: '失焦静音',
+              label: context.l10n.muteWhenUnfocused,
               value: s.muteOnFocusLoss,
               onChanged: (v) => save(app.settings.copyWith(muteOnFocusLoss: v)),
             ),
@@ -1318,17 +1364,17 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         children: [
           _Row(
             icon: CupertinoIcons.speaker_2,
-            title: '播放被控端声音',
+            title: context.l10n.playHostAudio,
             trailing: _Switch(
-              label: '播放被控端声音',
+              label: context.l10n.playHostAudio,
               value: s.enableAudio,
               onChanged: (v) => save(app.settings.copyWith(enableAudio: v)),
             ),
           ),
           _Row(
-            title: '连接时静音被控端扬声器',
+            title: context.l10n.muteHostSpeakersOnConnection,
             trailing: _Switch(
-              label: '连接时静音被控端扬声器',
+              label: context.l10n.muteHostSpeakersOnConnection,
               value: s.muteHostSpeakers,
               onChanged: s.enableAudio
                   ? (v) => save(app.settings.copyWith(muteHostSpeakers: v))
@@ -1341,9 +1387,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         children: [
           _Row(
             icon: CupertinoIcons.command,
-            title: '捕获系统快捷键',
+            title: context.l10n.captureSystemKeys,
             trailing: _Switch(
-              label: '捕获系统快捷键',
+              label: context.l10n.captureSystemKeys,
               value: s.captureSystemKeys,
               onChanged: (v) async {
                 if (v &&
@@ -1351,7 +1397,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       prompt: true,
                     )) {
                   if (mounted) {
-                    OsmiumToast.show(context, '请在系统设置中允许 Osmium 使用辅助功能。');
+                    OsmiumToast.show(context, appStrings.accessibilityPermissionHint);
                   }
                   return;
                 }
@@ -1360,7 +1406,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ),
           ),
           _Row(
-            title: 'Command 键映射',
+            title: context.l10n.commandKeyMapping,
             trailing: _Popup(
               value: s.commandKeyMapping,
               options: const {
@@ -1371,25 +1417,25 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             ),
           ),
           _Row(
-            title: '绝对鼠标模式',
+            title: context.l10n.absoluteMouseMode,
             trailing: _Switch(
-              label: '绝对鼠标模式',
+              label: context.l10n.absoluteMouseMode,
               value: s.absoluteMouse,
               onChanged: (v) => save(s.copyWith(absoluteMouse: v)),
             ),
           ),
           _Row(
-            title: '交换鼠标左右键',
+            title: context.l10n.swapMouseButtons,
             trailing: _Switch(
-              label: '交换鼠标左右键',
+              label: context.l10n.swapMouseButtons,
               value: s.swapMouseButtons,
               onChanged: (v) => save(s.copyWith(swapMouseButtons: v)),
             ),
           ),
           _Row(
-            title: '反转鼠标滚轮',
+            title: context.l10n.reverseScrollDirection,
             trailing: _Switch(
-              label: '反转鼠标滚轮',
+              label: context.l10n.reverseScrollDirection,
               value: s.reverseScroll,
               onChanged: (v) => save(s.copyWith(reverseScroll: v)),
             ),
@@ -1400,33 +1446,33 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         children: [
           _Row(
             icon: CupertinoIcons.gamecontroller,
-            title: '长按 Start 键启用手柄鼠标',
+            title: context.l10n.holdStartForGamepadMouse,
             trailing: _Switch(
-              label: '长按 Start 键启用手柄鼠标',
+              label: context.l10n.holdStartForGamepadMouse,
               value: s.gamepadMouse,
               onChanged: (v) => save(app.settings.copyWith(gamepadMouse: v)),
             ),
           ),
           _Row(
-            title: '支持多手柄接入',
+            title: context.l10n.multiControllerSupport,
             trailing: _Switch(
-              label: '支持多手柄接入',
+              label: context.l10n.multiControllerSupport,
               value: s.multiController,
               onChanged: (v) => save(s.copyWith(multiController: v)),
             ),
           ),
           _Row(
-            title: '交换手柄A/B与X/Y按键',
+            title: context.l10n.swapABAndXYFaceButtons,
             trailing: _Switch(
-              label: '交换手柄A/B与X/Y按键',
+              label: context.l10n.swapABAndXYFaceButtons,
               value: s.swapFaceButtons,
               onChanged: (v) => save(s.copyWith(swapFaceButtons: v)),
             ),
           ),
           _Row(
-            title: '窗口失焦时保持手柄输入',
+            title: context.l10n.captureGamepadInBackground,
             trailing: _Switch(
-              label: '窗口失焦时保持手柄输入',
+              label: context.l10n.captureGamepadInBackground,
               value: s.backgroundGamepad,
               onChanged: (v) => save(s.copyWith(backgroundGamepad: v)),
             ),
@@ -1446,9 +1492,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         children: [
           _Row(
             icon: CupertinoIcons.link,
-            title: '信令服务器',
+            title: context.l10n.signalingServer,
             caption: s.signalingServerOverride.isEmpty
-                ? '默认官方服 (${OsmiumConstants.defaultSignalingUrl})'
+                ? context.l10n.defaultServerName(OsmiumConstants.defaultSignalingUrl)
                 : s.signalingServerOverride,
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
@@ -1459,22 +1505,21 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     secondary: true,
                     onPressed: () =>
                         save(s.copyWith(signalingServerOverride: '')),
-                    child: const OsmiumText('恢复默认'),
+                    child: OsmiumText(context.l10n.themeColorReset),
                   ),
                 OsmiumButton(
                   secondary: true,
                   onPressed: () async {
                     final text = await showOsmiumTextInput(
                       context,
-                      title: '信令服务器',
+                      title: appStrings.signalingServer,
                       initial: app.settings.signalingServerOverride,
-                      placeholder:
-                          '留空使用默认 (${OsmiumConstants.defaultSignalingUrl})',
+                      placeholder: appStrings.blankUsesDefault(OsmiumConstants.defaultSignalingUrl),
                       maxLength: 256,
                       validate: (value) =>
                           SignalingClient.isValidServerOverride(value)
-                              ? null
-                              : '请输入有效的服务器地址，或留空使用默认官方服。',
+                          ? null
+                          : context.l10n.invalidServerAddress,
                     );
                     if (!mounted || text == null) return;
                     await save(
@@ -1485,7 +1530,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     );
                   },
                   child: OsmiumText(
-                    s.signalingServerOverride.isEmpty ? '自定义' : '修改',
+                    s.signalingServerOverride.isEmpty ? context.l10n.custom : context.l10n.change,
                   ),
                 ),
               ],
@@ -1497,7 +1542,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         children: [
           _Row(
             icon: CupertinoIcons.antenna_radiowaves_left_right,
-            title: 'STUN 端口',
+            title: context.l10n.stunPort,
             trailing: OsmiumButton(
               secondary: true,
               onPressed: s.relayOnly
@@ -1505,21 +1550,21 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   : () async {
                       final text = await showOsmiumTextInput(
                         context,
-                        title: 'STUN 端口',
+                        title: appStrings.stunPort,
                         initial: '${app.settings.stunPortOverride}',
-                        placeholder: '0：自动',
+                        placeholder: appStrings.option0ForAuto,
                         maxLength: 5,
                       );
                       if (!mounted || text == null) return;
                       final port = int.tryParse(text);
                       if (port == null || port < 0 || port > 65535) {
-                        OsmiumToast.show(context, '请输入 0–65535');
+                        OsmiumToast.show(context, appStrings.enter065535);
                         return;
                       }
                       await save(app.settings.copyWith(stunPortOverride: port));
                     },
               child: OsmiumText(
-                s.stunPortOverride == 0 ? '自动' : '${s.stunPortOverride}',
+                s.stunPortOverride == 0 ? context.l10n.auto : '${s.stunPortOverride}',
               ),
             ),
           ),
@@ -1529,7 +1574,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         children: [
           _Row(
             icon: CupertinoIcons.arrow_up_arrow_down,
-            title: '被控端直连视频 UDP 包大小',
+            title: context.l10n.hostDirectVideoUdpPacketSize,
             trailing: OsmiumButton(
               secondary: true,
               onPressed: app.host.streaming || s.relayOnly
@@ -1539,16 +1584,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                       const max = HostCaptureConfig.maxUdpVideoMtu;
                       final text = await showOsmiumTextInput(
                         context,
-                        title: '直连视频 UDP 包大小',
+                        title: appStrings.directVideoUdpPacketSize,
                         initial: '${app.settings.udpVideoMtu}',
-                        placeholder: '0 为自动，或输入 $min–$max 字节',
+                        placeholder: appStrings.automaticOrByteRange(min, max),
                         maxLength: 4,
                         validate: (text) {
                           final size = int.tryParse(text);
                           return size != null &&
                                   (size == 0 || size >= min && size <= max)
                               ? null
-                              : '请输入 0 或 $min–$max。';
+                              : context.l10n.zeroOrRange(min, max);
                         },
                       );
                       if (!mounted || text == null || app.host.streaming) {
@@ -1558,7 +1603,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                         app.settings.copyWith(udpVideoMtu: int.parse(text)),
                       );
                     },
-              child: OsmiumText(s.udpVideoMtu == 0 ? '自动' : '${s.udpVideoMtu} 字节'),
+              child: OsmiumText(
+                s.udpVideoMtu == 0 ? context.l10n.auto : context.l10n.byteCount(s.udpVideoMtu),
+              ),
             ),
           ),
         ],
@@ -1567,9 +1614,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         children: [
           _Row(
             icon: CupertinoIcons.globe,
-            title: '绕过本地代理',
+            title: context.l10n.bypassLocalProxy,
             trailing: _Switch(
-              label: '绕过本地代理',
+              label: context.l10n.bypassLocalProxy,
               value: s.bypassLocalProxy,
               onChanged: (v) => save(s.copyWith(bypassLocalProxy: v)),
             ),
@@ -1580,19 +1627,19 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         children: [
           _Row(
             icon: CupertinoIcons.cloud,
-            title: '仅使用云端中继',
+            title: context.l10n.cloudRelayOnly,
             trailing: _Switch(
-              label: '仅使用云端中继',
+              label: context.l10n.cloudRelayOnly,
               value: s.relayOnly,
               onChanged: (v) => save(s.copyWith(relayOnly: v)),
             ),
           ),
           _Row(
             icon: CupertinoIcons.shield,
-            title: '保守打洞模式',
-            caption: '路由器易断流或卡顿时开启，降低 P2P 探测并发',
+            title: context.l10n.conservativeNatPunch,
+            caption: context.l10n.reduceProbeTrafficHint,
             trailing: _Switch(
-              label: '保守打洞模式',
+              label: context.l10n.conservativeNatPunch,
               value: s.conservativeNatPunch,
               onChanged: (v) => save(s.copyWith(conservativeNatPunch: v)),
             ),
@@ -1603,16 +1650,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         children: [
           _Row(
             icon: CupertinoIcons.lock_shield,
-            title: '加密传输',
+            title: context.l10n.encryptedTransport,
             trailing: _Switch(
-              label: '加密传输',
+              label: context.l10n.encryptedTransport,
               value: s.enableEncryption,
               onChanged: (v) async {
                 if (v ||
                     await showOsmiumConfirm(
                       context,
-                      title: '关闭端到端加密？',
-                      message: '此设置影响未要求强制加密的主服务。其他会话仍会加密。',
+                      title: appStrings.turnOffEndToEndEncryption,
+                      message: appStrings.encryptionScopeHint,
                       destructive: true,
                     )) {
                   await save(app.settings.copyWith(enableEncryption: v));
@@ -1635,10 +1682,20 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       _Group(
         children: [
           _Row(
-            icon: CupertinoIcons.sidebar_left,
-            title: '在侧边栏显示同账户设备',
+            icon: CupertinoIcons.desktopcomputer,
+            title: context.l10n.showThisDeviceInSidebar,
             trailing: _Switch(
-              label: '在侧边栏显示同账户设备',
+              label: context.l10n.showThisDeviceInSidebar,
+              value: s.showLocalDeviceInSidebar,
+              onChanged: (v) =>
+                  app.updateSettings(s.copyWith(showLocalDeviceInSidebar: v)),
+            ),
+          ),
+          _Row(
+            icon: CupertinoIcons.sidebar_left,
+            title: context.l10n.showSameAccountDevicesInSidebar,
+            trailing: _Switch(
+              label: context.l10n.showSameAccountDevicesInSidebar,
               value: s.showSidebarDevices,
               onChanged: (v) =>
                   app.updateSettings(s.copyWith(showSidebarDevices: v)),
@@ -1651,11 +1708,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           children: [
             _Row(
               icon: CupertinoIcons.person_crop_circle,
-              title: '尚未登录账户',
+              title: context.l10n.notSignedIn,
               trailing: OsmiumButton(
                 onPressed: () =>
                     ShellScope.of(context).navigate(ShellDestination.account),
-                child: const OsmiumText('前往登录'),
+                child: OsmiumText(context.l10n.signIn),
               ),
             ),
           ],
@@ -1665,7 +1722,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           children: [
             _Row(
               icon: CupertinoIcons.desktopcomputer,
-              title: '同账户已登录设备',
+              title: context.l10n.signedInAccountDevices,
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -1682,7 +1739,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     onPressed: app.refreshingDevices
                         ? null
                         : () => app.refreshAccountDevices(),
-                    child: const OsmiumText('刷新'),
+                    child: OsmiumText(context.l10n.refresh),
                   ),
                 ],
               ),
@@ -1712,10 +1769,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final isSelf = id == localId;
     final name = d.displayName.isEmpty ? formatted : d.displayName;
     final status = d.isBeingControlled
-        ? '被控中'
+        ? context.l10n.inUse
         : d.isOnline
-        ? '在线'
-        : '离线';
+        ? context.l10n.online
+        : context.l10n.offline;
     final locked =
         app.host.controllerName != null ||
         app.host.streaming ||
@@ -1726,7 +1783,9 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       children: [
         _Row(
           icon: CupertinoIcons.desktopcomputer,
-          title: isSelf ? '$name - $formatted - 本机' : '$name - $formatted',
+          title: isSelf
+              ? context.l10n.thisDeviceDetails(name, formatted)
+              : '$name - $formatted',
           caption: [
             status,
             d.osVersion,
@@ -1742,43 +1801,49 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     children: [
                       if (power && !d.isOnline)
                         _deviceButton(
-                          '远程开机',
+                          context.l10n.wakeUpWol,
                           canPower && d.wolMacs.isNotEmpty
-                              ? () => _devicePower(app, d, name, 'wake', '远程开机')
+                              ? () => _devicePower(
+                                  app,
+                                  d,
+                                  name,
+                                  'wake',
+                                  context.l10n.wakeUpWol,
+                                )
                               : null,
                         ),
                       if (power && d.isOnline) ...[
                         _deviceButton(
-                          '远程重启',
+                          context.l10n.powerRestart,
                           canPower
                               ? () => _devicePower(
                                   app,
                                   d,
                                   name,
                                   'restart',
-                                  '远程重启',
+                                  context.l10n.powerRestart,
                                 )
                               : null,
                         ),
                         _deviceButton(
-                          '远程关机',
+                          context.l10n.shutDownLabel,
                           canPower
                               ? () => _devicePower(
                                   app,
                                   d,
                                   name,
                                   'shutdown',
-                                  '远程关机',
+                                  context.l10n.shutDownLabel,
                                 )
                               : null,
                         ),
                       ],
                       _deviceButton(
-                        '重命名',
+                        context.l10n.rename,
                         locked ? null : () => _renameDevice(app, d, name),
                       ),
                       _deviceButton(
-                        '退出设备',
+                        context.l10n.signOutLabel,
                         locked ? null : () => _signOutDevice(app, d, name),
                       ),
                     ],
@@ -1790,7 +1855,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     OsmiumText(
-                      '侧边栏显示',
+                      context.l10n.sidebar,
                       style: MacosTheme.of(context).typography.footnote
                           .copyWith(
                             color: OsmiumMacTheme.secondaryText(context),
@@ -1798,7 +1863,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     ),
                     const SizedBox(width: 8),
                     _Switch(
-                      label: '$name 侧边栏显示',
+                      label: context.l10n.showSidebarItem(name),
                       value: !s.hiddenSidebarDeviceIds.contains(id),
                       onChanged: s.showSidebarDevices
                           ? (show) {
@@ -1820,8 +1885,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     );
   }
 
-  Widget _deviceButton(String label, VoidCallback? onPressed) =>
-      OsmiumButton(secondary: true, onPressed: onPressed, child: OsmiumText(label));
+  Widget _deviceButton(String label, VoidCallback? onPressed) => OsmiumButton(
+    secondary: true,
+    onPressed: onPressed,
+    child: OsmiumText(label),
+  );
 
   Future<void> _runDeviceAction(
     AppController app,
@@ -1869,7 +1937,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         (action == 'wake'
             ? current.isOnline || current.wolMacs.isEmpty
             : !current.isOnline)) {
-      return '设备状态已变化，请刷新后重试。';
+      return appStrings.deviceStatusChangedRefreshAndTryAgain;
     }
     final result = await app.executeRemotePowerAction(current, action);
     return result.message;
@@ -1882,14 +1950,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   ) => _runDeviceAction(app, device, (stillAllowed) async {
     final next = await showOsmiumTextInput(
       context,
-      title: '重命名设备',
+      title: appStrings.renameDevice,
       initial: name,
       maxLength: 32,
     );
     if (next == null || next.isEmpty || !stillAllowed()) return null;
     return await app.renameRemoteDevice(device.deviceId, next)
-        ? '设备名称已更新'
-        : '重命名失败';
+        ? appStrings.deviceNameUpdated
+        : appStrings.renameFailed;
   });
 
   Future<void> _signOutDevice(
@@ -1899,14 +1967,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   ) => _runDeviceAction(app, device, (stillAllowed) async {
     if (!await showOsmiumConfirm(
           context,
-          title: '退出「$name」？',
-          confirmLabel: '退出设备',
+          title: appStrings.signOutPrompt(name),
+          confirmLabel: appStrings.signOutLabel,
           destructive: true,
         ) ||
         !stillAllowed()) {
       return null;
     }
-    if (!await app.removeRemoteDevice(device.deviceId)) return '退出设备失败';
+    if (!await app.removeRemoteDevice(device.deviceId)) return appStrings.couldNotSignOutThisDevice;
     final hidden = app.settings.hiddenSidebarDeviceIds;
     final id = DeviceIdentity.normalizeDeviceId(device.deviceId);
     if (hidden.contains(id)) {
@@ -1916,7 +1984,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         ),
       );
     }
-    return '设备已退出账户';
+    return appStrings.deviceSignedOut;
   });
 
   // 关于
@@ -1936,29 +2004,29 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       );
       if (!mounted || app.host.controllerName != null) return;
       if (update == null) {
-        OsmiumToast.show(context, '已是最新版本');
+        OsmiumToast.show(context, appStrings.upToDate);
       } else if (update.download == null) {
         await showOsmiumAlert(
           context,
-          title: '发现新版本 ${update.version}',
-          message: '当前没有可用的下载链接。',
+          title: appStrings.newVersionAvailable(update.version),
+          message: appStrings.noDownloadLinkAvailable,
         );
       } else if (await showOsmiumConfirm(
             context,
-            title: '发现新版本 ${update.version}',
+            title: appStrings.newVersionAvailable(update.version),
             message: update.notes,
-            confirmLabel: '下载',
+            confirmLabel: appStrings.download,
           ) &&
           mounted) {
         final opened = await _platform.openExternalUrl(
           update.download.toString(),
         );
-        if (!opened && mounted) OsmiumToast.show(context, '无法打开下载链接');
+        if (!opened && mounted) OsmiumToast.show(context, appStrings.unableToOpenTheDownloadLink);
       }
     } on Exception {
-      if (mounted) OsmiumToast.show(context, '无法检查更新');
+      if (mounted) OsmiumToast.show(context, appStrings.couldNotCheckForUpdates);
     } on StateError {
-      if (mounted) OsmiumToast.show(context, '无法读取软件版本');
+      if (mounted) OsmiumToast.show(context, appStrings.couldNotReadAppVersion);
     } finally {
       if (mounted) setState(() => _checkingUpdate = false);
     }
@@ -2001,7 +2069,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         children: [
           _Row(
             icon: CupertinoIcons.info_circle,
-            title: '软件版本',
+            title: context.l10n.version,
             trailing: FutureBuilder(
               future: _version,
               builder: (_, v) => OsmiumText(
@@ -2019,11 +2087,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         children: [
           _Row(
             icon: CupertinoIcons.arrow_down_circle,
-            title: '软件更新',
+            title: context.l10n.softwareUpdate,
             trailing: OsmiumButton(
               secondary: true,
               onPressed: _checkingUpdate ? null : _checkForUpdate,
-              child: OsmiumText(_checkingUpdate ? '正在检查…' : '检查更新'),
+              child: OsmiumText(_checkingUpdate ? context.l10n.checking : context.l10n.checkForUpdates),
             ),
           ),
         ],
@@ -2223,7 +2291,7 @@ class _Switch extends StatelessWidget {
       onActivate: onChanged == null ? null : () => onChanged!(!value),
       child: Semantics(
         label: label,
-        child: GlassSwitch(value: value, onChanged: onChanged),
+        child: OsmiumSwitch(value: value, onChanged: onChanged),
       ),
     );
   }
@@ -2241,40 +2309,15 @@ class _Popup<T> extends StatelessWidget {
   final Map<T, String> options;
   final ValueChanged<T>? onChanged;
 
-  List<GlassMenuItem<T>> get _items => [
-    for (final e in options.entries)
-      GlassMenuItem<T>(value: e.key, label: e.value),
-  ];
-
-  Future<void> _open(BuildContext context) async {
-    final box = context.findRenderObject() as RenderBox?;
-    if (box == null) return;
-    final picked = await showGlassMenu<T>(
-      context,
-      anchor: box.localToGlobal(Offset.zero) & box.size,
-      items: _items,
-      selected: value,
-      hasSelection: true,
-    );
-    if (picked != null) onChanged?.call(picked.value);
-  }
-
   @override
-  Widget build(BuildContext context) {
-    return Builder(
-      builder: (context) => GlassFocus(
-        onActivate: onChanged == null ? null : () => _open(context),
-        child: SizedBox(
-          width: _kTrailingWidth,
-          child: GlassPopupButton<T>(
-            value: options.containsKey(value) ? value : null,
-            items: _items,
-            onChanged: onChanged,
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => SizedBox(
+    width: _kTrailingWidth,
+    child: OsmiumDropdown<T>(
+      value: value,
+      options: options,
+      onChanged: onChanged,
+    ),
+  );
 }
 
 /// Read-only value capsule (Windows OsmiumSubtlePillBrush).
@@ -2329,80 +2372,6 @@ class _Link extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// macOS segmented control in place of the Windows top NavigationView.
-class _TabStrip extends StatelessWidget {
-  const _TabStrip({
-    required this.labels,
-    required this.selected,
-    required this.onChanged,
-  });
-
-  final List<String> labels;
-  final int selected;
-  final ValueChanged<int> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = GlassTheme.of(context);
-    return Container(
-      height: 30,
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-        color: t.controlFill,
-        borderRadius: BorderRadius.circular(15),
-        border: Border.all(color: t.cardBorder, width: 0.5),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i < labels.length; i++)
-            Semantics(
-              selected: i == selected,
-              button: true,
-              child: GlassFocus(
-                onActivate: () => onChanged(i),
-                child: GlassPressable(
-                  onPressed: () => onChanged(i),
-                  builder: (context, hovered, pressed) {
-                    final on = i == selected;
-                    return AnimatedContainer(
-                      duration: const Duration(milliseconds: 140),
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: on
-                            ? (t.isDark
-                                  ? const Color(0x47FFFFFF)
-                                  : const Color(0xFFFFFFFF))
-                            : (hovered ? t.hover : null),
-                        borderRadius: BorderRadius.circular(13),
-                        boxShadow: on
-                            ? const [
-                                BoxShadow(
-                                  color: Color(0x26000000),
-                                  blurRadius: 3,
-                                  offset: Offset(0, 1),
-                                ),
-                              ]
-                            : null,
-                      ),
-                      child: OsmiumText(
-                        labels[i],
-                        style: t.callout.copyWith(
-                          fontWeight: on ? FontWeight.w600 : FontWeight.w400,
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-        ],
       ),
     );
   }

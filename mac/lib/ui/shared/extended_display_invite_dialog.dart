@@ -1,7 +1,8 @@
 import 'package:flutter/widgets.dart';
-import 'package:macos_ui/macos_ui.dart';
 
-import '../theme/osmium_typography.dart';
+import '../../core/strings.dart';
+import '../widgets/osmium_dialogs.dart';
+
 import '../../core/models/device_identity.dart';
 import '../../services/signaling/signaling_client.dart';
 
@@ -16,32 +17,11 @@ Future<bool> showExtendedDisplayInviteDialog(
       : DeviceIdentity.formatDeviceId(invite.hostDeviceId);
   final formattedId = DeviceIdentity.formatDeviceId(invite.hostDeviceId);
 
-  final res = await showMacosAlertDialog<bool>(
-    context: context,
-    barrierDismissible: false,
-    builder: (ctx) => MacosAlertDialog(
-      appIcon: const Image(
-        image: AssetImage('assets/images/osmium_logo.png'),
-        width: 56,
-        height: 56,
-      ),
-      title: const OsmiumText('收到无线扩展屏邀请'),
-      message: OsmiumText(
-        '同账号设备「$hostName」($formattedId) 邀请将此 Mac 作为无线扩展显示器。\n\n接受后将全屏或窗口显示该设备的扩展桌面，是否允许？',
-        textAlign: TextAlign.center,
-      ),
-      primaryButton: PushButton(
-        controlSize: ControlSize.large,
-        onPressed: () => Navigator.of(ctx).pop(true),
-        child: const OsmiumText('作为扩展屏连接'),
-      ),
-      secondaryButton: PushButton(
-        controlSize: ControlSize.large,
-        secondary: true,
-        onPressed: () => Navigator.of(ctx).pop(false),
-        child: const OsmiumText('拒绝'),
-      ),
-    ),
+  return showOsmiumConfirm(
+    context,
+    title: appStrings.wirelessDisplayInvitation,
+    message: appStrings.wirelessDisplayInvite(hostName, formattedId),
+    confirmLabel: appStrings.connectAsDisplay,
+    cancelLabel: appStrings.deny,
   );
-  return res == true;
 }

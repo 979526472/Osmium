@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../core/strings.dart';
 import '../../state/app_controller.dart';
 import '../widgets/osmium_dialogs.dart';
 
@@ -16,16 +17,16 @@ Future<bool> showFileDirectoryPicker(
       (initialDirectory) => Platform.isMacOS
           ? app.platformBridge.chooseStandaloneFileDirectory(initialDirectory)
           : FilePicker.platform.getDirectoryPath(
-              dialogTitle: '允许同账号设备访问此目录',
+              dialogTitle: appStrings.allowMyDevicesToAccessThisFolder,
               initialDirectory: initialDirectory,
             ),
     );
   } on FileSystemException {
     if (context.mounted) {
-      OsmiumToast.show(context, '无法访问此目录，请再选择一个目录。');
+      OsmiumToast.show(context, appStrings.cannotAccessThisFolderChooseAnotherFolder);
     }
   } on PlatformException {
-    if (context.mounted) OsmiumToast.show(context, '无法打开目录选择窗口。');
+    if (context.mounted) OsmiumToast.show(context, appStrings.couldNotOpenTheFolderPicker);
   }
   return false;
 }

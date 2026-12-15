@@ -2,9 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
-import 'package:macos_glass/macos_glass.dart';
 import 'package:macos_ui/macos_ui.dart';
 
+import '../../core/strings.dart';
 import '../theme/osmium_typography.dart';
 import '../../core/models/device_identity.dart';
 import '../../state/app_controller.dart';
@@ -69,9 +69,7 @@ class _LocalAccessCardState extends State<LocalAccessCard> {
         Future<void> copy() async {
           await Clipboard.setData(
             ClipboardData(
-              text:
-                  'Osmium设备ID: ${DeviceIdentity.formatDeviceId(id)} | '
-                  '远控代码: $code',
+              text: context.l10n.shareDeviceCredentials(DeviceIdentity.formatDeviceId(id), code),
             ),
           );
           final version = ++_copyVersion;
@@ -88,7 +86,10 @@ class _LocalAccessCardState extends State<LocalAccessCard> {
           mainAxisSize: MainAxisSize.min,
           spacing: 6,
           children: [
-            OsmiumText('本设备ID', style: TextStyle(fontSize: 12, color: secondary)),
+            OsmiumText(
+              context.l10n.deviceId,
+              style: TextStyle(fontSize: 12, color: secondary),
+            ),
             OsmiumText(
               app.initialized ? DeviceIdentity.formatDeviceId(id) : '—',
               style: const TextStyle(
@@ -109,18 +110,18 @@ class _LocalAccessCardState extends State<LocalAccessCard> {
               _Pill(
                 children: [
                   OsmiumText(
-                    '验证方式：',
+                    context.l10n.verificationLabel,
                     style: TextStyle(fontSize: 13, color: secondary),
                   ),
                   Expanded(
-                    child: MacosPopupButton<int>(
+                    child: OsmiumDropdown<int>(
                       value: method,
                       onChanged: host.streaming ? null : setMethod,
-                      items: const [
-                        MacosPopupMenuItem(value: 0, child: OsmiumText('临时验证码直连')),
-                        MacosPopupMenuItem(value: 1, child: OsmiumText('验证码 + 本机确认')),
-                        MacosPopupMenuItem(value: 2, child: OsmiumText('使用固定安全代码')),
-                      ],
+                      options: {
+                        0: context.l10n.temporaryCode,
+                        1: context.l10n.codeConfirmation,
+                        2: context.l10n.fixedSecurityCode,
+                      },
                     ),
                   ),
                 ],
@@ -128,7 +129,7 @@ class _LocalAccessCardState extends State<LocalAccessCard> {
               _Pill(
                 children: [
                   OsmiumText(
-                    '验证码：',
+                    context.l10n.code,
                     style: TextStyle(fontSize: 13, color: secondary),
                   ),
                   Expanded(
@@ -145,7 +146,7 @@ class _LocalAccessCardState extends State<LocalAccessCard> {
                     icon: visible
                         ? CupertinoIcons.eye_slash
                         : CupertinoIcons.eye,
-                    tooltip: visible ? '隐藏验证码' : '显示验证码',
+                    tooltip: visible ? context.l10n.hideCode : context.l10n.showCode,
                     onPressed: canShare
                         ? () => setState(() {
                             _visible = !visible;
@@ -155,7 +156,7 @@ class _LocalAccessCardState extends State<LocalAccessCard> {
                   ),
                   _PillIcon(
                     icon: CupertinoIcons.arrow_clockwise,
-                    tooltip: '刷新验证码',
+                    tooltip: context.l10n.refreshCode,
                     onPressed: canShare && method != 2
                         ? host.refreshCode
                         : null,
@@ -169,7 +170,7 @@ class _LocalAccessCardState extends State<LocalAccessCard> {
           controlSize: ControlSize.large,
           secondary: true,
           onPressed: canShare ? copy : null,
-          child: OsmiumText(_copied ? '已复制 ✓' : '复制并分享'),
+          child: OsmiumText(_copied ? context.l10n.copied : context.l10n.copyShare),
         );
 
         return OsmiumCard(
@@ -180,20 +181,20 @@ class _LocalAccessCardState extends State<LocalAccessCard> {
             children: [
               Row(
                 children: [
-                  const OsmiumText(
-                    '本设备',
+                  OsmiumText(
+                    context.l10n.thisDevice,
                     style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(width: 16),
-                  const OsmiumText('允许他人远程协助', style: TextStyle(fontSize: 13)),
+                  OsmiumText(context.l10n.allowRemoteAssist, style: TextStyle(fontSize: 13)),
                   const SizedBox(width: 10),
                   GlassFocus(
                     onActivate: toggle == null
                         ? null
                         : () => toggle(!host.enabled),
                     child: Semantics(
-                      label: '允许他人远程协助',
-                      child: GlassSwitch(
+                      label: context.l10n.allowRemoteAssist,
+                      child: OsmiumSwitch(
                         value: host.enabled,
                         onChanged: toggle,
                       ),

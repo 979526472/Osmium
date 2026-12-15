@@ -55,6 +55,14 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate {
     session.show()
   }
 
+  static var english: Bool { UserDefaults.standard.bool(forKey: "osmiumEnglish") }
+
+  func setEnglish(_ enabled: Bool) {
+    UserDefaults.standard.set(enabled, forKey: "osmiumEnglish")
+    statusItem?.menu?.item(at: 0)?.title = enabled ? "Show Osmium" : "显示 Osmium"
+    statusItem?.menu?.item(at: 1)?.title = enabled ? "Quit Osmium" : "退出 Osmium"
+  }
+
   func setMenuBarEnabled(_ enabled: Bool) {
     UserDefaults.standard.set(enabled, forKey: "keepInMenuBar")
     updateMenuBar(enabled)
@@ -71,8 +79,8 @@ class AppDelegate: FlutterAppDelegate, UNUserNotificationCenterDelegate {
     item.button?.image = NSImage(systemSymbolName: "desktopcomputer", accessibilityDescription: "Osmium")
     item.button?.toolTip = "Osmium"
     let menu = NSMenu()
-    menu.addItem(withTitle: "显示 Osmium", action: #selector(showWindow), keyEquivalent: "").target = self
-    menu.addItem(withTitle: "退出 Osmium", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "").target = NSApp
+    menu.addItem(withTitle: Self.english ? "Show Osmium" : "显示 Osmium", action: #selector(showWindow), keyEquivalent: "").target = self
+    menu.addItem(withTitle: Self.english ? "Quit Osmium" : "退出 Osmium", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "").target = NSApp
     item.menu = menu
     statusItem = item
   }

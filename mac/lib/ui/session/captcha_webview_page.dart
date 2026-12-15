@@ -1,3 +1,6 @@
+import '../../core/strings.dart';
+import '../widgets/osmium_page.dart';
+
 import 'dart:async';
 
 import 'package:dio/dio.dart';
@@ -86,7 +89,7 @@ class _CaptchaWebViewPageState extends State<CaptchaWebViewPage> {
       _captchaUri.toString(),
     );
     if (!opened && mounted && !_completed) {
-      setState(() => _error = '无法打开浏览器');
+      setState(() => _error = appStrings.couldNotOpenBrowser);
     }
   }
 
@@ -138,7 +141,7 @@ class _CaptchaWebViewPageState extends State<CaptchaWebViewPage> {
   Future<void> _pollOnce() async {
     if (_polling || _completed || !mounted) return;
     if (DateTime.now().isAfter(_deadline)) {
-      _fail('验证已失效，请重试');
+      _fail(appStrings.verificationExpiredPleaseTryAgain);
       return;
     }
 
@@ -163,7 +166,7 @@ class _CaptchaWebViewPageState extends State<CaptchaWebViewPage> {
       } else if (res.isPending) {
         if (elapsed.elapsed >= _longPollThreshold) delay = Duration.zero;
       } else if (res.httpStatusCode != 0) {
-        _fail(res.message.isNotEmpty ? res.message : '验证已失效');
+        _fail(res.message.isNotEmpty ? res.message : appStrings.verificationExpired);
       }
     } finally {
       _polling = false;
@@ -188,52 +191,43 @@ class _CaptchaWebViewPageState extends State<CaptchaWebViewPage> {
   }
 
   @override
-  Widget build(BuildContext context) => MacosScaffold(
-    toolBar: ToolBar(
-      title: const OsmiumText('安全验证'),
-      automaticallyImplyLeading: false,
-      actions: [
-        CustomToolbarItem(
-          inToolbarBuilder: (_) => OsmiumButton(
-            controlSize: ControlSize.regular,
-            onPressed: () => Navigator.of(context).pop(),
-            child: const OsmiumText('取消'),
-          ),
-        ),
-      ],
-    ),
-    children: [
-      ContentArea(
-        builder: (_, _) => Stack(
-          fit: StackFit.expand,
-          children: [
-            if (_webController case final controller?)
-              WebViewWidget(controller: controller)
-            else
-              Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const OsmiumText('在浏览器中完成验证后，Osmium 会继续登录。'),
-                    const SizedBox(height: 12),
-                    OsmiumButton(
-                      controlSize: ControlSize.regular,
-                      onPressed: _openCaptchaInBrowser,
-                      child: const OsmiumText('打开验证页面'),
-                    ),
-                  ],
-                ),
-              ),
-            if (_webController != null && _loading)
-              const Positioned(top: 12, right: 16, child: ProgressCircle()),
-            if (_error != null)
-              Align(
-                alignment: Alignment.topCenter,
-                child: OsmiumCard(child: OsmiumText(_error!)),
-              ),
-          ],
-        ),
+  Widget build(BuildContext context) => OsmiumPage(
+    title: context.l10n.securityVerification,
+    actions: [
+      OsmiumButton(
+        secondary: true,
+        onPressed: () => Navigator.of(context).pop(),
+        child: OsmiumText(context.l10n.actionCancel),
       ),
     ],
+    body: Stack(
+      fit: StackFit.expand,
+      children: [
+        if (_webController case final controller?)
+          WebViewWidget(controller: controller)
+        else
+          Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                OsmiumText(context.l10n.browserVerificationHint),
+                const SizedBox(height: 12),
+                OsmiumButton(
+                  controlSize: ControlSize.regular,
+                  onPressed: _openCaptchaInBrowser,
+                  child: OsmiumText(context.l10n.openVerificationPage),
+                ),
+              ],
+            ),
+          ),
+        if (_webController != null && _loading)
+          const Positioned(top: 12, right: 16, child: ProgressCircle()),
+        if (_error != null)
+          Align(
+            alignment: Alignment.topCenter,
+            child: OsmiumCard(child: OsmiumText(_error!)),
+          ),
+      ],
+    ),
   );
 }

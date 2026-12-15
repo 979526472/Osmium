@@ -8,18 +8,20 @@ import 'package:ffi/ffi.dart';
 import 'package:osmium_network/lan_native.dart';
 import 'package:osmium_network/lan_network.dart';
 
+import '../../core/strings.dart';
+
 String lanErrorText(Object error) => switch (error) {
-  LanError.address => '请使用同一局域网内的IPv4地址，端口范围为1024至65535。',
-  LanError.identity => '设备证书不匹配，请核实对方设备身份。',
-  LanError.pairingClosed => '请在旧版被控电脑上允许新设备配对，或更新客户端。',
-  LanError.declined => '配对或连接已取消。',
-  LanError.revoked => '设备未授权，请移除旧配对后重新配对。',
-  LanError.busy => '设备忙，请稍后重试。',
-  LanError.full => '配对列表已满，请移除不再使用的设备。',
-  LanError.storage => '无法读取或保存配对信息，请检查系统密钥存储。',
-  LanError.media => '无法建立加密的局域网串流。',
-  TimeoutException() => '局域网请求超时。',
-  _ => '连接失败，请检查本地网络权限和对方的局域网设置。',
+  LanError.address => appStrings.lanInvalidAddress,
+  LanError.identity => appStrings.lanIdentityMismatch,
+  LanError.pairingClosed => appStrings.lanPairClosed,
+  LanError.declined => appStrings.lanDenied,
+  LanError.revoked => appStrings.lanRevoked,
+  LanError.busy => appStrings.lanBusy,
+  LanError.full => appStrings.lanFull,
+  LanError.storage => appStrings.lanStorage,
+  LanError.media => appStrings.lanMedia,
+  TimeoutException() => appStrings.lanTimeout,
+  _ => appStrings.lanUnavailable,
 };
 
 final class LanMedia {

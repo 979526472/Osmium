@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/widgets.dart';
 import 'package:macos_ui/macos_ui.dart';
 
+import '../../core/strings.dart';
 import '../theme/osmium_typography.dart';
 import '../theme/osmium_mac_theme.dart';
 import '../widgets/osmium_card.dart';
@@ -195,9 +196,9 @@ String formatAccountTime(Object? raw) {
 String formatAccountDuration(int totalSeconds) {
   final s = max(0, totalSeconds);
   final h = s ~/ 3600, m = (s % 3600) ~/ 60, sec = s % 60;
-  if (h > 0) return m > 0 ? '$h小时$m分钟' : '$h小时';
-  if (m > 0) return sec > 0 ? '$m分$sec秒' : '$m分钟';
-  return '$sec秒';
+  if (h > 0) return m > 0 ? appStrings.durationHoursMinutes(h, m) : appStrings.durationHours(h);
+  if (m > 0) return sec > 0 ? appStrings.durationMinutesSeconds(m, sec) : appStrings.durationMinutes(m);
+  return appStrings.durationSeconds(sec);
 }
 
 /// Vector glyphs the Windows page draws as XAML paths (24×24 viewbox).

@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:ffi/ffi.dart';
 
+import '../../core/strings.dart';
 import '../../core/models/host_status.dart';
 import '../../core/models/osmium_settings.dart';
 import '../session/host_capture_config.dart';
@@ -550,7 +551,7 @@ class OsmiumEngine {
     int timeoutMs = 6000,
   }) {
     final b = _bindings;
-    if (b == null || transport == nullptr) return (0, '引擎未就绪');
+    if (b == null || transport == nullptr) return (0, appStrings.engineIsnTReady);
     final tagPtr = calloc<Uint8>(32);
     final cfgPtr = _allocConfig(settings);
     final errBuf = calloc<Uint8>(512);

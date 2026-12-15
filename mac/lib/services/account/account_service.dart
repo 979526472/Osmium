@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:osmium_message_center/osmium_message_center.dart';
 import 'package:dio/io.dart';
 
+import '../../core/strings.dart';
 import '../../core/constants/osmium_constants.dart';
 import '../../core/models/account_models.dart';
 import '../../core/models/device_identity.dart';
@@ -158,10 +159,10 @@ class AccountService {
     final hours = seconds ~/ 3600;
     final mins = (seconds % 3600) ~/ 60;
     final secs = seconds % 60;
-    if (hours > 0 && mins > 0) return '$hours小时$mins分钟';
-    if (hours > 0) return '$hours小时';
-    if (mins > 0) return '$mins分钟';
-    return '$secs秒';
+    if (hours > 0 && mins > 0) return appStrings.durationHoursMinutes(hours, mins);
+    if (hours > 0) return appStrings.durationHours(hours);
+    if (mins > 0) return appStrings.durationMinutes(mins);
+    return appStrings.durationSeconds(secs);
   }
 
   String _formatAccountError(
@@ -173,112 +174,112 @@ class AccountService {
     final wait = _formatWaitDuration(retryAfterSec);
     switch (code) {
       case OsmiumErrorCode.registrationDailyLimit:
-        return '今日注册用户已达上限';
+        return appStrings.todaysRegistrationLimitHasBeenReached;
       case OsmiumErrorCode.usernameChangeCooldown:
         return wait.isNotEmpty
-            ? '请在$wait后再修改名称'
-            : '名称刚修改过，请稍后再试';
+            ? appStrings.displayNameRetry(wait)
+            : appStrings.displayNameChangeCooldown;
       case OsmiumErrorCode.avatarChangeCooldown:
         return wait.isNotEmpty
-            ? '请在$wait后再修改头像'
-            : '头像刚修改过，请稍后再试';
+            ? appStrings.avatarRetry(wait)
+            : appStrings.avatarChangeCooldown;
       case OsmiumErrorCode.emailChangeCooldown:
         return wait.isNotEmpty
-            ? '邮箱每24小时最多更换一次，请在$wait后重试'
-            : '邮箱每24小时最多更换一次，请稍后再试';
+            ? appStrings.emailChangeCooldown(wait)
+            : appStrings.emailChangeLimit;
       case OsmiumErrorCode.recoveryEmailChangeCooldown:
-        return wait.isNotEmpty ? '请在$wait后再修改保密邮箱' : '保密邮箱每24小时仅可修改一次';
+        return wait.isNotEmpty ? appStrings.recoveryEmailRetry(wait) : appStrings.recoveryEmailChangeLimit;
       case OsmiumErrorCode.passwordResetCooldown:
         return wait.isNotEmpty
-            ? '密码每24小时最多重置一次，请在$wait后重试'
-            : '密码每24小时最多重置一次，请稍后再试';
+            ? appStrings.passwordResetCooldown(wait)
+            : appStrings.passwordResetLimit;
       case OsmiumErrorCode.invalidEmail:
-        return '请输入有效的电子邮箱地址';
+        return appStrings.pleaseEnterAValidEmailAddress;
       case OsmiumErrorCode.emailMismatch:
-        return '邮箱地址不匹配';
+        return appStrings.emailAddressDoesNotMatch;
       case OsmiumErrorCode.recoveryEmailNotSet:
-        return '未设置保密邮箱';
+        return appStrings.noRecoveryEmailSet;
       case OsmiumErrorCode.recoveryEmailAlreadyUsed:
-        return '该邮箱已被使用';
+        return appStrings.thisEmailIsAlreadyInUse;
       case OsmiumErrorCode.recoveryEmailSameAsPrimary:
-        return '保密邮箱不能与主邮箱相同';
+        return appStrings.recoveryEmailMustDifferFromPrimaryEmail;
       case OsmiumErrorCode.recoverySessionExpired:
-        return '验证已过期，请重试';
+        return appStrings.sessionExpiredPleaseTryAgain;
       case OsmiumErrorCode.emailConfirmTooManyAttempts:
-        return '邮箱错误次数过多，请稍后再试';
+        return appStrings.tooManyIncorrectAttemptsTryAgainLater;
       case OsmiumErrorCode.invalidPassword:
-        return '密码长度需在8至128位之间';
+        return appStrings.passwordMustBeBetween8And128Characters;
       case OsmiumErrorCode.passwordMatchesAccount:
-        return '密码不能与用户名或邮箱相同';
+        return appStrings.passwordMatchesAccount;
       case OsmiumErrorCode.invalidUsername:
-        return '请输入有效的用户名称';
+        return appStrings.pleaseEnterAValidUsername;
       case OsmiumErrorCode.invalidAvatar:
       case OsmiumErrorCode.payloadTooLarge:
-        return '头像图片无效或超出大小限制';
+        return appStrings.avatarSizeOrFormatError;
       case OsmiumErrorCode.invalidCredentials:
-        return '邮箱或密码错误';
+        return appStrings.incorrectEmailOrPassword;
       case OsmiumErrorCode.emailAlreadyRegistered:
-        return '该电子邮箱已被注册';
+        return appStrings.thisEmailAddressIsAlreadyRegistered;
       case OsmiumErrorCode.accountNotFound:
-        return '未找到该邮箱对应的账户';
+        return appStrings.noAccountFoundForThisEmailAddress;
       case OsmiumErrorCode.accountLocked:
-        return '账号已锁定，请先解锁';
+        return appStrings.theAccountIsLockedUnlockItFirst;
       case OsmiumErrorCode.otpExpired:
-        return '验证码已过期，请重新获取';
+        return appStrings.theCodeExpiredRequestANewOne;
       case OsmiumErrorCode.otpInvalid:
       case OsmiumErrorCode.invalidOtpFormat:
-        return '验证码不正确';
+        return appStrings.incorrectCode;
       case OsmiumErrorCode.otpTooManyAttempts:
-        return '验证码错误次数过多，请重新获取';
+        return appStrings.tooManyIncorrectCodesRequestANewOne;
       case OsmiumErrorCode.otpCooldown:
-        return '验证码发送过于频繁，请稍后再试';
+        return appStrings.verificationRateLimit;
       case OsmiumErrorCode.smtpNotConfigured:
-        return '服务器暂未配置验证码邮件服务';
+        return appStrings.thisServerHasnTConfiguredEmailDeliveryYet;
       case OsmiumErrorCode.smtpSendFailed:
-        return '验证码邮件发送失败，请稍后重试';
+        return appStrings.verificationEmailFailed;
       case OsmiumErrorCode.smtpTimeout:
-        return '等待邮件服务器响应超时，请稍后重试';
+        return appStrings.theMailServerTimedOutTryAgainLater;
       case OsmiumErrorCode.rateLimited:
-        return '请求过于频繁，请稍后再试';
+        return appStrings.tooManyRequestsPleaseTryAgainShortly;
       case OsmiumErrorCode.serviceQuotaExceeded:
-        return '服务暂不可用，请稍后重试';
+        return appStrings.serviceTemporarilyUnavailable;
       case OsmiumErrorCode.accountProfileIncomplete:
-        return '请先绑定邮箱并设置登录密码后再进行此操作';
+        return appStrings.linkEmailAndPasswordHint;
       case OsmiumErrorCode.accountEmailRequired:
-        return '请先绑定邮箱';
+        return appStrings.pleaseLinkAnEmailAddressFirst;
       case OsmiumErrorCode.passwordAlreadySet:
-        return '当前账号已设置登录密码';
+        return appStrings.loginPasswordAlreadySet;
       case OsmiumErrorCode.oauthAlreadyBound:
-        return '该账号已绑定其他Osmium账号';
+        return appStrings.accountLinkedElsewhere;
       case OsmiumErrorCode.oauthProviderAlreadyBound:
-        return '当前账号已绑定该平台';
+        return appStrings.signInMethodAlreadyLinked;
       case OsmiumErrorCode.oauthProviderInvalid:
-        return '不支持该登录方式';
+        return appStrings.unsupportedSignInMethod;
       case OsmiumErrorCode.oauthExpired:
-        return '登录授权已超时，请重试';
+        return appStrings.authorizationTimedOutPleaseTryAgain;
       case OsmiumErrorCode.oauthFailed:
-        return '登录授权未完成，请重试';
+        return appStrings.signInWasNotCompletedPleaseTryAgain;
       case OsmiumErrorCode.oauthNotConfigured:
-        return '暂不支持该登录方式，请稍后再试或使用邮箱登录';
+        return appStrings.signInMethodUnavailable;
       case OsmiumErrorCode.twoFaInvalid:
-        return '动态验证码不正确，请重试';
+        return appStrings.incorrect2FaCodePleaseTryAgain;
       case OsmiumErrorCode.twoFaExpired:
-        return '两步验证已超时，请重新登录';
+        return appStrings.option2FaSessionExpiredPleaseSignInAgain;
       case OsmiumErrorCode.loginKeyInvalid:
-        return '登录密钥无效或已移除';
+        return appStrings.invalidOrRevokedLoginKey;
       case OsmiumErrorCode.loginKeyLimitExceeded:
-        return '登录密钥数量已达上限（最多10个）';
+        return appStrings.maximumLimitOf10LoginKeysReached;
       case OsmiumErrorCode.versionUnsupported:
-        return '当前客户端版本已停用，请更新到最新版本';
+        return appStrings.appUpgradeRequired;
       case OsmiumErrorCode.deviceIdConflict:
-        return '设备 ID 发生冲突，请重试';
+        return appStrings.deviceIdConflictPleaseTryAgain;
       case OsmiumErrorCode.forbidden:
       case OsmiumErrorCode.accountAuthRequired:
-        return '登录状态已失效，请重新登录';
+        return appStrings.sessionExpiredPleaseSignInAgain;
     }
-    if (status == 426) return '当前客户端版本已停用，请更新到最新版本';
-    if (status == 423) return '账号已锁定，请先解锁';
-    if (status == 429) return '请求过于频繁，请稍后再试';
+    if (status == 426) return appStrings.appUpgradeRequired;
+    if (status == 423) return appStrings.theAccountIsLockedUnlockItFirst;
+    if (status == 429) return appStrings.tooManyRequestsPleaseTryAgainShortly;
     return fallback;
   }
 
@@ -308,7 +309,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
@@ -368,7 +369,7 @@ class AccountService {
           message: _formatAccountError(
             parsed.code,
             parsed.httpStatusCode,
-            parsed.message.isNotEmpty ? parsed.message : '验证失败',
+            parsed.message.isNotEmpty ? parsed.message : appStrings.verificationFailed,
             retryAfterSec: parsed.retryAfterSec,
           ),
         );
@@ -412,7 +413,7 @@ class AccountService {
           message: _formatAccountError(
             parsed.code,
             parsed.httpStatusCode,
-            parsed.message.isNotEmpty ? parsed.message : '发送失败',
+            parsed.message.isNotEmpty ? parsed.message : appStrings.couldnTSend,
             retryAfterSec: parsed.retryAfterSec,
           ),
         );
@@ -422,7 +423,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
@@ -470,7 +471,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
@@ -493,7 +494,7 @@ class AccountService {
           message: _formatAccountError(
             parsed.code,
             parsed.httpStatusCode,
-            '暂时无法获取第三方登录方式',
+            appStrings.thirdPartySignInIsTemporarilyUnavailable,
           ),
         );
       }
@@ -502,7 +503,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '暂时无法获取第三方登录方式',
+        message: appStrings.thirdPartySignInIsTemporarilyUnavailable,
       );
     }
   }
@@ -535,7 +536,7 @@ class AccountService {
           message: _formatAccountError(
             parsed.code,
             parsed.httpStatusCode,
-            parsed.message.isNotEmpty ? parsed.message : '发起登录失败，请重试',
+            parsed.message.isNotEmpty ? parsed.message : appStrings.couldnTStartTheSignInPleaseTryAgain,
           ),
         );
       }
@@ -544,7 +545,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
@@ -558,10 +559,10 @@ class AccountService {
       if (uri.origin != resolveUri('/').origin ||
           uri.userInfo.isNotEmpty ||
           pollSecret.isEmpty) {
-        return const AccountApiResult(
+        return AccountApiResult(
           ok: false,
           httpStatusCode: 400,
-          message: '无效的授权会话',
+          message: appStrings.invalidAuthorizationSession,
         );
       }
       final resp = await _dio.getUri<dynamic>(
@@ -592,7 +593,7 @@ class AccountService {
           message: _formatAccountError(
             parsed.code,
             parsed.httpStatusCode,
-            parsed.message.isNotEmpty ? parsed.message : '授权未完成，请重试',
+            parsed.message.isNotEmpty ? parsed.message : appStrings.authorizationWasnTCompletedPleaseTryAgain,
           ),
         );
       }
@@ -601,7 +602,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
@@ -621,10 +622,10 @@ class AccountService {
 
   Future<AccountApiResult<OAuthBindingsData>> fetchOAuthBindings() async {
     if (!isLoggedIn) {
-      return const AccountApiResult(
+      return AccountApiResult(
         ok: false,
         httpStatusCode: 401,
-        message: '未登录',
+        message: appStrings.notSignedInLabel,
       );
     }
     try {
@@ -644,7 +645,7 @@ class AccountService {
           message: _formatAccountError(
             parsed.code,
             parsed.httpStatusCode,
-            parsed.message.isNotEmpty ? parsed.message : '获取第三方账号绑定信息失败',
+            parsed.message.isNotEmpty ? parsed.message : appStrings.couldnTLoadLinkedPlatformAccounts,
           ),
         );
       }
@@ -653,7 +654,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
@@ -662,10 +663,10 @@ class AccountService {
     required String provider,
   }) async {
     if (!isLoggedIn) {
-      return const AccountApiResult(
+      return AccountApiResult(
         ok: false,
         httpStatusCode: 401,
-        message: '未登录',
+        message: appStrings.notSignedInLabel,
       );
     }
     try {
@@ -689,7 +690,7 @@ class AccountService {
           message: _formatAccountError(
             parsed.code,
             parsed.httpStatusCode,
-            parsed.message.isNotEmpty ? parsed.message : '发起绑定失败，请重试',
+            parsed.message.isNotEmpty ? parsed.message : appStrings.couldnTStartLinkingPleaseTryAgain,
           ),
         );
       }
@@ -698,7 +699,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
@@ -707,10 +708,10 @@ class AccountService {
     required String provider,
   }) async {
     if (!isLoggedIn) {
-      return const AccountApiResult(
+      return AccountApiResult(
         ok: false,
         httpStatusCode: 401,
-        message: '未登录',
+        message: appStrings.notSignedInLabel,
       );
     }
     try {
@@ -728,7 +729,7 @@ class AccountService {
           message: _formatAccountError(
             parsed.code,
             parsed.httpStatusCode,
-            parsed.message.isNotEmpty ? parsed.message : '解除绑定失败，请重试',
+            parsed.message.isNotEmpty ? parsed.message : appStrings.couldnTUnlinkPleaseTryAgain,
           ),
         );
       }
@@ -737,7 +738,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
@@ -759,10 +760,10 @@ class AccountService {
     final cur = _session;
     if (cur == null || !cur.isStokenValid) {
       await clearSession();
-      return const AccountApiResult(
+      return AccountApiResult(
         ok: false,
         httpStatusCode: 401,
-        message: '未登录',
+        message: appStrings.notSignedInLabel,
       );
     }
     try {
@@ -776,10 +777,10 @@ class AccountService {
         if (_session?.stoken == cur.stoken) {
           await clearSession();
         }
-        return const AccountApiResult(
+        return AccountApiResult(
           ok: false,
           httpStatusCode: 403,
-          message: '登录凭证已失效',
+          message: appStrings.yourSignInCredentialsExpired,
         );
       }
       final parsed = _parseEnvelope<Map<String, dynamic>>(resp, (m) => m);
@@ -789,10 +790,10 @@ class AccountService {
         if (ltok.isNotEmpty) {
           final latest = _session;
           if (latest == null || latest.stoken != cur.stoken) {
-            return const AccountApiResult(
+            return AccountApiResult(
               ok: false,
               httpStatusCode: 401,
-              message: '未登录',
+              message: appStrings.notSignedInLabel,
             );
           }
           final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
@@ -939,26 +940,26 @@ class AccountService {
   String _formatQrError(int code, int status, String fallback) {
     switch (code) {
       case OsmiumErrorCode.qrExpired:
-        return '二维码已过期，请在电脑端刷新后重扫';
+        return appStrings.qrCodeExpiredLabel;
       case OsmiumErrorCode.qrNotFound:
-        return '登录二维码不存在或已失效';
+        return appStrings.invalidSignInQrCode;
       case OsmiumErrorCode.qrInvalidSignature:
-        return '二维码签名校验失败';
+        return appStrings.qrCodeSignatureCheckFailed;
       case OsmiumErrorCode.qrStateInvalid:
-        return '该二维码状态已变更，请重新扫码';
+        return appStrings.theQrCodeChangedPleaseScanAgain;
       case OsmiumErrorCode.qrConfirmCooldown:
-        return '请先核对登录信息后再确认';
+        return appStrings.checkTheSignInDetailsBeforeConfirming;
       case OsmiumErrorCode.qrCancelled:
-        return '该登录请求已取消';
+        return appStrings.thisSignInRequestWasCancelled;
       case OsmiumErrorCode.accountLocked:
-        return '账号已锁定，无法授权扫码登录';
+        return appStrings.qrSignInLocked;
       case OsmiumErrorCode.rateLimited:
-        return '操作过于频繁，请稍后再试';
+        return appStrings.tooManyAttemptsTryAgainLater;
     }
     if (status == 401 || status == 403) {
-      return '登录状态已失效，请重新登录';
+      return appStrings.sessionExpiredPleaseSignInAgain;
     }
-    return fallback.isNotEmpty ? fallback : '请求失败($status)';
+    return fallback.isNotEmpty ? fallback : appStrings.requestFailure(status);
   }
 
   /// Step 1 (mobile): Register the scanned QR login request on the server with
@@ -967,10 +968,10 @@ class AccountService {
     QrParsedRequest request,
   ) async {
     if (!isLoggedIn) {
-      return const AccountApiResult(
+      return AccountApiResult(
         ok: false,
         httpStatusCode: 401,
-        message: '请先登录Osmium账号',
+        message: appStrings.signInToYourOsmiumAccountFirst,
       );
     }
     try {
@@ -1011,7 +1012,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
@@ -1023,10 +1024,10 @@ class AccountService {
     QrMobileRegisterData registration,
   ) async {
     if (!isLoggedIn) {
-      return const AccountApiResult(
+      return AccountApiResult(
         ok: false,
         httpStatusCode: 401,
-        message: '请先登录Osmium账号',
+        message: appStrings.signInToYourOsmiumAccountFirst,
       );
     }
     final verifyUri = resolveUri(registration.verifyUrl);
@@ -1035,11 +1036,11 @@ class AccountService {
         verifyUri.host.toLowerCase() != baseUri.host.toLowerCase() ||
         verifyUri.port != baseUri.port ||
         verifyUri.path != '/qr/login') {
-      return const AccountApiResult(
+      return AccountApiResult(
         ok: false,
         httpStatusCode: 400,
         code: OsmiumErrorCode.qrInvalidSignature,
-        message: '验证地址域名异常，已拒绝请求',
+        message: appStrings.unexpectedVerificationDomain,
       );
     }
     try {
@@ -1073,7 +1074,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
@@ -1086,10 +1087,10 @@ class AccountService {
     required bool approve,
   }) async {
     if (!isLoggedIn) {
-      return const AccountApiResult(
+      return AccountApiResult(
         ok: false,
         httpStatusCode: 401,
-        message: '请先登录Osmium账号',
+        message: appStrings.signInToYourOsmiumAccountFirst,
       );
     }
     try {
@@ -1120,7 +1121,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
@@ -1131,10 +1132,10 @@ class AccountService {
   Future<AccountApiResult<AccountSessionData>> fetchAccountStatus() async {
     final cur = _session;
     if (!isLoggedIn || cur == null) {
-      return const AccountApiResult(
+      return AccountApiResult(
         ok: false,
         httpStatusCode: 401,
-        message: '未登录',
+        message: appStrings.notSignedInLabel,
       );
     }
     try {
@@ -1143,10 +1144,10 @@ class AccountService {
       if (parsed.ok && parsed.data != null) {
         final latest = _session;
         if (latest == null || latest.userId != cur.userId) {
-          return const AccountApiResult(
+          return AccountApiResult(
             ok: false,
             httpStatusCode: 401,
-            message: '未登录',
+            message: appStrings.notSignedInLabel,
           );
         }
         final d = parsed.data!;
@@ -1200,13 +1201,13 @@ class AccountService {
         ok: false,
         httpStatusCode: parsed.httpStatusCode,
         code: parsed.code,
-        message: parsed.message.isNotEmpty ? parsed.message : '获取账号信息失败',
+        message: parsed.message.isNotEmpty ? parsed.message : appStrings.couldnTLoadTheAccount,
       );
     } catch (e) {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
@@ -1221,10 +1222,10 @@ class AccountService {
   }) async {
     final cur = _session;
     if (!isLoggedIn || cur == null) {
-      return const AccountApiResult(
+      return AccountApiResult(
         ok: false,
         httpStatusCode: 401,
-        message: '未登录',
+        message: appStrings.notSignedInLabel,
       );
     }
     final payload = <String, dynamic>{};
@@ -1246,10 +1247,10 @@ class AccountService {
       if (parsed.ok) {
         final latest = _session;
         if (latest == null || latest.userId != cur.userId) {
-          return const AccountApiResult(
+          return AccountApiResult(
             ok: false,
             httpStatusCode: 401,
-            message: '未登录',
+            message: appStrings.notSignedInLabel,
           );
         }
         final d = parsed.data ?? const <String, dynamic>{};
@@ -1287,7 +1288,7 @@ class AccountService {
         message: _formatAccountError(
           parsed.code,
           parsed.httpStatusCode,
-          parsed.message.isNotEmpty ? parsed.message : '更新资料失败',
+          parsed.message.isNotEmpty ? parsed.message : appStrings.couldnTUpdateTheProfile,
           retryAfterSec: parsed.retryAfterSec,
         ),
       );
@@ -1295,7 +1296,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
@@ -1321,7 +1322,7 @@ class AccountService {
           message: _formatAccountError(
             parsed.code,
             parsed.httpStatusCode,
-            parsed.message.isNotEmpty ? parsed.message : '查找账号失败',
+            parsed.message.isNotEmpty ? parsed.message : appStrings.couldnTFindTheAccount,
             retryAfterSec: parsed.retryAfterSec,
           ),
         );
@@ -1331,7 +1332,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
@@ -1360,7 +1361,7 @@ class AccountService {
           message: _formatAccountError(
             parsed.code,
             parsed.httpStatusCode,
-            parsed.message.isNotEmpty ? parsed.message : '发送失败',
+            parsed.message.isNotEmpty ? parsed.message : appStrings.couldnTSend,
             retryAfterSec: parsed.retryAfterSec,
           ),
         );
@@ -1370,7 +1371,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
@@ -1403,7 +1404,7 @@ class AccountService {
           message: _formatAccountError(
             parsed.code,
             parsed.httpStatusCode,
-            parsed.message.isNotEmpty ? parsed.message : '重置密码失败',
+            parsed.message.isNotEmpty ? parsed.message : appStrings.passwordResetFailed,
             retryAfterSec: parsed.retryAfterSec,
           ),
         );
@@ -1413,7 +1414,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
@@ -1440,7 +1441,7 @@ class AccountService {
           message: _formatAccountError(
             parsed.code,
             parsed.httpStatusCode,
-            parsed.message.isNotEmpty ? parsed.message : '发送失败',
+            parsed.message.isNotEmpty ? parsed.message : appStrings.couldnTSend,
             retryAfterSec: parsed.retryAfterSec,
           ),
         );
@@ -1450,7 +1451,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
@@ -1488,7 +1489,7 @@ class AccountService {
           message: _formatAccountError(
             parsed.code,
             parsed.httpStatusCode,
-            parsed.message.isNotEmpty ? parsed.message : '登录失败',
+            parsed.message.isNotEmpty ? parsed.message : appStrings.signInFailed,
             retryAfterSec: parsed.retryAfterSec,
           ),
         );
@@ -1498,7 +1499,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
@@ -1509,10 +1510,10 @@ class AccountService {
     required String newEmail,
   }) async {
     if (!isLoggedIn) {
-      return const AccountApiResult(
+      return AccountApiResult(
         ok: false,
         httpStatusCode: 401,
-        message: '未登录',
+        message: appStrings.notSignedInLabel,
       );
     }
     try {
@@ -1537,7 +1538,7 @@ class AccountService {
           message: _formatAccountError(
             parsed.code,
             parsed.httpStatusCode,
-            parsed.message.isNotEmpty ? parsed.message : '发送失败',
+            parsed.message.isNotEmpty ? parsed.message : appStrings.couldnTSend,
             retryAfterSec: parsed.retryAfterSec,
           ),
         );
@@ -1547,7 +1548,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
@@ -1559,10 +1560,10 @@ class AccountService {
   }) async {
     final cur = _session;
     if (!isLoggedIn || cur == null) {
-      return const AccountApiResult(
+      return AccountApiResult(
         ok: false,
         httpStatusCode: 401,
-        message: '未登录',
+        message: appStrings.notSignedInLabel,
       );
     }
     try {
@@ -1580,10 +1581,10 @@ class AccountService {
       if (parsed.ok) {
         final latest = _session;
         if (latest == null || latest.userId != cur.userId) {
-          return const AccountApiResult(
+          return AccountApiResult(
             ok: false,
             httpStatusCode: 401,
-            message: '未登录',
+            message: appStrings.notSignedInLabel,
           );
         }
         final d = parsed.data ?? const <String, dynamic>{};
@@ -1610,7 +1611,7 @@ class AccountService {
         message: _formatAccountError(
           parsed.code,
           parsed.httpStatusCode,
-          parsed.message.isNotEmpty ? parsed.message : '更新邮箱失败',
+          parsed.message.isNotEmpty ? parsed.message : appStrings.couldnTUpdateTheEmail,
           retryAfterSec: parsed.retryAfterSec,
         ),
       );
@@ -1618,7 +1619,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
@@ -1630,10 +1631,10 @@ class AccountService {
     required String recoveryEmail,
   }) async {
     if (!isLoggedIn) {
-      return const AccountApiResult(
+      return AccountApiResult(
         ok: false,
         httpStatusCode: 401,
-        message: '未登录',
+        message: appStrings.notSignedInLabel,
       );
     }
     try {
@@ -1656,7 +1657,7 @@ class AccountService {
           message: _formatAccountError(
             parsed.code,
             parsed.httpStatusCode,
-            parsed.message.isNotEmpty ? parsed.message : '发送失败',
+            parsed.message.isNotEmpty ? parsed.message : appStrings.couldnTSend,
             retryAfterSec: parsed.retryAfterSec,
           ),
         );
@@ -1666,7 +1667,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
@@ -1678,10 +1679,10 @@ class AccountService {
   }) async {
     final cur = _session;
     if (!isLoggedIn || cur == null) {
-      return const AccountApiResult(
+      return AccountApiResult(
         ok: false,
         httpStatusCode: 401,
-        message: '未登录',
+        message: appStrings.notSignedInLabel,
       );
     }
     try {
@@ -1698,10 +1699,10 @@ class AccountService {
       if (parsed.ok) {
         final latest = _session;
         if (latest == null || latest.userId != cur.userId) {
-          return const AccountApiResult(
+          return AccountApiResult(
             ok: false,
             httpStatusCode: 401,
-            message: '未登录',
+            message: appStrings.notSignedInLabel,
           );
         }
         final d = parsed.data ?? const <String, dynamic>{};
@@ -1724,7 +1725,7 @@ class AccountService {
         message: _formatAccountError(
           parsed.code,
           parsed.httpStatusCode,
-          parsed.message.isNotEmpty ? parsed.message : '更新保密邮箱失败',
+          parsed.message.isNotEmpty ? parsed.message : appStrings.couldnTUpdateTheRecoveryEmail,
           retryAfterSec: parsed.retryAfterSec,
         ),
       );
@@ -1732,7 +1733,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
@@ -1743,10 +1744,10 @@ class AccountService {
     required String confirmEmail,
   }) async {
     if (!isLoggedIn) {
-      return const AccountApiResult(
+      return AccountApiResult(
         ok: false,
         httpStatusCode: 401,
-        message: '未登录',
+        message: appStrings.notSignedInLabel,
       );
     }
     try {
@@ -1765,7 +1766,7 @@ class AccountService {
           message: _formatAccountError(
             parsed.code,
             parsed.httpStatusCode,
-            parsed.message.isNotEmpty ? parsed.message : '发送失败',
+            parsed.message.isNotEmpty ? parsed.message : appStrings.couldnTSend,
             retryAfterSec: parsed.retryAfterSec,
           ),
         );
@@ -1775,7 +1776,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
@@ -1786,10 +1787,10 @@ class AccountService {
   }) async {
     final cur = _session;
     if (!isLoggedIn || cur == null) {
-      return const AccountApiResult(
+      return AccountApiResult(
         ok: false,
         httpStatusCode: 401,
-        message: '未登录',
+        message: appStrings.notSignedInLabel,
       );
     }
     try {
@@ -1802,10 +1803,10 @@ class AccountService {
       if (parsed.ok) {
         final latest = _session;
         if (latest == null || latest.userId != cur.userId) {
-          return const AccountApiResult(
+          return AccountApiResult(
             ok: false,
             httpStatusCode: 401,
-            message: '未登录',
+            message: appStrings.notSignedInLabel,
           );
         }
         final updated = latest.copyWith(
@@ -1827,7 +1828,7 @@ class AccountService {
         message: _formatAccountError(
           parsed.code,
           parsed.httpStatusCode,
-          parsed.message.isNotEmpty ? parsed.message : '移除保密邮箱失败',
+          parsed.message.isNotEmpty ? parsed.message : appStrings.couldnTRemoveTheRecoveryEmail,
           retryAfterSec: parsed.retryAfterSec,
         ),
       );
@@ -1835,7 +1836,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
@@ -1844,10 +1845,10 @@ class AccountService {
     required String confirmEmail,
   }) async {
     if (!isLoggedIn) {
-      return const AccountApiResult(
+      return AccountApiResult(
         ok: false,
         httpStatusCode: 401,
-        message: '未登录',
+        message: appStrings.notSignedInLabel,
       );
     }
     try {
@@ -1866,7 +1867,7 @@ class AccountService {
           message: _formatAccountError(
             parsed.code,
             parsed.httpStatusCode,
-            parsed.message.isNotEmpty ? parsed.message : '发送失败',
+            parsed.message.isNotEmpty ? parsed.message : appStrings.couldnTSend,
             retryAfterSec: parsed.retryAfterSec,
           ),
         );
@@ -1876,7 +1877,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
@@ -1887,10 +1888,10 @@ class AccountService {
   }) async {
     final cur = _session;
     if (!isLoggedIn || cur == null) {
-      return const AccountApiResult(
+      return AccountApiResult(
         ok: false,
         httpStatusCode: 401,
-        message: '未登录',
+        message: appStrings.notSignedInLabel,
       );
     }
     try {
@@ -1903,10 +1904,10 @@ class AccountService {
       if (parsed.ok) {
         final latest = _session;
         if (latest == null || latest.userId != cur.userId) {
-          return const AccountApiResult(
+          return AccountApiResult(
             ok: false,
             httpStatusCode: 401,
-            message: '未登录',
+            message: appStrings.notSignedInLabel,
           );
         }
         final d = parsed.data ?? const <String, dynamic>{};
@@ -1931,7 +1932,7 @@ class AccountService {
         message: _formatAccountError(
           parsed.code,
           parsed.httpStatusCode,
-          parsed.message.isNotEmpty ? parsed.message : '设置密码失败',
+          parsed.message.isNotEmpty ? parsed.message : appStrings.couldnTSetThePassword,
           retryAfterSec: parsed.retryAfterSec,
         ),
       );
@@ -1939,17 +1940,17 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
 
   Future<AccountApiResult<List<AccountDeviceDto>>> fetchDevices() async {
     if (!isLoggedIn) {
-      return const AccountApiResult(
+      return AccountApiResult(
         ok: false,
         httpStatusCode: 401,
-        message: '未登录',
+        message: appStrings.notSignedInLabel,
       );
     }
     try {
@@ -1974,7 +1975,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: status,
-        message: '获取设备列表失败',
+        message: appStrings.couldnTLoadTheDeviceList,
       );
     } catch (e) {
       return AccountApiResult(ok: false, httpStatusCode: 0, message: '$e');
@@ -1984,10 +1985,10 @@ class AccountService {
   Future<AccountApiResult<List<QuickLaunchAppDto>>>
   fetchQuickLaunchApps() async {
     if (!isLoggedIn) {
-      return const AccountApiResult(
+      return AccountApiResult(
         ok: false,
         httpStatusCode: 401,
-        message: '未登录',
+        message: appStrings.notSignedInLabel,
       );
     }
     try {
@@ -2007,7 +2008,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: status,
-        message: '获取快速启动列表失败',
+        message: appStrings.couldnTLoadQuickLaunchApps,
       );
     } catch (e) {
       return AccountApiResult(ok: false, httpStatusCode: 0, message: '$e');
@@ -2078,29 +2079,29 @@ class AccountService {
   String _formatPowerError(int code, int status, String fallback) {
     switch (code) {
       case OsmiumErrorCode.powerDisabled:
-        return '目标电脑未开启远程开关机功能';
+        return appStrings.remotePowerDisabled;
       case OsmiumErrorCode.powerUnsupported:
-        return '目标设备暂不支持远程开关机，或尚未获取到网卡MAC地址';
+        return appStrings.remotePowerUnsupported;
       case OsmiumErrorCode.powerCooldown:
-        return '电源操作过于频繁，请稍候几秒后再试';
+        return appStrings.powerCommandRateLimit;
       case OsmiumErrorCode.deviceOffline:
-        return '目标电脑当前离线，无法执行关机或重启';
+        return appStrings.powerTargetOffline;
       case OsmiumErrorCode.selfConnect:
-        return '无法对当前设备执行远程电源操作';
+        return appStrings.remotePowerCanTBeAppliedToThisDevice;
       case OsmiumErrorCode.accountLocked:
-        return '账号已锁定，无法执行远程电源操作';
+        return appStrings.remotePowerLocked;
       case OsmiumErrorCode.accountProfileIncomplete:
-        return '为了保障设备安全，请先在「我的」中绑定邮箱并设置登录密码，完成后即可使用远程开关机功能';
+        return appStrings.secureAccountHint;
       case OsmiumErrorCode.forbidden:
       case OsmiumErrorCode.accountAuthRequired:
-        return '仅限登录同一账户的设备可操作目标计算机';
+        return appStrings.sameAccountControlOnly;
       case OsmiumErrorCode.rateLimited:
-        return '操作过于频繁，请稍后再试';
+        return appStrings.tooManyAttemptsTryAgainLater;
     }
     if (status == 401 || status == 403) {
-      return '登录状态无效或无权操作该设备';
+      return appStrings.invalidSessionOrAccessDenied;
     }
-    return fallback.isNotEmpty ? fallback : '远程电源操作失败($status)';
+    return fallback.isNotEmpty ? fallback : appStrings.remotePowerFailure(status);
   }
 
   Future<String> requestDeviceUpdate(String deviceId, String userId) async {
@@ -2128,11 +2129,11 @@ class AccountService {
     required String action,
   }) async {
     if (!isLoggedIn) {
-      return const AccountApiResult(
+      return AccountApiResult(
         ok: false,
         httpStatusCode: 401,
         code: OsmiumErrorCode.accountAuthRequired,
-        message: '请先登录同一账户后再执行远程电源操作',
+        message: appStrings.remotePowerSignIn,
       );
     }
     try {
@@ -2165,7 +2166,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
@@ -2193,7 +2194,7 @@ class AccountService {
           message: _formatAccountError(
             parsed.code,
             parsed.httpStatusCode,
-            parsed.message.isNotEmpty ? parsed.message : '验证失败',
+            parsed.message.isNotEmpty ? parsed.message : appStrings.verificationFailed,
             retryAfterSec: parsed.retryAfterSec,
           ),
         );
@@ -2203,7 +2204,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
@@ -2237,7 +2238,7 @@ class AccountService {
           message: _formatAccountError(
             parsed.code,
             parsed.httpStatusCode,
-            parsed.message.isNotEmpty ? parsed.message : '登录失败',
+            parsed.message.isNotEmpty ? parsed.message : appStrings.signInFailed,
             retryAfterSec: parsed.retryAfterSec,
           ),
         );
@@ -2247,17 +2248,17 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
 
   Future<AccountApiResult<LoginKeysListData>> fetchLoginKeys() async {
     if (!isLoggedIn) {
-      return const AccountApiResult(
+      return AccountApiResult(
         ok: false,
         httpStatusCode: 401,
-        message: '未登录',
+        message: appStrings.notSignedInLabel,
       );
     }
     try {
@@ -2274,7 +2275,7 @@ class AccountService {
           message: _formatAccountError(
             parsed.code,
             parsed.httpStatusCode,
-            parsed.message.isNotEmpty ? parsed.message : '获取登录密钥失败',
+            parsed.message.isNotEmpty ? parsed.message : appStrings.couldnTGetTheLoginKey,
           ),
         );
       }
@@ -2283,7 +2284,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
@@ -2292,10 +2293,10 @@ class AccountService {
     required String confirmEmail,
   }) async {
     if (!isLoggedIn) {
-      return const AccountApiResult(
+      return AccountApiResult(
         ok: false,
         httpStatusCode: 401,
-        message: '未登录',
+        message: appStrings.notSignedInLabel,
       );
     }
     try {
@@ -2314,7 +2315,7 @@ class AccountService {
         message: _formatAccountError(
           parsed.code,
           parsed.httpStatusCode,
-          parsed.message.isNotEmpty ? parsed.message : '发送验证码失败',
+          parsed.message.isNotEmpty ? parsed.message : appStrings.couldnTSendTheCode,
           retryAfterSec: parsed.retryAfterSec,
         ),
       );
@@ -2322,7 +2323,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
@@ -2332,10 +2333,10 @@ class AccountService {
     required String name,
   }) async {
     if (!isLoggedIn) {
-      return const AccountApiResult(
+      return AccountApiResult(
         ok: false,
         httpStatusCode: 401,
-        message: '未登录',
+        message: appStrings.notSignedInLabel,
       );
     }
     try {
@@ -2356,7 +2357,7 @@ class AccountService {
           message: _formatAccountError(
             parsed.code,
             parsed.httpStatusCode,
-            parsed.message.isNotEmpty ? parsed.message : '创建登录密钥失败',
+            parsed.message.isNotEmpty ? parsed.message : appStrings.couldnTCreateTheLoginKey,
           ),
         );
       }
@@ -2365,7 +2366,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
@@ -2374,10 +2375,10 @@ class AccountService {
     String id,
   ) async {
     if (!isLoggedIn) {
-      return const AccountApiResult(
+      return AccountApiResult(
         ok: false,
         httpStatusCode: 401,
-        message: '未登录',
+        message: appStrings.notSignedInLabel,
       );
     }
     try {
@@ -2395,7 +2396,7 @@ class AccountService {
           message: _formatAccountError(
             parsed.code,
             parsed.httpStatusCode,
-            parsed.message.isNotEmpty ? parsed.message : '移除登录密钥失败',
+            parsed.message.isNotEmpty ? parsed.message : appStrings.couldnTRemoveTheLoginKey,
           ),
         );
       }
@@ -2404,7 +2405,7 @@ class AccountService {
       return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '网络连接失败: $e',
+        message: appStrings.networkException(e),
       );
     }
   }
@@ -2444,7 +2445,7 @@ class AccountService {
         ok: false,
         httpStatusCode: parsed.httpStatusCode,
         code: parsed.code,
-        message: '登录凭证缺失，请重试',
+        message: appStrings.missingSignInCredentialsPleaseTryAgain,
       );
     }
     await _setSession(session);
@@ -2474,10 +2475,10 @@ class AccountService {
         (data) => data,
       );
     } on DioException {
-      return const AccountApiResult(
+      return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '无法连接账户服务',
+        message: appStrings.accountServiceUnavailable,
       );
     }
   }
@@ -2588,10 +2589,10 @@ class AccountService {
       );
       return _parseEnvelope(resp, (data) => data);
     } on DioException {
-      return const AccountApiResult(
+      return AccountApiResult(
         ok: false,
         httpStatusCode: 0,
-        message: '无法连接账户服务',
+        message: appStrings.accountServiceUnavailable,
       );
     }
   }
@@ -2604,10 +2605,10 @@ class AccountService {
     if (uri.origin != resolveUri('/').origin ||
         uri.userInfo.isNotEmpty ||
         secret.isEmpty) {
-      return const AccountApiResult(
+      return AccountApiResult(
         ok: false,
         httpStatusCode: 400,
-        message: '无效的扫码会话',
+        message: appStrings.invalidQrSession,
       );
     }
     try {
@@ -2627,7 +2628,7 @@ class AccountService {
   Future<void> adoptDesktopQrSession(Map<String, dynamic> data) async {
     final session = AccountSessionData.fromLoginPayload(data);
     if (session.stoken.isEmpty || session.ltoken.isEmpty) {
-      throw const FormatException('登录凭证缺失');
+      throw FormatException(appStrings.missingLoginCredentials);
     }
     await _setSession(session);
   }
