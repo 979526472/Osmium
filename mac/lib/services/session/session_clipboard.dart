@@ -45,7 +45,13 @@ class SessionClipboard {
     };
     _channel.outgoingClipboardFileProgress =
         (phase, progress) => _setFileProgress(phase, progress, incoming: false);
-    _channel.onClipboardSharingChanged = _resetSelection;
+    _channel.onClipboardSharingChanged = (enabled) {
+      _resetSelection(enabled);
+      _fileStatus = null;
+      _latestFile = null;
+      contentStatus = null;
+      _onChanged?.call();
+    };
     if (_channel.canSendClipboard) _resetSelection(true);
     _timer = Timer.periodic(const Duration(milliseconds: 250), (_) => _poll());
     unawaited(_enableNativeClipboardFiles());
@@ -104,6 +110,8 @@ class SessionClipboard {
   StreamSubscription<Map<Object?, Object?>>? _clipboardFileEvents;
   bool _hasFinderPaste = false;
 
+  bool get hostClipboardDenied => _channel.hostClipboardDenied;
+  bool get hostConfirmed => _channel.clipboardPeerReady && _channel.hostClipboardAllowed;
   bool get hasFileOffer => _incomingOffer != null && _canReceiveClipboardFiles;
   Object? get pendingFileOfferToken => Platform.isLinux && hasFileOffer ? _incomingOffer : null;
   String? get pendingFileOfferName => hasFileOffer ? _incomingOffer!.manifest.roots.first : null;
@@ -348,9 +356,9 @@ class SessionClipboard {
     Map<String, Uint8List> formats,
     ClipboardStamp origin,
     int expected,
-    bool Function() _,
+    bool Function() current,
   ) async {
-    if (!_active || !_canWatch()) return false;
+    if (!_active || !_canWatch() || !current()) return false;
     final result = await _platform.writeSessionClipboard(
       {'formats': formats}, expectedRevision: expected, stamp: origin.encode(),
     );

@@ -43,6 +43,7 @@ public sealed record ClipboardFileProgress(string Path, long Bytes, long Total, 
 
 public abstract record ClipboardUpdate
 {
+    public sealed record HostPermissionChanged : ClipboardUpdate;
     public sealed record TooLarge(bool Outgoing) : ClipboardUpdate;
     public sealed record Content(bool Outgoing, ClipboardContentState State) : ClipboardUpdate;
     public sealed record File(bool Outgoing, ClipboardFileState State, string Name, long Bytes, long Total,
@@ -102,6 +103,8 @@ public sealed class AuxTransferChannel : IDisposable
     private const byte NativeDemandClipboardCapability = 64;
     private const byte ClipboardPasteAckFeature = 0x02;
     private const byte WholeClipboardCapability = 0x08;
+    private const byte HostClipboardDeniedFlag = 0x10;
+    private const byte HostClipboardAllowedFlag = 0x20;
     private const byte ClipboardFileFlag = 2;
     private const int StartRetransmitMs = 180;
     private const int StartTimeoutMs = 8000;
@@ -169,6 +172,13 @@ public sealed class AuxTransferChannel : IDisposable
     internal bool PeerCanReceiveDemandClipboard => (_peerClipboardCapabilities & NativeDemandClipboardCapability) != 0;
     internal bool PeerSupportsClipboardFileRanges { get; private set; }
     internal bool PeerSupportsRawClipboard { get; private set; }
+    private volatile byte _hostClipboardFlags;
+    public bool? HostAllowsClipboard => _hostClipboardFlags switch
+    {
+        HostClipboardAllowedFlag => true,
+        0 => null,
+        _ => false
+    };
     internal bool HasClipboardPeer
     {
         get { lock (_configLock) return !_disposed && _clipboardPeer != Guid.Empty; }
@@ -214,8 +224,6 @@ public sealed class AuxTransferChannel : IDisposable
         get;
         set;
     }
-
-    public Func<uint?>? GetIncomingClipboardSequence { get; set; }
 
     public event Action<AuxFeatureConfig>? RemoteFeatureConfigReceived;
     public event Action<bool>? HostFileTransferPolicyReceived;
@@ -595,8 +603,11 @@ public sealed class AuxTransferChannel : IDisposable
             uint cfgSeq = 0;
             lock (_configLock)
             {
-                if (_pendingConfig != null && _ackedConfigSeq != _pendingConfigSeq &&
-                    now - _lastConfigSendMs >= 250)
+                // The host can change clipboard permissions without a new client config.
+                // Reuse the sequence so a lost policy update heals without resetting the peer.
+                bool pending = _ackedConfigSeq != _pendingConfigSeq;
+                if (_pendingConfig != null && (pending || _pendingConfig.SharedClipboardEnabled) &&
+                    now - _lastConfigSendMs >= (pending ? 250 : 5000))
                 {
                     cfgToSend = _pendingConfig;
                     cfgSeq = _pendingConfigSeq;
@@ -854,15 +865,19 @@ public sealed class AuxTransferChannel : IDisposable
         if (!_isController || data.Length < 6) return;
         uint seq = BinaryPrimitives.ReadUInt32LittleEndian(data.Slice(1, 4));
         bool hostAllows = data[5] != 0;
-        bool retryClipboard = false;
+        bool retryClipboard;
+        bool permissionChanged;
 
         lock (_configLock)
         {
             if (seq != _pendingConfigSeq || _pendingConfig == null) return;
             _ackedConfigSeq = seq;
             _hostAllowsFiles = hostAllows;
+            bool? allowed = HostAllowsClipboard;
             retryClipboard = ReadClipboardCapabilities(data, 6);
+            permissionChanged = allowed != HostAllowsClipboard;
         }
+        if (permissionChanged) ReportClipboard(new ClipboardUpdate.HostPermissionChanged());
 
         _fileClipboard?.RefreshPolicy();
         _contentClipboard?.Check(refresh: retryClipboard);
@@ -903,6 +918,8 @@ public sealed class AuxTransferChannel : IDisposable
             PeerClipboardAutoLimitMb = data.Length > offset + 1 && data[offset + 1] is >= 1 and <= 64
                 ? data[offset + 1] : 5;
             bool pinned = _clipboardPeer != Guid.Empty;
+            if (_isController && pinned)
+                _hostClipboardFlags = (byte)(options & (HostClipboardDeniedFlag | HostClipboardAllowedFlag));
             PeerSupportsClipboardFileRanges = pinned && (options & ClipboardPasteAckFeature) != 0;
             PeerSupportsRawClipboard = pinned && (options & WholeClipboardCapability) != 0;
             _peerClipboardCapabilities = data.Length > offset ? data[offset] : (byte)0;
@@ -996,10 +1013,6 @@ public sealed class AuxTransferChannel : IDisposable
             AuxTransferType.ClipboardRaw => _contentClipboard?.ValidateIncoming(totalBytes) ?? AuxTransferRejectReason.Disabled,
             _ => ValidateIncomingTransfer?.Invoke(type, totalBytes) ?? AuxTransferRejectReason.None
         };
-        uint? ReadClipboardSequence() => GetIncomingClipboardSequence is { } getSequence
-            ? getSequence()
-            : WindowsClipboardHelper.GetSequenceNumber();
-
         bool orderedClipboard = clipboardContent;
         if (reject == AuxTransferRejectReason.None && clipboardFiles)
             reject = AuxTransferRejectReason.Disabled; // Unsolicited clipboard file bytes are never accepted.
@@ -1030,12 +1043,12 @@ public sealed class AuxTransferChannel : IDisposable
                 workspaceSink = OpenWorkspaceFile?.Invoke(workspaceGrant, totalBytes) ??
                     throw new IOException("File transfer grant expired");
             uint? pasteSequence = fileBatch && !directUpload && _contentClipboard?.CanShareContent == true
-                ? ReadClipboardSequence() : null;
+                ? WindowsClipboardHelper.GetSequenceNumber() : null;
             incoming = new IncomingTransfer(
                 transferId, type, totalBytes, totalChunks, itemCount, summaryName, _stagingSubDir, directUpload: pasteSequence == null)
             {
                 ClipboardSequenceAtStart = type == AuxTransferType.FileClipboard && itemCount == 1
-                    ? ReadClipboardSequence() : pasteSequence,
+                    ? WindowsClipboardHelper.GetSequenceNumber() : pasteSequence,
                 WorkspaceSink = workspaceSink
             };
         }
@@ -1053,8 +1066,8 @@ public sealed class AuxTransferChannel : IDisposable
             // A new transfer's baseline must include any clipboard write already in progress.
             lock (_clipboardWriteLock)
             {
-                incoming.ClipboardSequenceAtStart = ReadClipboardSequence();
-                added = incoming.ClipboardSequenceAtStart.HasValue && _incoming.TryAdd(transferId, incoming);
+                incoming.ClipboardSequenceAtStart = WindowsClipboardHelper.GetSequenceNumber();
+                added = _incoming.TryAdd(transferId, incoming);
                 if (added && IsNewerClipboardTransfer(transferId))
                     _latestIncomingClipboard = transferId;
             }
@@ -1067,9 +1080,7 @@ public sealed class AuxTransferChannel : IDisposable
         if (!added)
         {
             incoming.DisposeAndCleanup(deleteStaging: true);
-            bool duplicate = !orderedClipboard || incoming.ClipboardSequenceAtStart.HasValue;
-            TransmitTransferStartAckPacket(transferId, duplicate,
-                duplicate ? AuxTransferRejectReason.None : AuxTransferRejectReason.Cancelled);
+            TransmitTransferStartAckPacket(transferId, accepted: true, AuxTransferRejectReason.None);
             return;
         }
         if (clipboardContent && transferId == Volatile.Read(ref _latestIncomingClipboard))
@@ -1734,7 +1745,8 @@ public sealed class AuxTransferChannel : IDisposable
         packet[offset + 1] = (byte)(_contentClipboard?.AutoLimitMb ?? 5);
         if (source != Guid.Empty)
             packet[offset + 2] = (byte)((_fileClipboard != null ? ClipboardPasteAckFeature : 0) |
-                (_contentClipboard != null ? WholeClipboardCapability : 0));
+                (_contentClipboard != null ? WholeClipboardCapability : 0) |
+                (!_isController && _contentClipboard != null ? HostClipboardAllowedFlag : 0));
         return packet;
     }
 

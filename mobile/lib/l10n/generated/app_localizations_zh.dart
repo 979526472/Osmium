@@ -2987,6 +2987,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get clipboardTransferFailed => '剪贴板未同步';
 
   @override
+  String get clipboardHostDenied => '被控端未允许同步剪贴板';
+
+  @override
   String get clipboardTransferDisabled => '剪贴板同步已关闭';
 
   @override

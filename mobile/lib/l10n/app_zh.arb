@@ -992,6 +992,7 @@
   "clipboardSynced": "剪贴板已同步",
   "clipboardTooLargeToPaste": "剪贴板过大，无法粘贴",
   "clipboardTransferFailed": "剪贴板未同步",
+  "clipboardHostDenied": "被控端未允许同步剪贴板",
   "clipboardTransferDisabled": "剪贴板同步已关闭",
   "themeColor": "主题色",
   "themeColorCustom": "自定义颜色",

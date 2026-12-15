@@ -155,6 +155,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                     await app!.saveDeviceWallpaper(id, bytes);
                   }
                 },
+                isClipboardLocked: () => !mounted || _closing || !_windowAllowsControl,
                 isSessionFocused: () =>
                     mounted &&
                     !_closing &&
@@ -992,7 +993,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
           ),
           _item(
             "发送剪贴板",
-            s.sharedClipboardEnabled && !_session.viewOnly
+            _session.canPushClipboard
                 ? _session.pushLocalClipboard
                 : null,
           ),

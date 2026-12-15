@@ -37,6 +37,7 @@ enum ClipboardTransferPhase {
   failed,
   tooLarge,
   disabled,
+  hostDenied,
 }
 
 class AuxTransferProgressEvent {
@@ -288,7 +289,8 @@ class AuxTransferChannel {
   }
   bool get peerSupportsRawClipboard =>
       _localClipboardSource != null && _peerClipboard != null;
-  bool get clipboardSharingActive => _sharedClipboard && _remoteSharedClipboard;
+  bool get hostClipboardDenied => ((_peerClipboard?.features ?? 0) & hostClipboardDeniedFlag) != 0;
+  bool get clipboardSharingActive => _sharedClipboard && _remoteSharedClipboard && !hostClipboardDenied;
   int get clipboardLimitBytes =>
       min(_clipboardInlineMb, _peerClipboard?.limitMiB ?? 5) * _mib;
   bool _disposed = false;
@@ -731,7 +733,9 @@ class AuxTransferChannel {
     final previous = _peerClipboard;
     final peer = readClipboardPeer(data, offset, previous?.source);
     if (peer == null) return;
+    final wasShared = clipboardSharingActive;
     _peerClipboard = peer;
+    if (wasShared && !clipboardSharingActive) _disableClipboardSharing();
     if (previous == null && _localClipboardSource != null) {
       final lease = ClipboardSourceLease(peer.source);
       _clipboardSourceLease = lease;
@@ -1160,9 +1164,9 @@ class AuxTransferChannel {
 
     // Retransmit FeatureConfig until acknowledged so the host always knows
     // file transfer / clipboard capabilities even if early UDP packets drop.
-    if (!_featureConfigAcked &&
+    if ((!_featureConfigAcked || _sharedClipboard) &&
         _featureConfigPacket != null &&
-        now - _lastConfigSendMs >= _configRetransmitMs) {
+        now - _lastConfigSendMs >= (_featureConfigAcked ? 5000 : _configRetransmitMs)) {
       _lastConfigSendMs = now;
       _sendRaw(_featureConfigPacket!);
     }

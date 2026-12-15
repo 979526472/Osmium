@@ -4913,6 +4913,7 @@ abstract class AppLocalizations {
   String get clipboardSynced;
   String get clipboardTooLargeToPaste;
   String get clipboardTransferFailed;
+  String get clipboardHostDenied;
   String get clipboardTransferDisabled;
   String get themeColor;
   String get themeColorCustom;

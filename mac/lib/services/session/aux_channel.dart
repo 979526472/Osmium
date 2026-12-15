@@ -440,7 +440,11 @@ class AuxTransferChannel {
     final peer = readClipboardPeer(packet, offset, _peerClipboardInfo?.source);
     if (peer == null) return;
     _clipboardSourceLease ??= ClipboardSourceLease(peer.source);
+    final denied = hostClipboardDenied;
     _peerClipboardInfo = peer;
+    if (denied != hostClipboardDenied && _clipboardEnabled) {
+      onClipboardSharingChanged?.call(!hostClipboardDenied);
+    }
   }
 
   ClipboardStamp? clipboardStampFor(int copyId) {
@@ -458,8 +462,12 @@ class AuxTransferChannel {
   bool acceptsClipboardStamp(ClipboardStamp stamp) =>
       clipboardPeerReady && stamp.matchesSource(_peerClipboardInfo?.source);
 
+  bool get hostClipboardDenied =>
+      !_isHost && ((_peerClipboardInfo?.features ?? 0) & hostClipboardDeniedFlag) != 0;
+  bool get hostClipboardAllowed =>
+      !_isHost && ((_peerClipboardInfo?.features ?? 0) & hostClipboardAllowedFlag) != 0;
   bool get canSendClipboard =>
-      clipboardPeerReady && _clipboardEnabled && (!_isHost || _peerClipboard);
+      clipboardPeerReady && _clipboardEnabled && (_isHost ? _peerClipboard : !hostClipboardDenied);
   bool get canSendFile => !clipboardOnly && _canPublishFiles;
   bool get _canPublishFiles =>
       !_disposed &&
@@ -488,7 +496,10 @@ class AuxTransferChannel {
 
   Uint8List _clipboardConfigPacket(int offset) => clipboardFeaturePacket(
     offset, _localClipboardCapabilities, _localInlineMiB,
-    _clipboardEnabled ? _clipboardFeatures : _rawClipboardFeature, _localClipboardUuid,
+    _clipboardEnabled
+        ? _clipboardFeatures | (_isHost ? hostClipboardAllowedFlag : 0)
+        : _rawClipboardFeature | (_isHost ? hostClipboardDeniedFlag : 0),
+    _localClipboardUuid,
   );
 
   void _refreshClipboardConfig() {

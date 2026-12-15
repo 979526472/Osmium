@@ -335,7 +335,6 @@ public sealed partial class RemoteSessionWindow : Window
     private void RemoteSessionWindow_Activated(object sender, WindowActivatedEventArgs args)
     {
         ImmersiveWindowHelper.SyncContentBridges(this);
-        bool wasFocused = _isWindowFocused;
         _isWindowFocused = args.WindowActivationState != WindowActivationState.Deactivated &&
                            !IsWindowMinimizedOrHidden();
         if (_desktopPairPresenter is { } presenter) presenter.IsAlwaysOnTop = _isWindowFocused;
@@ -344,7 +343,6 @@ public sealed partial class RemoteSessionWindow : Window
             FinishOsdDrag();
             _hoveredOsd = null;
             if (_pinStage == LockPinStage.Preparing) _pinStage = LockPinStage.Done;
-            if (wasFocused) RememberClipboardOnDeactivation();
             ReleaseCursorCapture(manualPause: false);
             SyncSessionKeyboardCapture();
             ReleaseHeldRemoteInput(includeKeys: false);
@@ -726,7 +724,6 @@ public sealed partial class RemoteSessionWindow : Window
                                                ((((uint)wParam.ToInt64()) >> 16) & 0xFFFFU) != 0));
                     if (minimizingOrDeactivating)
                     {
-                        if (win._isWindowFocused) win.RememberClipboardOnDeactivation();
                         win._isWindowFocused = false;
                         win.ReleaseCursorCaptureWin32();
                         if (msg != WmActivate || !IsKeyboardWindowForeground(win._hwnd))

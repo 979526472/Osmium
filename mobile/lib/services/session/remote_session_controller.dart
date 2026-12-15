@@ -544,6 +544,10 @@ class RemoteSessionController extends ChangeNotifier {
 
   void _setClipboardStatus(ClipboardTransferPhase phase) {
     if (_disposed || _cancelling) return;
+    if (phase == ClipboardTransferPhase.disabled && _settings.sharedClipboardEnabled &&
+        _auxChannel?.hostClipboardDenied == true) {
+      phase = ClipboardTransferPhase.hostDenied;
+    }
     if (_clipboardStatus == phase && _clipboardHintTimer != null) return;
     _clipboardHintTimer?.cancel();
     _clipboardStatus = phase;
