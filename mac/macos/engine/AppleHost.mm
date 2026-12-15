@@ -81,8 +81,18 @@ namespace {
 constexpr int64_t kRemoteInputTag = 0x4f534d49554d;
 constexpr uint32_t kMaxVirtualDisplaySlots = 8;
 constexpr uint64_t kCaptureRecoveryMs = 9000;
+constexpr uint64_t kLockedCaptureRecoveryMs = 30000;
 
 enum class CaptureResult { Ended, Reconfigure, Interrupted, Failed };
+
+bool IsRecoveryInputPacket(proto::AppPacketType type) {
+    return type == proto::AppPacketType::InputKey ||
+        type == proto::AppPacketType::InputMouseMove ||
+        type == proto::AppPacketType::InputMouseButton ||
+        type == proto::AppPacketType::InputMouseWheel ||
+        type == proto::AppPacketType::InputUnicodeText ||
+        type == proto::AppPacketType::InputStateSync;
+}
 
 bool HasHostInputAccess() {
     return AXIsProcessTrusted() || CGPreflightPostEventAccess();
@@ -130,9 +140,19 @@ bool IsOsmiumVirtualDisplay(CGDirectDisplayID id) {
 bool ScreenIsLocked() {
     CFDictionaryRef session = CGSessionCopyCurrentDictionary();
     if (!session) return false;
-    const auto value = CFDictionaryGetValue(session, CFSTR("CGSSessionScreenIsLocked"));
-    const bool locked = value && CFGetTypeID(value) == CFBooleanGetTypeID() &&
-        CFBooleanGetValue(static_cast<CFBooleanRef>(value));
+    bool locked = false;
+    const auto screenLockedValue = CFDictionaryGetValue(session, CFSTR("CGSSessionScreenIsLocked"));
+    if (screenLockedValue && CFGetTypeID(screenLockedValue) == CFBooleanGetTypeID() &&
+        CFBooleanGetValue(static_cast<CFBooleanRef>(screenLockedValue))) {
+        locked = true;
+    } else {
+        // Pre-login LoginWindow sessions report login-done as false before any user unlocks.
+        const auto loginDoneValue = CFDictionaryGetValue(session, kCGSessionLoginDoneKey);
+        if (loginDoneValue && CFGetTypeID(loginDoneValue) == CFBooleanGetTypeID() &&
+            !CFBooleanGetValue(static_cast<CFBooleanRef>(loginDoneValue))) {
+            locked = true;
+        }
+    }
     CFRelease(session);
     return locked;
 }
@@ -603,12 +623,14 @@ struct Host {
     const CaptureConfig config;
     bool followPrimary = config.displayId == kCGNullDirectDisplay && config.displayIndex == 0;
     CGDirectDisplayID display;
-    CGRect bounds = CGDisplayBounds(display);
+    CGRect bounds = CGDisplayBounds(display != kCGNullDirectDisplay ? display : CGMainDisplayID());
     bool reconfigure = false;
     bool trackTextFocus = false;
     uint64_t lastFocusCheck = 0;
     std::atomic<bool> screenLocked{ScreenIsLocked()};
     uint64_t lastLockCheck = 0;
+    IOPMAssertionID displayActivity = kIOPMNullAssertionID;
+    uint64_t lastWakeDisplayMs = 0;
     struct CursorShapeState {
         std::atomic<uint16_t> shapeId{32512};
         std::atomic<bool> inFlight{false};
@@ -757,6 +779,12 @@ struct Host {
 
     bool Stopping() const { return stop.load() || stopFromPrivacy->load() || transport.IsHostCancelled(); }
     bool HasCapturePermission() const { return CGPreflightScreenCaptureAccess() && (viewOnly || HasHostInputAccess()); }
+    void WakeDisplay(bool force = false) {
+        const auto now = MobileTransport::NowMillis();
+        if (!force && lastWakeDisplayMs != 0 && now - lastWakeDisplayMs < 2000) return;
+        lastWakeDisplayMs = now;
+        IOPMAssertionDeclareUserActivity(CFSTR("Osmium Remote Session"), kIOPMUserActiveLocal, &displayActivity);
+    }
     bool PollCaptureWait(std::vector<uint8_t>& packet);
     void Run();
     CaptureResult RunCapture(uint64_t& recoveryDeadline);
@@ -863,28 +891,35 @@ API_AVAILABLE(macos(12.3))
 
 namespace {
 bool Host::PollCaptureWait(std::vector<uint8_t>& packet) {
-    const int received = transport.ReceiveEncrypted(packet, 25);
+    uint64_t wireSequence = 0;
+    const int received = transport.ReceiveEncrypted(packet, 25, &wireSequence);
     if (received < 0) {
         stop.store(true);
         return false;
     }
     if (received > 0 && packet.size() >= sizeof(proto::AppPacketHeader)) {
         const auto type = static_cast<Type>(packet.front());
-        if (type == Type::Ping || type == Type::AuthRequest || type == Type::Disconnect) Process(packet);
+        if (type == Type::Ping || type == Type::AuthRequest || type == Type::Disconnect) {
+            Process(packet, wireSequence);
+        } else if (!viewOnly && !isExtendedDisplay && (screenLocked.load() || ScreenIsLocked()) &&
+                   IsRecoveryInputPacket(type)) {
+            screenLocked.store(true);
+            WakeDisplay();
+            Process(packet, wireSequence);
+        }
     }
     return !Stopping();
 }
 
 void Host::Run() {
-    IOPMAssertionID displayActivity = kIOPMNullAssertionID;
     uint64_t recoveryDeadline = 0;
-    const auto wakeDisplay = [&] {
-        IOPMAssertionDeclareUserActivity(CFSTR("Osmium Remote Session"), kIOPMUserActiveLocal, &displayActivity);
+    const auto recoveryTimeoutMs = [&] {
+        return (screenLocked.load() || ScreenIsLocked()) ? kLockedCaptureRecoveryMs : kCaptureRecoveryMs;
     };
     if (@available(macOS 12.3, *)) {
         if (!isExtendedDisplay && (screenLocked.load() || DisplayUnavailable(CGMainDisplayID()))) {
-            wakeDisplay();
-            recoveryDeadline = MobileTransport::NowMillis() + kCaptureRecoveryMs;
+            WakeDisplay(true);
+            recoveryDeadline = MobileTransport::NowMillis() + recoveryTimeoutMs();
         }
         std::vector<uint8_t> packet;
         while (!Stopping()) {
@@ -899,8 +934,8 @@ void Host::Run() {
                 if (result == CaptureResult::Reconfigure) continue;
                 if (recoveryDeadline == 0) {
                     ReleaseInput();
-                    wakeDisplay();
-                    recoveryDeadline = MobileTransport::NowMillis() + kCaptureRecoveryMs;
+                    WakeDisplay(true);
+                    recoveryDeadline = MobileTransport::NowMillis() + recoveryTimeoutMs();
                 }
                 const auto now = MobileTransport::NowMillis();
                 if (now >= recoveryDeadline) {
@@ -914,7 +949,10 @@ void Host::Run() {
     } else {
         status.store(-2);
     }
-    if (displayActivity != kIOPMNullAssertionID) IOPMAssertionRelease(displayActivity);
+    if (displayActivity != kIOPMNullAssertionID) {
+        IOPMAssertionRelease(displayActivity);
+        displayActivity = kIOPMNullAssertionID;
+    }
     stop.store(true);
     ReleaseInput();
     speakerMute.Restore();
@@ -2476,7 +2514,7 @@ void Host::Process(const std::vector<uint8_t>& packet, uint64_t wireSequence) {
             if (wireSequence <= newestAbsoluteMove) return;
             newestAbsoluteMove = wireSequence;
         }
-        bounds = CGDisplayBounds(display);
+        bounds = CGDisplayBounds(display != kCGNullDirectDisplay ? display : CGMainDisplayID());
         if (!std::isfinite(move->xOrDeltaX) || !std::isfinite(move->yOrDeltaY) || CGRectIsEmpty(bounds)) return;
         const auto previous = Cursor();
         auto pos = previous;
