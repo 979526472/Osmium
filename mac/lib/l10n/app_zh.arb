@@ -1150,5 +1150,17 @@
   "accentReset": "恢复默认",
   "accentPresets": "预设颜色",
   "accentHex": "十六进制色值",
+  "shellAssistance": "Shell协助",
+  "shellWindowTitle": "远程Shell · {device}",
+  "shellWaitingForApproval": "正在等待被控端确认远程Shell请求…",
+  "shellConnected": "远程 · {device}",
+  "shellDisconnected": "远程Shell已断开",
+  "shellConnectionFailed": "打开远程Shell失败",
+  "shellTerminalLabel": "远程终端",
+  "shellErrorSessionEnded": "远程会话已结束",
+  "shellErrorUnavailable": "对端不支持Shell协助，或传输通道不可用",
+  "shellErrorDenied": "被控端拒绝了Shell协助",
+  "shellErrorBusy": "被控端暂时无法接受Shell协助",
+  "shellErrorApprovalTimeout": "等待被控端确认超时",
   "zeroOrRange": "请输入 0 或 {min}–{max}。"
 }

@@ -44,6 +44,7 @@ flutter:
 
   assets:
     - assets/images/osmium_logo.png
+    - assets/shell/
 
   fonts:
     - family: OsmiumDesktop

@@ -7013,6 +7013,78 @@ abstract class AppLocalizations {
   /// **'Hex color'**
   String get accentHex;
 
+  /// No description provided for @shellAssistance.
+  ///
+  /// In en, this message translates to:
+  /// **'Shell assistance'**
+  String get shellAssistance;
+
+  /// No description provided for @shellWindowTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote shell · {device}'**
+  String shellWindowTitle(Object device);
+
+  /// No description provided for @shellWaitingForApproval.
+  ///
+  /// In en, this message translates to:
+  /// **'Waiting for the remote device to allow remote shell access…'**
+  String get shellWaitingForApproval;
+
+  /// No description provided for @shellConnected.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote · {device}'**
+  String shellConnected(Object device);
+
+  /// No description provided for @shellDisconnected.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote shell disconnected'**
+  String get shellDisconnected;
+
+  /// No description provided for @shellConnectionFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Failed to open remote shell'**
+  String get shellConnectionFailed;
+
+  /// No description provided for @shellTerminalLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote terminal'**
+  String get shellTerminalLabel;
+
+  /// No description provided for @shellErrorSessionEnded.
+  ///
+  /// In en, this message translates to:
+  /// **'The remote session has ended'**
+  String get shellErrorSessionEnded;
+
+  /// No description provided for @shellErrorUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'The peer does not support shell assistance or the transport is unavailable'**
+  String get shellErrorUnavailable;
+
+  /// No description provided for @shellErrorDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'The remote device declined shell assistance'**
+  String get shellErrorDenied;
+
+  /// No description provided for @shellErrorBusy.
+  ///
+  /// In en, this message translates to:
+  /// **'The remote device cannot accept shell assistance right now'**
+  String get shellErrorBusy;
+
+  /// No description provided for @shellErrorApprovalTimeout.
+  ///
+  /// In en, this message translates to:
+  /// **'Timed out waiting for the remote device to respond'**
+  String get shellErrorApprovalTimeout;
+
   /// No description provided for @zeroOrRange.
   ///
   /// In en, this message translates to:

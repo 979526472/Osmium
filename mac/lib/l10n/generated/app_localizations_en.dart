@@ -3974,6 +3974,50 @@ class AppLocalizationsEn extends AppLocalizations {
   String get accentHex => 'Hex color';
 
   @override
+  String get shellAssistance => 'Shell assistance';
+
+  @override
+  String shellWindowTitle(Object device) {
+    return 'Remote shell · $device';
+  }
+
+  @override
+  String get shellWaitingForApproval =>
+      'Waiting for the remote device to allow remote shell access…';
+
+  @override
+  String shellConnected(Object device) {
+    return 'Remote · $device';
+  }
+
+  @override
+  String get shellDisconnected => 'Remote shell disconnected';
+
+  @override
+  String get shellConnectionFailed => 'Failed to open remote shell';
+
+  @override
+  String get shellTerminalLabel => 'Remote terminal';
+
+  @override
+  String get shellErrorSessionEnded => 'The remote session has ended';
+
+  @override
+  String get shellErrorUnavailable =>
+      'The peer does not support shell assistance or the transport is unavailable';
+
+  @override
+  String get shellErrorDenied => 'The remote device declined shell assistance';
+
+  @override
+  String get shellErrorBusy =>
+      'The remote device cannot accept shell assistance right now';
+
+  @override
+  String get shellErrorApprovalTimeout =>
+      'Timed out waiting for the remote device to respond';
+
+  @override
   String zeroOrRange(Object min, Object max) {
     return 'Enter 0 or $min–$max.';
   }

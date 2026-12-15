@@ -350,14 +350,18 @@ class SessionWindowClient extends ChangeNotifier {
 
   PortMappingClient? _mapper;
   String? _route;
+  PortMappingClient? get shellMapping => hostLocked ? null : _mapper;
   void _publishMappings() => _main.send([
     'mappingState',
     _route,
     _mapper?.states ?? <String, String>{},
   ]);
   void syncMappings(RemoteSessionController? session) {
-    final channel = hostLocked ? null : session?.mappingChannel;
-    final route = channel == null
+    final mappingChannel = hostLocked ? null : session?.mappingChannel;
+    final channel = hostLocked
+        ? null
+        : (session?.shellChannel ?? mappingChannel);
+    final route = mappingChannel == null
         ? null
         : session!.mappingRelay
         ? 'relay'

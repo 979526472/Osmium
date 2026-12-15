@@ -20,6 +20,7 @@ import '../../core/models/remote_session_profile.dart';
 import '../../services/account/account_service.dart';
 import '../../services/session/host_session_controller.dart';
 import '../../services/session/lock_pin.dart';
+import '../../services/session/port_mapping_client.dart';
 import '../../services/session/remote_session_controller.dart';
 import '../../services/engine/platform_bridge.dart';
 import '../../state/app_controller.dart';
@@ -30,6 +31,7 @@ import '../widgets/osmium_dialogs.dart';
 import 'captcha_webview_page.dart';
 import 'session_osd_overlay.dart';
 import 'session_windows.dart';
+import 'shell_assistance_sheet.dart';
 import 'clipboard_session_status.dart';
 
 /// Compensate for the local four-point Dock guard only where the picture
@@ -92,9 +94,16 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       widget.window == null ? ref.read(appControllerProvider) : null;
   bool _windowActive = false;
   bool _hostLocked = false;
+  bool _shellDialogOpen = false;
+  PortMappingClient? _inlineShellMapper;
   bool get _windowAllowsControl => widget.window?.hostLocked != true;
   bool get _windowAcceptsInput =>
-      _windowAllowsControl && (widget.window?.focused ?? true);
+      !_shellDialogOpen &&
+      _windowAllowsControl &&
+      (widget.window?.focused ?? true);
+  PortMappingClient? get _shellMapping => widget.window != null
+      ? widget.window!.shellMapping
+      : (_hostLocked ? null : _inlineShellMapper);
   HostSessionController? _host;
   bool Function()? _previousHostClipboardWatch;
   late final bool Function() _hostClipboardWatch;
@@ -241,8 +250,21 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     });
   }
 
+  void _syncInlineShellMapper(RemoteSessionController? session) {
+    if (widget.window != null) return;
+    final channel = _hostLocked ? null : session?.shellChannel;
+    if (_inlineShellMapper?.channel == channel) return;
+    final old = _inlineShellMapper;
+    _inlineShellMapper = null;
+    old?.dispose();
+    if (channel != null) {
+      _inlineShellMapper = PortMappingClient(channel, () {});
+    }
+  }
+
   void _onSessionChanged() {
     widget.window?.syncMappings(_closing ? null : _session);
+    _syncInlineShellMapper(_closing ? null : _session);
     widget.window?.setClipboardWatch(_session.watchesLocalClipboard);
     if (!_hasStreamed && _session.hasReceivedFirstFrame && !_closing && !widget.request.extendedDisplay) {
       final window = widget.window;
@@ -388,6 +410,43 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     }
   }
 
+  Future<void> _openShellAssistance() async {
+    final mapping = _shellMapping;
+    if (mapping == null || _shellDialogOpen || _closing) return;
+    _releaseInput();
+    if (_session.pointerCaptureActive) {
+      unawaited(_session.togglePointerCapture());
+    }
+    final restoreSystemKeys =
+        _session.settings.captureSystemKeys && !_hostLocked && !_session.viewOnly;
+    if (restoreSystemKeys) {
+      unawaited(_session.platformBridge.setSystemKeyCapture(false));
+    }
+    setState(() => _shellDialogOpen = true);
+    try {
+      await showMacosSheet<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => ShellAssistanceSheet(
+          mapping: mapping,
+          deviceId: widget.request.targetDeviceId,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _shellDialogOpen = false);
+      } else {
+        _shellDialogOpen = false;
+      }
+      if (restoreSystemKeys && !_closing && !_hostLocked && !_session.viewOnly) {
+        unawaited(_session.platformBridge.setSystemKeyCapture(true));
+      }
+      if (mounted && !_closing) {
+        _focus.requestFocus();
+      }
+    }
+  }
+
   Future<void> _configureLockPin() async {
     final store = _session.lockPinStore;
     if (store == null || !_session.canConfigureLockPin) return;
@@ -515,6 +574,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     if (_closing) return;
     _closing = true;
     widget.window?.syncMappings(null);
+    _syncInlineShellMapper(null);
     try {
       _releaseInput();
       await _session.disconnect();
@@ -547,6 +607,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     unawaited(_bossKeyEvents?.cancel());
     _controlPosition.dispose();
     widget.window?.syncMappings(null);
+    _syncInlineShellMapper(null);
     widget.window?.removeListener(_windowChanged);
     widget.window?.setClipboardWatch(false);
     if (_host?.shouldWatchClipboard == _hostClipboardWatch) {
@@ -1393,6 +1454,10 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                 '锁屏 PIN…',
                 () => unawaited(_configureLockPin()),
               ),
+            _item(
+              context.l10n.shellAssistance,
+              _shellMapping != null ? () => unawaited(_openShellAssistance()) : null,
+            ),
             if (!macHost)
               _item(
                 'Ctrl+Alt+Del',

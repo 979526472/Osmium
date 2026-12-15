@@ -1921,6 +1921,32 @@
   "accentReset": "Reset",
   "accentPresets": "Presets",
   "accentHex": "Hex color",
+  "shellAssistance": "Shell assistance",
+  "shellWindowTitle": "Remote shell · {device}",
+  "@shellWindowTitle": {
+    "placeholders": {
+      "device": {
+        "type": "Object"
+      }
+    }
+  },
+  "shellWaitingForApproval": "Waiting for the remote device to allow remote shell access…",
+  "shellConnected": "Remote · {device}",
+  "@shellConnected": {
+    "placeholders": {
+      "device": {
+        "type": "Object"
+      }
+    }
+  },
+  "shellDisconnected": "Remote shell disconnected",
+  "shellConnectionFailed": "Failed to open remote shell",
+  "shellTerminalLabel": "Remote terminal",
+  "shellErrorSessionEnded": "The remote session has ended",
+  "shellErrorUnavailable": "The peer does not support shell assistance or the transport is unavailable",
+  "shellErrorDenied": "The remote device declined shell assistance",
+  "shellErrorBusy": "The remote device cannot accept shell assistance right now",
+  "shellErrorApprovalTimeout": "Timed out waiting for the remote device to respond",
   "zeroOrRange": "Enter 0 or {min}–{max}.",
   "@zeroOrRange": {
     "placeholders": {

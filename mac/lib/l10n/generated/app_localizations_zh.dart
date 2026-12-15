@@ -3685,6 +3685,46 @@ class AppLocalizationsZh extends AppLocalizations {
   String get accentHex => '十六进制色值';
 
   @override
+  String get shellAssistance => 'Shell协助';
+
+  @override
+  String shellWindowTitle(Object device) {
+    return '远程Shell · $device';
+  }
+
+  @override
+  String get shellWaitingForApproval => '正在等待被控端确认远程Shell请求…';
+
+  @override
+  String shellConnected(Object device) {
+    return '远程 · $device';
+  }
+
+  @override
+  String get shellDisconnected => '远程Shell已断开';
+
+  @override
+  String get shellConnectionFailed => '打开远程Shell失败';
+
+  @override
+  String get shellTerminalLabel => '远程终端';
+
+  @override
+  String get shellErrorSessionEnded => '远程会话已结束';
+
+  @override
+  String get shellErrorUnavailable => '对端不支持Shell协助，或传输通道不可用';
+
+  @override
+  String get shellErrorDenied => '被控端拒绝了Shell协助';
+
+  @override
+  String get shellErrorBusy => '被控端暂时无法接受Shell协助';
+
+  @override
+  String get shellErrorApprovalTimeout => '等待被控端确认超时';
+
+  @override
   String zeroOrRange(Object min, Object max) {
     return '请输入 0 或 $min–$max。';
   }

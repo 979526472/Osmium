@@ -564,6 +564,10 @@ class RemoteSessionController extends ChangeNotifier {
   AuxTransferChannel? get mappingChannel =>
       _mappingEncrypted && _phase==SessionPhase.streaming && _hasReceivedFirstFrame &&
       !_viewOnly && !_cancelling && !_disposed ? _auxChannel : null;
+  AuxTransferChannel? get shellChannel =>
+      (_mappingEncrypted || (_lanChannel != null && _sessionEstablished)) &&
+      !isExtendedDisplay && _phase == SessionPhase.streaming && _hasReceivedFirstFrame &&
+      !_viewOnly && !_cancelling && !_disposed ? _auxChannel : null;
   bool get mappingRelay=>_transportHandle!=null && _isVideoOnRelay;
   AuxTransferChannel? _auxChannel;
   StreamSubscription<NativeInputEvent>? _nativeInputSub;
