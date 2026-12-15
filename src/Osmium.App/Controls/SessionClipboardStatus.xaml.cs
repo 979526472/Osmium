@@ -18,6 +18,7 @@ public sealed partial class SessionClipboardStatus : UserControl
     private bool _detailsOpen;
     private bool _indicatorEnabled = true;
     private bool _syncEnabled = true;
+    private bool? _hostAllows;
     private bool _lastUpdateWasFile;
 
     internal void SetIndicatorEnabled(bool enabled)
@@ -27,10 +28,11 @@ public sealed partial class SessionClipboardStatus : UserControl
         Render();
     }
 
-    internal void SetSyncEnabled(bool enabled)
+    internal void SetSyncEnabled(bool enabled, bool? hostAllows = null)
     {
-        if (enabled == _syncEnabled) return;
+        if (enabled == _syncEnabled && hostAllows == _hostAllows) return;
         _syncEnabled = enabled;
+        _hostAllows = hostAllows;
         Reset();
     }
 
@@ -45,7 +47,7 @@ public sealed partial class SessionClipboardStatus : UserControl
 
     internal void Apply(ClipboardUpdate update)
     {
-        if (!_syncEnabled) return;
+        if (!_syncEnabled || _hostAllows == false) return;
         if (update is ClipboardUpdate.File file)
         {
             var key = (file.Outgoing, file.PasteId);
@@ -163,6 +165,8 @@ public sealed partial class SessionClipboardStatus : UserControl
 
     private string ContentLabel() => _content switch
     {
+        null when _syncEnabled && !IsHost && _hostAllows == null => GetString("Session_ClipboardPending"),
+        null when _syncEnabled && _hostAllows == false => GetString("Session_ClipboardHostDenied"),
         null => GetString(_syncEnabled ? "Session_ClipboardEnabled" : "Session_ClipboardDisabled"),
         ClipboardUpdate.TooLarge => GetString("Session_ClipboardTooLarge"),
         ClipboardUpdate.Content { State: ClipboardContentState.Completed } content =>

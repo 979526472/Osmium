@@ -847,6 +847,8 @@
   <data name="Session_ShowClipboardStatus" xml:space="preserve"><value>显示剪贴板同步状态</value></data>
   <data name="Session_ClipboardIndicator" xml:space="preserve"><value>剪贴板同步状态</value></data>
   <data name="Session_ClipboardEnabled" xml:space="preserve"><value>剪贴板同步已开启</value></data>
+  <data name="Session_ClipboardPending" xml:space="preserve"><value>本机已开启，对端未确认</value></data>
+  <data name="Session_ClipboardHostDenied" xml:space="preserve"><value>被控端未允许同步剪贴板</value></data>
   <data name="Session_ClipboardDisabled" xml:space="preserve"><value>剪贴板同步已关闭</value></data>
   <data name="Session_ClipboardFileDone" xml:space="preserve"><value>文件传输完成</value></data>
   <data name="Session_ClipboardTooLarge" xml:space="preserve"><value>剪贴板过大，无法粘贴</value></data>

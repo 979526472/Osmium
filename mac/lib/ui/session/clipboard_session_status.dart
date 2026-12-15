@@ -178,7 +178,8 @@ class _ClipboardSessionStatusState extends State<ClipboardSessionStatus> {
 
   Widget _detailsContent() {
     final clipboard = widget.clipboard;
-    final offer = widget.paused ? null : clipboard.pendingFileOfferToken;
+    if (widget.paused || clipboard.hostClipboardDenied) return Text(_contentLabel());
+    final offer = clipboard.pendingFileOfferToken;
     final progress = clipboard.fileProgress;
     final status = clipboard.fileStatus;
     final entries =
@@ -291,6 +292,7 @@ class _ClipboardSessionStatusState extends State<ClipboardSessionStatus> {
 
   String _contentLabel() {
     if (widget.paused) return '剪贴板同步已暂停';
+    if (widget.clipboard.hostClipboardDenied) return '被控端未允许同步剪贴板';
     return switch (widget.clipboard.contentStatus) {
       (phase: 'tooLarge', incoming: _, file: _) => '剪贴板过大，无法粘贴',
       (phase: 'transferring', incoming: _, file: _) => '正在同步剪贴板',
@@ -299,6 +301,7 @@ class _ClipboardSessionStatusState extends State<ClipboardSessionStatus> {
       (phase: 'failed', incoming: _, file: _) => '剪贴板同步失败',
       (phase: 'paused', incoming: _, file: _) => '剪贴板同步已暂停',
       (phase: 'cancelled', incoming: _, file: _) => '剪贴板同步已取消',
+      null => widget.clipboard.hostConfirmed ? '剪贴板同步已开启' : '本机已开启，对端未确认',
       _ => '剪贴板未同步',
     };
   }

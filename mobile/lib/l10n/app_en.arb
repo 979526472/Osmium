@@ -993,6 +993,7 @@
   "clipboardSynced": "Clipboard synced",
   "clipboardTooLargeToPaste": "Clipboard content is too large to paste",
   "clipboardTransferFailed": "Clipboard not synced",
+  "clipboardHostDenied": "Clipboard sync is disabled on the remote device",
   "clipboardTransferDisabled": "Clipboard sync disabled",
   "themeColor": "Theme color",
   "themeColorCustom": "Custom color",

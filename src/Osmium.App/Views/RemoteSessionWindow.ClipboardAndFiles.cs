@@ -34,7 +34,6 @@ public sealed partial class RemoteSessionWindow : Window
     private volatile bool _hasHostFilePolicy;
 
     private WindowsClipboardSync? _clipboardSync;
-    private long _clipboardSequenceOnDeactivation = -1;
     private string _latestTransferStatusText = string.Empty;
     private AuxFeatureConfig? _lastSentFeatureConfig;
 
@@ -83,7 +82,7 @@ public sealed partial class RemoteSessionWindow : Window
         _hasHostFilePolicy = false;
         _hostAllowsFileTransfer = true;
         _lastSentFeatureConfig = null;
-        RememberClipboardOnDeactivation();
+        ClipboardStatus.SetSyncEnabled(_sharedClipboardEnabled);
         Volatile.Write(ref _uploadRoute, _launchArgs.TransportRoute);
         _ = Task.Run(() => WindowsClipboardHelper.CleanupOldStagingDirs(TimeSpan.FromHours(6)));
 
@@ -107,7 +106,6 @@ public sealed partial class RemoteSessionWindow : Window
             Marshal.Copy(dataPtr, copy, 0, length);
             ch.HandleIncomingPacket(copy);
         };
-        channel.GetIncomingClipboardSequence = GetControllerClipboardSequenceForIncoming;
         channel.ValidateIncomingTransfer = (type, totalBytes) =>
         {
             if (_launchArgs.IsLan) return AuxTransferRejectReason.Disabled;
@@ -135,16 +133,17 @@ public sealed partial class RemoteSessionWindow : Window
         var clipboard = new WindowsClipboardSync(channel,
             isActive: () => !_isClosed && !_remoteSessionEnded && _clientHandle != IntPtr.Zero &&
                             (!_launchArgs.IsLan || _sessionMutuallyEstablished),
-            canShare: () => _sharedClipboardEnabled && !_lanClipboardDenied,
+            canShare: () => _sharedClipboardEnabled && !_lanClipboardDenied && channel.HostAllowsClipboard != false,
             imagesEnabled: () => App.Engine.SettingsService.Settings.SharedClipboardSyncImages,
-            maxBytes: () => (long)Math.Clamp(App.Engine.SettingsService.Settings.SharedClipboardMaxSizeMb, 1, 64) * 1024 * 1024,
-            canWatch: () => IsSessionWindowForeground(out _));
+            maxBytes: () => (long)Math.Clamp(App.Engine.SettingsService.Settings.SharedClipboardMaxSizeMb, 1, 64) * 1024 * 1024);
 
         channel.ClipboardChanged += update => DispatcherQueue.TryEnqueue(() =>
         {
             if (_isClosed || _remoteSessionEnded || !_sharedClipboardEnabled ||
                 !ReferenceEquals(Volatile.Read(ref _auxChannel), channel)) return;
-            ClipboardStatus.Apply(update);
+            if (update is ClipboardUpdate.HostPermissionChanged)
+                ClipboardStatus.SetSyncEnabled(_sharedClipboardEnabled, channel.HostAllowsClipboard);
+            else ClipboardStatus.Apply(update);
         });
         clipboard.Bind(action => App.CurrentApp?.DispatchClipboardAsync(action) ?? Task.FromResult(false));
 
@@ -285,10 +284,8 @@ public sealed partial class RemoteSessionWindow : Window
     {
         if (_isUpdatingUi) return;
         _sharedClipboardEnabled = SharedClipboardMenuItem.IsChecked;
-        ClipboardStatus.SetSyncEnabled(_sharedClipboardEnabled);
+        ClipboardStatus.SetSyncEnabled(_sharedClipboardEnabled, _auxChannel?.HostAllowsClipboard);
 
-        var s = App.Engine.SettingsService.Settings;
-        s.EnableSharedClipboard = _sharedClipboardEnabled;
         SaveSessionProfile();
 
         SendAuxFeatureConfig();
@@ -339,23 +336,6 @@ public sealed partial class RemoteSessionWindow : Window
 
     internal bool OwnsClipboardWindow(IntPtr window) => _hwnd != IntPtr.Zero &&
         (window == _hwnd || GetAncestor(window, GaRoot) == _hwnd || GetAncestor(window, GaRootOwner) == _hwnd);
-
-    private void RememberClipboardOnDeactivation()
-    {
-        if (!IsViewOnly)
-            Volatile.Write(ref _clipboardSequenceOnDeactivation, WindowsClipboardHelper.GetSequenceNumber());
-    }
-
-    private uint? GetControllerClipboardSequenceForIncoming()
-    {
-        uint sequence = WindowsClipboardHelper.GetSequenceNumber();
-        if (IsSessionWindowForeground(out _) ||
-            sequence == Volatile.Read(ref _clipboardSequenceOnDeactivation) ||
-            Volatile.Read(ref _clipboardSync)?.IsOwnWrite(sequence) == true)
-            return sequence;
-
-        return null;
-    }
 
     private void OnSessionWindowActivatedForClipboard()
     {

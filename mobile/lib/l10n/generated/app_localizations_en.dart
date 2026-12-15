@@ -3118,6 +3118,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get clipboardTransferFailed => 'Clipboard not synced';
 
   @override
+  String get clipboardHostDenied => 'Clipboard sync is disabled on the remote device';
+
+  @override
   String get clipboardTransferDisabled => 'Clipboard sync disabled';
 
   @override
