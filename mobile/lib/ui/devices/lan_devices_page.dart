@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 import 'package:osmium_mobile/core/theme/osmium_theme.dart';
 import 'package:osmium_mobile/services/network/lan_client.dart';
 import 'package:osmium_network/lan_network.dart';
 import 'package:osmium_mobile/services/session/remote_session_controller.dart';
+import 'package:osmium_mobile/state/app_controller.dart';
 import 'package:osmium_mobile/ui/auth/qr_scanner_page.dart';
 import 'package:osmium_mobile/ui/shared/app_background.dart';
 import 'package:osmium_mobile/ui/shared/miuix_dialogs.dart';
@@ -15,7 +17,10 @@ import 'package:osmium_mobile/ui/shared/osmium_text_field.dart';
 import 'package:osmium_mobile/ui/shared/osmium_ui_kit.dart';
 import 'package:osmium_mobile/ui/shared/session_launcher.dart';
 
-class LanDevicesEntry extends StatelessWidget {
+final lanClientProvider = Provider((ref) => LanClient.instance);
+final lanDiscoveryProvider = Provider((ref) => LanNetwork.discover);
+
+class LanDevicesEntry extends ConsumerWidget {
   const LanDevicesEntry({
     super.key,
     required this.localName,
@@ -26,7 +31,10 @@ class LanDevicesEntry extends StatelessWidget {
   final SessionLauncher onConnect;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final separate = ref.watch(
+      appControllerProvider.select((app) => app.settings.showLanTab),
+    );
     final dark = Theme.of(context).brightness == Brightness.dark;
     return MobileCard(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -45,7 +53,9 @@ class LanDevicesEntry extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  context.l10n.lanDevices,
+                  separate
+                      ? context.l10n.lanScanSettings
+                      : context.l10n.lanDevices,
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
@@ -73,16 +83,30 @@ class LanDevicesEntry extends StatelessWidget {
   }
 }
 
-class LanDevicesPage extends StatefulWidget {
+typedef LanLibraryBuilder = Widget Function({
+  required List<LanPeer> online,
+  required List<LanPeer> offline,
+  required ValueChanged<LanPeer> forget,
+  required VoidCallback openSettings,
+  required Future<void> Function() refresh,
+  required String? error,
+  required bool loading,
+});
+
+class LanDevicesPage extends ConsumerStatefulWidget {
   const LanDevicesPage({
     super.key,
     required this.localName,
     required this.onConnect,
     this.initialCode,
+    this.active = true,
+    this.libraryBuilder,
   });
   final String localName;
   final SessionLauncher onConnect;
   final LanPairingCode? initialCode;
+  final bool active;
+  final LanLibraryBuilder? libraryBuilder;
 
   static Future<void> openScanner(
     BuildContext context, {
@@ -103,14 +127,14 @@ class LanDevicesPage extends StatefulWidget {
   }
 
   @override
-  State<LanDevicesPage> createState() => _LanDevicesPageState();
+  ConsumerState<LanDevicesPage> createState() => _LanDevicesPageState();
 }
 
-class _LanDevicesPageState extends State<LanDevicesPage>
+class _LanDevicesPageState extends ConsumerState<LanDevicesPage>
     with WidgetsBindingObserver {
   final _address = TextEditingController();
   final _port = TextEditingController(text: LanNetwork.port.toString());
-  final _client = LanClient.instance;
+  late final _client = ref.read(lanClientProvider);
   final _seen = <String, LanPeer>{};
   LanPeer? _manual;
   Map<String, LanPeer> _paired = {};
@@ -126,11 +150,29 @@ class _LanDevicesPageState extends State<LanDevicesPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (widget.active) _startScanning(widget.initialCode);
+  }
+
+  @override
+  void didUpdateWidget(LanDevicesPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active == oldWidget.active) return;
+    _stopScanning();
+    if (widget.active) _startScanning(null);
+  }
+
+  void _stopScanning() {
+    _timer?.cancel();
+    _scanId++;
+    _scanning = false;
+  }
+
+  void _startScanning(LanPairingCode? code) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final code = widget.initialCode;
+      if (!mounted || !widget.active) return;
       unawaited(code == null ? _scan() : _pairFromCode(code));
     });
+    _timer?.cancel();
     _timer = Timer.periodic(const Duration(seconds: 8), (_) => _scan());
   }
 
@@ -138,7 +180,7 @@ class _LanDevicesPageState extends State<LanDevicesPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     widget.initialCode?.discard();
-    _timer?.cancel();
+    _stopScanning();
     _address.dispose();
     _port.dispose();
     super.dispose();
@@ -151,6 +193,7 @@ class _LanDevicesPageState extends State<LanDevicesPage>
 
   bool get _visible =>
       mounted &&
+      widget.active &&
       ModalRoute.isCurrentOf(context) == true &&
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
 
@@ -162,12 +205,20 @@ class _LanDevicesPageState extends State<LanDevicesPage>
       final paired = await _client.savedHosts();
       if (!_visible || id != _scanId) return;
       setState(() => _paired = paired);
-      final peers = await LanNetwork.discover();
+      if (widget.libraryBuilder != null && paired.isEmpty) {
+        _seen.clear();
+        _error = null;
+        return;
+      }
+      final peers = await ref.read(lanDiscoveryProvider)();
       if (!_visible || id != _scanId) return;
       final current = {for (final peer in peers) peer.fingerprint: peer};
-      final missing = paired.values
-          .where((peer) => !current.containsKey(peer.fingerprint))
-          .toList();
+      final checkSaved = widget.libraryBuilder != null || !_separate;
+      final missing = checkSaved
+          ? paired.values
+                .where((peer) => !current.containsKey(peer.fingerprint))
+                .toList()
+          : const <LanPeer>[];
       final pending = <LanPeer>[];
       final manual = _manual;
       if (manual != null &&
@@ -183,6 +234,12 @@ class _LanDevicesPageState extends State<LanDevicesPage>
         if (last != null && !pending.contains(saved)) {
           current[saved.fingerprint] = last;
         }
+      }
+      if (pending.isNotEmpty) {
+        setState(() {
+          _error = null;
+          _replaceVisible({..._seen, ...current});
+        });
       }
       await Future.wait(
         pending.map((saved) async {
@@ -207,10 +264,12 @@ class _LanDevicesPageState extends State<LanDevicesPage>
         _replaceVisible(current);
       });
     } catch (error) {
-      if (mounted && id == _scanId) {
+      if (_visible && id == _scanId) {
         setState(() {
           _seen.clear();
-          _error = lanErrorText(error);
+          _error = error == LanError.address
+              ? context.l10n.lanUnavailable
+              : lanErrorText(error);
         });
       }
     } finally {
@@ -263,7 +322,14 @@ class _LanDevicesPageState extends State<LanDevicesPage>
       int.tryParse(_port.text.trim()) ?? 0,
     );
     if (!mounted) return;
-    if (!_paired.containsKey(peer.fingerprint)) _manual = peer;
+    if (_paired[peer.fingerprint] case final known?) {
+      await _client.rememberAddress(peer);
+      if (!mounted) return;
+      _paired[peer.fingerprint] = peer.withName(known.name);
+      showMiuixToast(context, _pairedMessage);
+    } else {
+      _manual = peer;
+    }
     _replaceVisible({..._seen, peer.fingerprint: peer});
     _address.clear();
   });
@@ -295,7 +361,9 @@ class _LanDevicesPageState extends State<LanDevicesPage>
         prompt = ModalRoute.of(ctx);
         if (expired) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (ctx.mounted && ModalRoute.isCurrentOf(ctx) == true) Navigator.of(ctx).pop();
+            if (ctx.mounted && ModalRoute.isCurrentOf(ctx) == true) {
+              Navigator.of(ctx).pop();
+            }
           });
         }
         return Column(
@@ -338,7 +406,11 @@ class _LanDevicesPageState extends State<LanDevicesPage>
     if (!mounted) return;
     setState(() => _paired = saved);
     if (code.hasCredential) {
-      final paired = await _client.pairWithCode(code, widget.localName, active: () => _visible);
+      final paired = await _client.pairWithCode(
+        code,
+        widget.localName,
+        active: () => _visible,
+      );
       _recordPairing(paired);
       return;
     }
@@ -350,7 +422,7 @@ class _LanDevicesPageState extends State<LanDevicesPage>
       if (!mounted) return;
       _paired[peer.fingerprint] = peer.withName(known.name);
       _seen[peer.fingerprint] = peer;
-      showMiuixToast(context, context.l10n.lanAlreadyPaired);
+      showMiuixToast(context, _pairedMessage);
       return;
     }
     _manual = peer;
@@ -363,12 +435,20 @@ class _LanDevicesPageState extends State<LanDevicesPage>
     _recordPairing(paired);
   }
 
+  bool get _separate => ref.read(appControllerProvider).settings.showLanTab;
+
+  String get _pairedMessage =>
+      _separate ? context.l10n.lanPairedTab : context.l10n.lanAlreadyPaired;
+
   void _recordPairing(LanPeer paired) {
     if (!mounted) return;
     _paired[paired.fingerprint] = paired;
     _seen[paired.fingerprint] = paired;
     if (_manual?.fingerprint == paired.fingerprint) _manual = null;
-    showMiuixToast(context, context.l10n.lanPairSuccess);
+    showMiuixToast(
+      context,
+      _separate ? context.l10n.lanPairedTab : context.l10n.lanPairSuccess,
+    );
   }
 
   Future<void> _forget(LanPeer peer) => _perform(() async {
@@ -423,7 +503,7 @@ class _LanDevicesPageState extends State<LanDevicesPage>
                     ),
                   ),
                   Text(
-                    online ? current.endpoint : text.lanOffline,
+                    online || _initialScan ? current.endpoint : text.lanOffline,
                     style: TextStyle(
                       fontSize: 12,
                       color: OsmiumColors.textSecondary(dark),
@@ -432,7 +512,7 @@ class _LanDevicesPageState extends State<LanDevicesPage>
                 ],
               ),
             ),
-            if (online)
+            if (online || paired)
               TextButton(
                 onPressed: _busy
                     ? null
@@ -459,13 +539,54 @@ class _LanDevicesPageState extends State<LanDevicesPage>
     );
   }
 
+  Future<void> _openSettings() async {
+    if (_busy) return;
+    _stopScanning();
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => LanDevicesPage(
+          localName: widget.localName,
+          onConnect: widget.onConnect,
+        ),
+      ),
+    );
+    if (mounted && widget.active) _startScanning(null);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final library = widget.libraryBuilder;
+    if (library != null) {
+      final online = <LanPeer>[];
+      final offline = <LanPeer>[];
+      for (final saved in _paired.values) {
+        final current = _seen[saved.fingerprint];
+        if (current == null) {
+          offline.add(saved);
+        } else {
+          online.add(current.withName(saved.name));
+        }
+      }
+      return library(
+        online: online,
+        offline: offline,
+        forget: _forget,
+        openSettings: _openSettings,
+        refresh: _scan,
+        error: _error,
+        loading: _initialScan,
+      );
+    }
+    final separate = ref.watch(
+      appControllerProvider.select((app) => app.settings.showLanTab),
+    );
     final text = context.l10n;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final nearby = _seen.values
         .where((peer) => !_paired.containsKey(peer.fingerprint))
         .toList();
+    final showNearby =
+        separate || nearby.isNotEmpty || _paired.isEmpty || _error != null;
     final muted = TextStyle(
       color: OsmiumColors.textSecondary(dark),
       fontSize: 14,
@@ -479,7 +600,7 @@ class _LanDevicesPageState extends State<LanDevicesPage>
       body: Column(
         children: [
           MobileTopBar(
-            title: text.lanDevices,
+            title: separate ? text.lanScanSettings : text.lanDevices,
             trailing: IconButton(
               tooltip: text.lanSearch,
               onPressed: _busy || _scanning ? null : _scan,
@@ -502,12 +623,30 @@ class _LanDevicesPageState extends State<LanDevicesPage>
                 ),
                 children: [
                   MobileCard(
-                    child: MobileListTile(
-                      icon: Icons.qr_code_scanner_rounded,
-                      title: text.lanScanPair,
-                      subtitle: text.lanScanHint,
-                      enabled: !_busy,
-                      onTap: _busy ? null : _scanCode,
+                    child: Column(
+                      children: [
+                        MobileListTile(
+                          icon: Icons.qr_code_scanner_rounded,
+                          title: text.lanScanPair,
+                          subtitle: text.lanScanHint,
+                          enabled: !_busy,
+                          onTap: _busy ? null : _scanCode,
+                        ),
+                        const MobileDivider(),
+                        MobileOptionTile<bool>(
+                          title: text.lanLayout,
+                          options: const [true, false],
+                          value: separate,
+                          labelFor: (tab) =>
+                              tab ? text.lanTabLayout : text.lanHomeLayout,
+                          onSelected: (tab) {
+                            final app = ref.read(appControllerProvider);
+                            app.updateSettings(
+                              app.settings.copyWith(showLanTab: tab),
+                            );
+                          },
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(height: 14),
@@ -521,13 +660,12 @@ class _LanDevicesPageState extends State<LanDevicesPage>
                           )
                         : null,
                   ),
-                  if (_paired.isNotEmpty) ...[
+                  if (!separate && _paired.isNotEmpty) ...[
                     heading(text.lanSaved),
                     for (final peer in _paired.values) _row(peer, true),
                   ],
-                  if (nearby.isNotEmpty || _paired.isEmpty || _error != null)
-                    heading(text.lanNearby),
-                  if (!_busy && nearby.isEmpty && (_paired.isEmpty || _error != null))
+                  if (showNearby) heading(text.lanNearby),
+                  if (!_busy && nearby.isEmpty && showNearby)
                     MobileCard(
                       padding: const EdgeInsets.all(16),
                       child: Text(

@@ -435,8 +435,8 @@ class _HomeShellState extends ConsumerState<HomeShell>
     ref.read(appControllerProvider).setActiveTab(index);
   }
 
-  void _openConnectTab() => _selectTab(2);
-  void _openMeTab() => _selectTab(3);
+  void _openConnectTab() => _selectTab(_NavIconKind.assist.index);
+  void _openMeTab() => _selectTab(_NavIconKind.me.index);
 
   @override
   Widget build(BuildContext context) {
@@ -463,12 +463,23 @@ class _HomeShellState extends ConsumerState<HomeShell>
     final indicatorColor = useTiffanyPill
         ? colors.primary
         : colors.primary.withValues(alpha: 0.14);
+    final lanLayout = appControllerProvider.select((app) => app.settings.showLanTab);
+    final showLanTab = ref.watch(lanLayout);
+    ref.listen(lanLayout, (_, enabled) {
+      if (!enabled && _tabIndex == _NavIconKind.lan.index) {
+        _selectTab(_NavIconKind.devices.index);
+      }
+    });
     final tabs = [
       (kind: _NavIconKind.devices, label: context.l10n.tabDevices),
+      if (showLanTab) (kind: _NavIconKind.lan, label: context.l10n.lanTab),
       (kind: _NavIconKind.launch, label: context.l10n.tabLaunch),
       (kind: _NavIconKind.assist, label: context.l10n.tabConnect),
       (kind: _NavIconKind.me, label: context.l10n.tabMe),
     ];
+
+    final navIndex = tabs.indexWhere((tab) => tab.kind.index == _tabIndex);
+    void selectDestination(int index) => _selectTab(tabs[index].kind.index);
 
     ref.listen(appControllerProvider.select((c) => c.signalingState), (
       _,
@@ -496,6 +507,14 @@ class _HomeShellState extends ConsumerState<HomeShell>
                     messageEntry: MessageCenterEntry(center: _messageCenter, onTap: _openMessageCenter),
                     bottomInset: navBarReserve,
                   ),
+                  if (showLanTab)
+                    LanDevicesTab(
+                      active: _tabIndex == _NavIconKind.lan.index,
+                      bottomInset: navBarReserve,
+                      onConnect: _openSession,
+                    )
+                  else
+                    const SizedBox.shrink(),
                   QuickLaunchTab(
                     onConnect: _openSession,
                     bottomInset: navBarReserve,
@@ -543,8 +562,8 @@ class _HomeShellState extends ConsumerState<HomeShell>
                     unselectedLabelTextStyle: TextStyle(
                       color: colors.onSurface.withValues(alpha: 0.68),
                     ),
-                    selectedIndex: _tabIndex,
-                    onDestinationSelected: _selectTab,
+                    selectedIndex: navIndex < 0 ? 0 : navIndex,
+                    onDestinationSelected: selectDestination,
                     destinations: [
                       for (final tab in tabs)
                         NavigationRailDestination(
@@ -590,7 +609,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                               ),
                             ),
                             child: MiuixGlassNavigationBar(
-                              selectedIndex: _tabIndex,
+                              selectedIndex: navIndex < 0 ? 0 : navIndex,
                               height: _dockHeight,
                               alpha: 0.54,
                               shape: const MiuixGlassShape(
@@ -605,13 +624,13 @@ class _HomeShellState extends ConsumerState<HomeShell>
                               unselectedColor: colors.onSurface.withValues(
                                 alpha: 0.56,
                               ),
-                              onSelect: _selectTab,
+                              onSelect: selectDestination,
                               items: [
                                 for (final (index, tab) in tabs.indexed)
                                   MiuixGlassNavigationItem(
                                     icon: _RoundedNavIcon(
                                       kind: tab.kind,
-                                      selected: index == _tabIndex,
+                                      selected: index == navIndex,
                                     ),
                                     label: tab.label,
                                   ),
@@ -676,7 +695,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
   }
 }
 
-enum _NavIconKind { devices, launch, assist, me }
+enum _NavIconKind { devices, lan, launch, assist, me }
 
 /// Soft, plump, generously rounded custom vector icons for the floating glass
 /// bottom navigation bar — smooth rounded outline when unselected, soft filled
@@ -772,6 +791,30 @@ class _RoundedNavIconPainter extends CustomPainter {
           canvas.drawRRect(phone, stroke);
         }
         canvas.restore();
+        break;
+
+      case _NavIconKind.lan:
+        final node = Rect.fromLTWH(w * 0.32, h * 0.05, w * 0.36, h * 0.27);
+        for (final offset in [
+          Offset.zero,
+          Offset(-w * 0.26, h * 0.62),
+          Offset(w * 0.26, h * 0.62),
+        ]) {
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(node.shift(offset), const Radius.circular(2)),
+            selected ? fill : stroke,
+          );
+        }
+        canvas.drawPath(
+          Path()
+            ..moveTo(w * 0.50, h * 0.32)
+            ..lineTo(w * 0.50, h * 0.49)
+            ..moveTo(w * 0.24, h * 0.67)
+            ..lineTo(w * 0.24, h * 0.49)
+            ..lineTo(w * 0.76, h * 0.49)
+            ..lineTo(w * 0.76, h * 0.67),
+          stroke,
+        );
         break;
 
       case _NavIconKind.launch:

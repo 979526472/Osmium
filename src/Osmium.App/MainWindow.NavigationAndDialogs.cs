@@ -348,7 +348,7 @@ public sealed partial class MainWindow : Window
             "QuickLaunch" => typeof(QuickLaunchPage),
             "GamepadMapper" => typeof(GamepadMapperPage),
             "PortMapping" => typeof(PortMappingPage),
-            "LanDevices" => typeof(LanDevicesPage),
+            "LanDevices" or "LanLibrary" => typeof(LanDevicesPage),
             var t when t.StartsWith("LanDevice:", StringComparison.Ordinal) => typeof(LanDevicesPage),
             "MessageCenter" => typeof(MessageCenterPage),
             "Account" => typeof(AccountPage),
@@ -371,6 +371,10 @@ public sealed partial class MainWindow : Window
         else if (tag.StartsWith("PeerDevice:", StringComparison.Ordinal))
         {
             parameter = tag["PeerDevice:".Length..];
+        }
+        else if (tag == "LanLibrary")
+        {
+            parameter = true;
         }
         else if (tag.StartsWith("LanDevice:", StringComparison.Ordinal))
         {

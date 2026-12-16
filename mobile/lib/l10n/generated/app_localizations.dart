@@ -5040,7 +5040,25 @@ abstract class AppLocalizations {
 
   String get appBackgroundAccentHint;
 
+  String get signInToSyncDevices;
+
   String get lanDevices;
+
+  String get lanTab;
+
+  String get lanScanSettings;
+
+  String get lanLayout;
+
+  String get lanTabLayout;
+
+  String get lanHomeLayout;
+
+  String get lanEmpty;
+
+  String get offlineDevices;
+
+  String get lanPairedTab;
 
   String get scanQrCode;
 

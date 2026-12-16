@@ -57,13 +57,28 @@ public sealed partial class MainWindow
 
     private void OnLanDevicesChanged() => DispatcherQueue.TryEnqueue(SyncLanNavigation);
 
+    internal void ApplyLanLayout()
+    {
+        bool sidebar = App.Engine.SettingsService.Settings.ShowLanPeersInSidebar;
+        NavLanText.Text = LocalizationService.GetString(sidebar ? "Lan_Manage" : "Lan_Settings");
+        NavLanLibraryText.Text = LocalizationService.GetString("Lan_Library");
+        NavLanItem.Icon = new SymbolIcon(sidebar ? Symbol.Add : Symbol.Setting);
+        NavLanLibraryItem.Visibility = sidebar ? Visibility.Collapsed : Visibility.Visible;
+        if (sidebar && ReferenceEquals(NavView.SelectedItem, NavLanLibraryItem))
+            NavView.SelectedItem = NavLanItem;
+        SyncLanNavigation();
+    }
+
+    internal void OpenLanLibrary() => NavView.SelectedItem = NavLanLibraryItem;
+
     private void SyncLanNavigation()
     {
         if (_lanScanTimer == null) return;
         IReadOnlyList<LanPeer> peers;
         try
         {
-            peers = App.Engine.LanRemote.GetDevices();
+            peers = App.Engine.SettingsService.Settings.ShowLanPeersInSidebar
+                ? App.Engine.LanRemote.GetDevices() : [];
         }
         catch (Exception ex)
         {

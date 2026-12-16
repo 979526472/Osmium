@@ -130,6 +130,14 @@
                         <TextBlock x:Name="NavLanText" FontFamily="{StaticResource AppGlobalFont}" />
                     </NavigationViewItem.Content>
                 </NavigationViewItem>
+                <NavigationViewItem x:Name="NavLanLibraryItem" Tag="LanLibrary">
+                    <NavigationViewItem.Icon>
+                        <SymbolIcon Symbol="AllApps" />
+                    </NavigationViewItem.Icon>
+                    <NavigationViewItem.Content>
+                        <TextBlock x:Name="NavLanLibraryText" FontFamily="{StaticResource AppGlobalFont}" />
+                    </NavigationViewItem.Content>
+                </NavigationViewItem>
             </NavigationView.MenuItems>
 
             <NavigationView.FooterMenuItems>

@@ -3343,7 +3343,34 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appBackgroundAccentHint => 'Update the accent color when the background changes.';
 
   @override
+  String get signInToSyncDevices => 'Sign in to sync your devices and connect with one tap.';
+
+  @override
   String get lanDevices => 'LAN devices';
+
+  @override
+  String get lanTab => 'LAN';
+
+  @override
+  String get lanScanSettings => 'Scan & settings';
+
+  @override
+  String get lanLayout => 'Show devices in';
+
+  @override
+  String get lanTabLayout => 'LAN tab';
+
+  @override
+  String get lanHomeLayout => 'Home shortcut';
+
+  @override
+  String get lanEmpty => 'No paired computers';
+
+  @override
+  String get offlineDevices => 'Offline';
+
+  @override
+  String get lanPairedTab => 'Paired. Connect from the LAN tab.';
 
   @override
   String get scanQrCode => 'Scan QR code';
@@ -3355,22 +3382,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lanScanPair => 'Scan to pair';
 
   @override
-  String get lanScanHint => 'Scan the QR code under LAN devices on a trusted computer to pair';
+  String get lanScanHint => 'Scan the pairing code on a trusted computer';
 
   @override
-  String get lanAlreadyPaired => 'Already paired with this computer. You can connect now.';
+  String get lanAlreadyPaired => 'Already paired. Ready to connect.';
 
   @override
   String get lanPairSuccess => 'Pairing successful';
 
   @override
-  String get lanEntryHint => 'Find and connect to computers on this network without signing in';
+  String get lanEntryHint => 'Pair on this network without signing in';
 
   @override
-  String get lanIntro => 'This phone acts as a controller only. Enable LAN control on the computer, then tap Pair.';
+  String get lanIntro => 'Enable LAN control on the computer. This phone can only start connections.';
 
   @override
-  String get lanSearch => 'Scan again';
+  String get lanSearch => 'Refresh';
 
   @override
   String get lanScanning => 'Looking for computers…';
@@ -3385,13 +3412,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lanOffline => 'Offline or LAN control disabled';
 
   @override
-  String get lanNoPeers => 'No computers found. Check that both devices are on the same network or enter an address below.';
+  String get lanNoPeers => 'No computers found. Join the same network or add one manually.';
 
   @override
   String get lanManual => 'Add manually';
 
   @override
-  String get lanAddress => 'Computer’s local IPv4 address';
+  String get lanAddress => 'Local IPv4 address';
 
   @override
   String get lanPort => 'Port';
@@ -3403,10 +3430,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lanPair => 'Pair';
 
   @override
-  String get lanVerify => 'Waiting for the computer';
+  String get lanVerify => 'Waiting for confirmation';
 
   @override
-  String get lanVerifyHint => 'Check the code on the computer and allow pairing there. Cancel if the codes differ.';
+  String get lanVerifyHint => 'Approve on the computer only if the codes match.';
 
   @override
   String get lanReject => 'Cancel pairing';
@@ -3415,40 +3442,40 @@ class AppLocalizationsEn extends AppLocalizations {
   String get lanForget => 'Forget';
 
   @override
-  String get lanForgetHint => 'You will need to pair again. To revoke this phone’s access on the computer, remove it from authorized controllers there.';
+  String get lanForgetHint => 'You will need to pair again. To revoke access, also forget this phone on the computer.';
 
   @override
   String get lanControl => 'Connect';
 
   @override
-  String get lanUnavailable => 'No response. Check the network, local network permission and the computer’s LAN settings.';
+  String get lanUnavailable => 'No response. Check your network, permissions and LAN settings.';
 
   @override
-  String get lanInvalidAddress => 'Use another device’s private IPv4 address on this network and a port from 1024 to 65535.';
+  String get lanInvalidAddress => 'Enter a local IPv4 address and a port from 1024 to 65535.';
 
   @override
   String get lanIdentityMismatch => 'The device certificate does not match. Verify the computer before pairing again.';
 
   @override
-  String get lanPairClosed => 'This host requires manual pairing. Allow new pairings on the computer and retry, or update its client.';
+  String get lanPairClosed => 'Allow new pairings on the computer or update its app.';
 
   @override
-  String get lanDenied => 'The request was declined or pairing was canceled.';
+  String get lanDenied => 'Pairing declined or canceled.';
 
   @override
   String get lanRevoked => 'Access was revoked. Forget the old pairing and pair again.';
 
   @override
-  String get lanBusy => 'The device is busy. Try again later.';
+  String get lanBusy => 'Device busy. Try again later.';
 
   @override
-  String get lanPairingRateLimited => 'Too many pairing requests. Try again shortly.';
+  String get lanPairingRateLimited => 'Too many pairing attempts. Try again later.';
 
   @override
-  String get lanInvalidPairingCode => 'This pairing QR code is no longer valid. Scan the current code on the computer.';
+  String get lanInvalidPairingCode => 'Code expired. Scan again.';
 
   @override
-  String get lanFull => 'The pairing list is full. Remove an unused device first.';
+  String get lanFull => 'Pairing list full. Remove an old device first.';
 
   @override
   String get lanStorage => 'Unable to read or save pairing information on this device.';

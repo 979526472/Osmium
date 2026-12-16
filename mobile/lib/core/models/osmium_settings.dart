@@ -104,6 +104,7 @@ class OsmiumSettings {
     this.enableAudio = true,
     this.enableEncryption = true,
     this.showControllerOnlyDevices = false,
+    this.showLanTab = true,
     this.sessionDebugLogging = false,
     this.connectionMode = RemoteConnectionMode.auto,
     this.automaticRelayFallback = true,
@@ -231,6 +232,7 @@ class OsmiumSettings {
   final bool enableAudio;
   final bool enableEncryption;
   final bool showControllerOnlyDevices;
+  final bool showLanTab;
   final bool sessionDebugLogging;
   final RemoteConnectionMode connectionMode;
   final bool automaticRelayFallback;
@@ -294,6 +296,7 @@ class OsmiumSettings {
     bool? enableAudio,
     bool? enableEncryption,
     bool? showControllerOnlyDevices,
+    bool? showLanTab,
     bool? sessionDebugLogging,
     RemoteConnectionMode? connectionMode,
     bool? automaticRelayFallback,
@@ -348,6 +351,7 @@ class OsmiumSettings {
       enableYuv444: enableYuv444 ?? this.enableYuv444,
       enableAudio: enableAudio ?? this.enableAudio,
       enableEncryption: enableEncryption ?? this.enableEncryption,
+      showLanTab: showLanTab ?? this.showLanTab,
       showControllerOnlyDevices:
           showControllerOnlyDevices ?? this.showControllerOnlyDevices,
       sessionDebugLogging: sessionDebugLogging ?? this.sessionDebugLogging,
@@ -406,6 +410,7 @@ class OsmiumSettings {
     'enableAudio': enableAudio,
     'enableEncryption': enableEncryption,
     'showControllerOnlyDevices': showControllerOnlyDevices,
+    'showLanTab': showLanTab,
     'sessionDebugLogging': sessionDebugLogging,
     'automaticRelayFallback': automaticRelayFallback,
     'relayOnly': relayOnly,
@@ -543,6 +548,7 @@ class OsmiumSettings {
       enableAudio: json['enableAudio'] != false,
       enableEncryption: json['enableEncryption'] != false,
       showControllerOnlyDevices: json['showControllerOnlyDevices'] == true,
+      showLanTab: json['showLanTab'] != false,
       sessionDebugLogging: json['sessionDebugLogging'] == true,
       connectionMode: _connectionModeFromJson(json),
       automaticRelayFallback: json['automaticRelayFallback'] != false,

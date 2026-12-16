@@ -10,6 +10,7 @@ import 'package:osmium_mobile/core/models/account_models.dart';
 import 'package:osmium_mobile/core/models/device_identity.dart';
 import 'package:osmium_mobile/core/theme/osmium_motion.dart';
 import 'package:osmium_mobile/core/theme/osmium_theme.dart';
+import 'package:osmium_mobile/services/session/remote_session_controller.dart';
 import 'package:osmium_mobile/state/app_controller.dart';
 import 'package:osmium_mobile/ui/auth/login_page.dart';
 import 'package:osmium_mobile/ui/devices/device_detail_page.dart';
@@ -19,6 +20,9 @@ import 'package:osmium_mobile/ui/shared/home_widgets.dart';
 import 'package:osmium_mobile/ui/shared/miuix_dialogs.dart';
 import 'package:osmium_mobile/ui/shared/osmium_ui_kit.dart';
 import 'package:osmium_mobile/ui/shared/session_launcher.dart';
+import 'package:osmium_network/lan_network.dart';
+
+part 'lan_devices_tab.dart';
 
 enum _DeviceSortMode {
   onlineFirst,
@@ -237,7 +241,6 @@ class _DevicesTabState extends ConsumerState<DevicesTab> {
     }
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final visibleDevices = _filteredAndSorted(devices);
     final onlineDevices = visibleDevices.where((d) => d.isOnline).toList();
     final offlineDevices = visibleDevices.where((d) => !d.isOnline).toList();
@@ -284,7 +287,7 @@ class _DevicesTabState extends ConsumerState<DevicesTab> {
           child: onlineDevices.isEmpty
               ? null
               : _DeviceGroup(
-                  label: isZh ? '在线设备' : context.l10n.onlineDevices,
+                  label: context.l10n.onlineDevices,
                   count: onlineDevices.length,
                   expanded: _onlineExpanded,
                   expandedBottomGap: 20,
@@ -294,10 +297,15 @@ class _DevicesTabState extends ConsumerState<DevicesTab> {
                     setState(() => _onlineExpanded = !_onlineExpanded);
                   },
                   child: _AnimatedDeviceGroupLayout(
-                    devices: onlineDevices,
+                    devices: [
+                      for (final device in onlineDevices)
+                        _DeviceCardData.account(
+                          device,
+                          app.wallpaperPathFor(device.deviceId),
+                          () => _openDeviceDetail(device),
+                        ),
+                    ],
                     gridMode: _gridMode,
-                    wallpaperPathFor: app.wallpaperPathFor,
-                    onTapDevice: _openDeviceDetail,
                   ),
                 ),
         ),
@@ -306,7 +314,7 @@ class _DevicesTabState extends ConsumerState<DevicesTab> {
           child: offlineDevices.isEmpty
               ? null
               : _DeviceGroup(
-                  label: isZh ? '离线设备' : 'Offline',
+                  label: context.l10n.offlineDevices,
                   count: offlineDevices.length,
                   expanded: _offlineExpanded,
                   expandedBottomGap: 14,
@@ -315,10 +323,15 @@ class _DevicesTabState extends ConsumerState<DevicesTab> {
                     setState(() => _offlineExpanded = !_offlineExpanded);
                   },
                   child: _AnimatedDeviceGroupLayout(
-                    devices: offlineDevices,
+                    devices: [
+                      for (final device in offlineDevices)
+                        _DeviceCardData.account(
+                          device,
+                          app.wallpaperPathFor(device.deviceId),
+                          () => _openDeviceDetail(device),
+                        ),
+                    ],
                     gridMode: _gridMode,
-                    wallpaperPathFor: app.wallpaperPathFor,
-                    onTapDevice: _openDeviceDetail,
                   ),
                 ),
         ),
@@ -593,6 +606,56 @@ double _deviceCardHeight(BuildContext context, double width, bool compact) {
       : (width / 1.62).clamp(192.0, 232.0);
 }
 
+class _DeviceCardData {
+  _DeviceCardData.account(
+    AccountDeviceDto device,
+    this.wallpaperPath,
+    this.onTap,
+  ) : deviceId = device.deviceId,
+      displayName = device.displayName,
+      isOnline = device.isOnline,
+      isBeingControlled = device.isBeingControlled,
+      supportsRemoteHost = device.supportsRemoteHost,
+      osVersion = device.osVersion,
+      tagColor = device.tagColor,
+      endpoint = null,
+      onForget = null;
+
+  _DeviceCardData.lan(
+    LanPeer peer,
+    this.isOnline,
+    this.onTap,
+    this.onForget,
+  ) : deviceId = peer.id,
+      displayName = peer.name,
+      endpoint = peer.endpoint,
+      isBeingControlled = false,
+      supportsRemoteHost = true,
+      osVersion = '',
+      wallpaperPath = null,
+      tagColor = null;
+
+  final String deviceId;
+  final String displayName;
+  final bool isOnline;
+  final bool isBeingControlled;
+  final bool supportsRemoteHost;
+  final String osVersion;
+  final String? tagColor;
+  final String? wallpaperPath;
+  final String? endpoint;
+  final VoidCallback onTap;
+  final VoidCallback? onForget;
+
+  String subtitle(BuildContext context, bool compact) {
+    if (endpoint case final address?) return address;
+    final id = DeviceIdentity.formatDeviceId(deviceId);
+    if (!isOnline) return context.l10n.deviceIdOffline(id);
+    if (isBeingControlled) return context.l10n.deviceIdControlled(id);
+    return osVersion.isNotEmpty && !compact ? '$id - $osVersion' : id;
+  }
+}
+
 /// Morphs device cards smoothly between the 2-column grid view and the
 /// 1-column list view, animating each card's position, size, and group height
 /// along the shared critically damped spring.
@@ -600,14 +663,10 @@ class _AnimatedDeviceGroupLayout extends StatefulWidget {
   const _AnimatedDeviceGroupLayout({
     required this.devices,
     required this.gridMode,
-    required this.wallpaperPathFor,
-    required this.onTapDevice,
   });
 
-  final List<AccountDeviceDto> devices;
+  final List<_DeviceCardData> devices;
   final bool gridMode;
-  final String? Function(String deviceId) wallpaperPathFor;
-  final ValueChanged<AccountDeviceDto> onTapDevice;
 
   @override
   State<_AnimatedDeviceGroupLayout> createState() =>
@@ -615,7 +674,7 @@ class _AnimatedDeviceGroupLayout extends StatefulWidget {
 }
 
 class _AnimatedDeviceGroupLayoutState extends State<_AnimatedDeviceGroupLayout> {
-  final _leaving = <String, (int, AccountDeviceDto)>{};
+  final _leaving = <String, (int, _DeviceCardData)>{};
   Set<String> _entering = const {};
 
   @override
@@ -655,7 +714,7 @@ class _AnimatedDeviceGroupLayoutState extends State<_AnimatedDeviceGroupLayout> 
         final int rows = (devices.length + cols - 1) ~/ cols;
         final double totalHeight = rows * itemHeight + (rows - 1) * gap;
 
-        Widget card(int index, AccountDeviceDto device, {bool leaving = false}) {
+        Widget card(int index, _DeviceCardData device, {bool leaving = false}) {
           final id = device.deviceId;
           return AnimatedPositioned(
             key: ValueKey(id),
@@ -692,9 +751,7 @@ class _AnimatedDeviceGroupLayoutState extends State<_AnimatedDeviceGroupLayout> 
                     excluding: leaving,
                     child: _DeviceWallpaperCard(
                       device: device,
-                      wallpaperPath: widget.wallpaperPathFor(id),
                       compact: gridMode,
-                      onTap: () => widget.onTapDevice(device),
                     ),
                   ),
                 ),
@@ -774,6 +831,7 @@ class _ViewModeToggleButton extends StatelessWidget {
 
 class _DeviceGroup extends StatelessWidget {
   const _DeviceGroup({
+    super.key,
     required this.label,
     required this.count,
     required this.expanded,
@@ -909,31 +967,21 @@ class _DeviceGroupHeader extends StatelessWidget {
 class _DeviceWallpaperCard extends StatelessWidget {
   const _DeviceWallpaperCard({
     required this.device,
-    this.wallpaperPath,
     required this.compact,
-    required this.onTap,
   });
 
-  final AccountDeviceDto device;
-  final String? wallpaperPath;
+  final _DeviceCardData device;
   final bool compact;
-  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final online = device.isOnline;
     final controlled = device.isBeingControlled;
-    final hasWallpaper = wallpaperPath != null && wallpaperPath!.isNotEmpty;
+    final wallpaperPath = device.wallpaperPath;
+    final hasWallpaper = wallpaperPath != null && wallpaperPath.isNotEmpty;
 
-    final String idFormatted = DeviceIdentity.formatDeviceId(device.deviceId);
-    final String subtitle = !online
-        ? context.l10n.deviceIdOffline(idFormatted)
-        : (controlled
-              ? context.l10n.deviceIdControlled(idFormatted)
-              : (device.osVersion.isNotEmpty && !compact
-                    ? '$idFormatted · ${device.osVersion}'
-                    : idFormatted));
+    final subtitle = device.subtitle(context, compact);
 
     final layoutDuration = OsmiumMotion.durationOr(
       context,
@@ -951,7 +999,7 @@ class _DeviceWallpaperCard extends StatelessWidget {
     );
     final Widget rawWallpaper = hasWallpaper
         ? Image.file(
-            File(wallpaperPath!),
+            File(wallpaperPath),
             fit: BoxFit.cover,
             gaplessPlayback: true,
             filterQuality: FilterQuality.medium,
@@ -991,7 +1039,7 @@ class _DeviceWallpaperCard extends StatelessWidget {
             final double chevronFactor = 1.0 - t;
 
             return MiuixPressable(
-              onPressed: onTap,
+              onPressed: device.onTap,
               borderRadius: br,
               feedbackType: MiuixPressFeedbackType.sink,
               sinkAmount: 0.985,
@@ -1128,11 +1176,18 @@ class _DeviceWallpaperCard extends StatelessWidget {
                                               SizedBox(height: 5.0 - 1.0 * t),
                                               Row(
                                                 children: [
-                                                  MobileOsBadge(
-                                                    osVersion: device.osVersion,
-                                                    online: online,
-                                                    size: 17.0 - 2.0 * t,
-                                                  ),
+                                                  if (device.endpoint != null)
+                                                    Icon(
+                                                      Icons.lan_outlined,
+                                                      size: 17.0 - 2.0 * t,
+                                                      color: subtitleColor,
+                                                    )
+                                                  else
+                                                    MobileOsBadge(
+                                                      osVersion: device.osVersion,
+                                                      online: online,
+                                                      size: 17.0 - 2.0 * t,
+                                                    ),
                                                   const SizedBox(width: 6),
                                                   Expanded(
                                                     child: Text(
@@ -1180,6 +1235,16 @@ class _DeviceWallpaperCard extends StatelessWidget {
                                 ],
                               ),
                             ),
+                            if (device.onForget != null)
+                              Positioned(
+                                top: 2,
+                                right: 2,
+                                child: IconButton.filledTonal(
+                                  tooltip: context.l10n.lanForget,
+                                  onPressed: device.onForget,
+                                  icon: const Icon(Icons.link_off_rounded, size: 18),
+                                ),
+                              ),
                             Positioned.fill(
                               child: IgnorePointer(
                                 child: DecoratedBox(
@@ -1339,7 +1404,6 @@ class _UnloggedDevicesCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
 
     return MobileCard(
       radius: 16,
@@ -1371,9 +1435,7 @@ class _UnloggedDevicesCard extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            isZh
-                ? '登录 Osmium 账号即可同步您的电脑设备列表，随时一键进入桌面。'
-                : 'Sign in to Osmium to sync your devices and connect with one tap.',
+            context.l10n.signInToSyncDevices,
             textAlign: TextAlign.center,
             style: TextStyle(
               fontFamily: OsmiumTheme.fontFamily,

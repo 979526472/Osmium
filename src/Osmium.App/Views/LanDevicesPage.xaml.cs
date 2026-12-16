@@ -9,6 +9,23 @@ using Osmium.Core.Network;
 
 namespace Osmium.App.Views;
 
+public sealed class LanDeviceCard(LanPeer peer, bool busy, bool controlled)
+{
+    public LanPeer Peer => peer;
+    public string Name => peer.Name;
+    public string Icon => peer.IsMobile ? "\uE8EA" : "\uE7F4";
+    public double Opacity => peer.IsOnline || peer.ControllerOnly ? 1 : 0.65;
+    public string Details => peer.ControllerOnly
+        ? LocalizationService.GetString(peer.IsMobile ? "Lan_MobileController" : "Lan_ControllerOnly")
+        : $"{LocalizationService.GetString(peer.IsOnline ? "Status_Online" : "Status_Offline")} - {peer.Address}:{peer.Port}";
+    public string Action => LocalizationService.GetString(peer.IsPaired ? "Lan_Connect" : "Lan_Pair");
+    public string Remove => LocalizationService.GetString(peer.ControllerOnly ? "Lan_Revoke" : "Lan_Forget");
+    public Visibility ActionVisibility => peer.CanControl ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility RemoveVisibility => peer.IsPaired ? Visibility.Visible : Visibility.Collapsed;
+    public bool CanAct => peer.CanControl && !busy && (peer.IsPaired || !controlled);
+    public bool CanRemove => !busy && !controlled;
+}
+
 public sealed partial class LanDevicesPage : Page
 {
     private LanRemoteService Service => App.Engine.LanRemote;
@@ -18,6 +35,8 @@ public sealed partial class LanDevicesPage : Page
     private string? _selectedFingerprint;
     private LanPeer? _selectedPeer;
     private bool _loading;
+    private bool _library;
+    private bool UseSidebar => App.Engine.SettingsService.Settings.ShowLanPeersInSidebar;
     private bool _active;
     private string? _pairingQr;
     private readonly DispatcherTimer _pairingQrTimer = new() { Interval = TimeSpan.FromMinutes(1) };
@@ -32,9 +51,11 @@ public sealed partial class LanDevicesPage : Page
     {
         base.OnNavigatedTo(e);
         _active = true;
+        _library = e.Parameter is true && !UseSidebar;
         _selectedPeer = e.Parameter as LanPeer;
         _selectedFingerprint = _selectedPeer?.Fingerprint ?? e.Parameter as string;
         _loading = true;
+        LayoutBox.SelectedIndex = UseSidebar ? 1 : 0;
         var settings = App.Engine.SettingsService.Settings;
         HostingSwitch.IsOn = Service.IsHosting;
         ListenPortBox.Text = settings.LanListenPort.ToString(CultureInfo.InvariantCulture);
@@ -45,7 +66,7 @@ public sealed partial class LanDevicesPage : Page
         App.Engine.Coordinator.RemoteSessionStateChanged += OnHostStateChanged;
         ApplyLocalization();
         RefreshDevices();
-        if (_selectedFingerprint == null && settings.AllowLanRemoteControl && !Service.IsHosting)
+        if (!_library && _selectedFingerprint == null && settings.AllowLanRemoteControl && !Service.IsHosting)
             ShowFeedback("Lan_ErrorListen");
     }
 
@@ -75,6 +96,12 @@ public sealed partial class LanDevicesPage : Page
 
     private void ApplyLocalization()
     {
+        LayoutBox.Header = LocalizationService.GetString("Lan_Layout");
+        CardsOption.Content = LocalizationService.GetString("Lan_Cards");
+        SidebarOption.Content = LocalizationService.GetString("Lan_Sidebar");
+        NearbyTitle.Text = LocalizationService.GetString("Lan_Nearby");
+        NearbyEmpty.Text = LocalizationService.GetString("Lan_NoPeers");
+        LibraryEmpty.Text = LocalizationService.GetString("Lan_NoSaved");
         HostingSwitch.Header = LocalizationService.GetString("Lan_AllowHosting");
         HostingSwitch.OnContent = LocalizationService.GetString("Lan_HostEnabled");
         HostingSwitch.OffContent = LocalizationService.GetString("Lan_HostDisabled");
@@ -90,17 +117,51 @@ public sealed partial class LanDevicesPage : Page
         CancelButton.Content = LocalizationService.GetString("Dialog_Cancel");
     }
 
+    private void LayoutBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loading || !_active || LayoutBox.SelectedIndex < 0) return;
+        var settings = App.Engine.SettingsService;
+        settings.Settings.ShowLanPeersInSidebar = LayoutBox.SelectedIndex == 1;
+        settings.SaveSettings();
+        App.MainWindowInstance?.ApplyLanLayout();
+        RefreshDevices();
+    }
+
+    private void RefreshCards()
+    {
+        if (UseSidebar || _selectedFingerprint != null) return;
+        bool controlled = App.Engine.Coordinator.HasActiveHostPipeline;
+        var cards = Service.GetDevices()
+            .Where(peer => peer.IsPaired == _library)
+            .OrderByDescending(peer => peer.CanControl)
+            .ThenByDescending(peer => peer.IsOnline)
+            .ThenBy(peer => peer.Name, StringComparer.CurrentCultureIgnoreCase)
+            .Select(peer => new LanDeviceCard(peer, _operation != null, controlled))
+            .ToArray();
+        var list = _library ? LibraryList : NearbyList;
+        list.ItemsSource = cards;
+        (_library ? LibraryEmpty : NearbyEmpty).Visibility = cards.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void RefreshDevices()
     {
         if (!_active) return;
-        bool managing = _selectedFingerprint == null;
+        bool managing = !_library && _selectedFingerprint == null;
         ManagePanel.Visibility = managing ? Visibility.Visible : Visibility.Collapsed;
-        PeerPanel.Visibility = managing ? Visibility.Collapsed : Visibility.Visible;
+        LibraryPanel.Visibility = _library ? Visibility.Visible : Visibility.Collapsed;
+        NearbyPanel.Visibility = UseSidebar ? Visibility.Collapsed : Visibility.Visible;
+        PeerPanel.Visibility = PeerActions.Visibility = _selectedFingerprint != null ? Visibility.Visible : Visibility.Collapsed;
         try
         {
-            if (managing)
+            if (_library)
             {
-                PageTitle.Text = LocalizationService.GetString("Lan_Title");
+                PageTitle.Text = LocalizationService.GetString("Lan_Saved");
+                RefreshCards();
+            }
+            else if (managing)
+            {
+                PageTitle.Text = LocalizationService.GetString(UseSidebar ? "Lan_Title" : "Lan_SettingsTitle");
+                RefreshCards();
                 RefreshAuthorizedControllers(Service.GetAuthorizedControllers());
             }
             else
@@ -170,7 +231,7 @@ public sealed partial class LanDevicesPage : Page
         }
         bool beingControlled = App.Engine.Coordinator.HasActiveHostPipeline;
         bool canAccept = App.Engine.Coordinator.EffectiveAllowRemoteControl;
-        PairingQrButton.IsEnabled = hosting && canAccept && !beingControlled && _selectedFingerprint == null;
+        PairingQrButton.IsEnabled = !_library && hosting && canAccept && !beingControlled && _selectedFingerprint == null;
         if (!PairingQrButton.IsEnabled) HidePairingQr();
         else if (PairingQrButton.IsChecked == true) RefreshPairingQr();
         HostingSwitch.IsEnabled = !beingControlled;
@@ -185,6 +246,8 @@ public sealed partial class LanDevicesPage : Page
         PairingInstructions.Text = _pairing == null ? string.Empty :
             LocalizationService.Format("Lan_PairOutgoingFmt", _pairing.PeerName, _pairing.PeerAddress);
         bool busy = _operation != null;
+        LayoutBox.IsEnabled = !busy;
+        LibraryList.IsHitTestVisible = NearbyList.IsHitTestVisible = !busy;
         ProbeButton.IsEnabled = !busy;
         PeerActionButton.IsEnabled = !busy && _selectedPeer is { CanControl: true } && (_selectedPeer.IsPaired || !beingControlled);
         ForgetPeerButton.IsEnabled = !busy && !beingControlled;
@@ -285,13 +348,36 @@ public sealed partial class LanDevicesPage : Page
         await RunOperationAsync(async operation =>
         {
             var peer = await Service.ProbeAsync(address, port, operation.Token);
-            if (!operation.IsCancellationRequested) App.MainWindowInstance?.NavigateToLanPeer(peer);
+            if (operation.IsCancellationRequested) return;
+            if (UseSidebar) App.MainWindowInstance?.NavigateToLanPeer(peer);
+            else if (peer.IsPaired) App.MainWindowInstance?.OpenLanLibrary();
+            else
+            {
+                RefreshDevices();
+                NearbyPanel.StartBringIntoView();
+            }
         });
     }
 
     private async void PeerActionButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_selectedPeer is not { CanControl: true } peer) return;
+        if (_selectedPeer is { } peer) await ActOnPeerAsync(peer);
+    }
+
+    private async void CardAction_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: LanPeer peer }) await ActOnPeerAsync(peer);
+    }
+
+    private async void CardRemove_Click(object sender, RoutedEventArgs e)
+    {
+        if (_operation == null && sender is Button { Tag: LanPeer peer })
+            await ForgetAsync(peer, peer.ControllerOnly);
+    }
+
+    private async Task ActOnPeerAsync(LanPeer peer)
+    {
+        if (!peer.CanControl || (!peer.IsPaired && App.Engine.Coordinator.HasActiveHostPipeline)) return;
         if (peer.IsPaired)
         {
             if (App.CurrentApp is not { } app) return;
@@ -332,11 +418,12 @@ public sealed partial class LanDevicesPage : Page
                     if (!_active || !ReferenceEquals(_operation, operation) || operation.IsCancellationRequested) return;
                     _pairing = prompt;
                     RefreshHostingControls();
+                    PairingProgress.StartBringIntoView();
                 });
                 var paired = await Service.PairAsync(peer, progress, operation.Token);
                 if (!_active || !ReferenceEquals(_operation, operation)) return;
-                _selectedPeer = paired;
-                RefreshDevices();
+                if (UseSidebar) _selectedPeer = paired;
+                else App.MainWindowInstance?.OpenLanLibrary();
             });
         }
     }
@@ -379,7 +466,7 @@ public sealed partial class LanDevicesPage : Page
         if (!ReferenceEquals(_operation, operation)) return;
         _operation = null;
         _pairing = null;
-        RefreshHostingControls();
+        RefreshDevices();
     }
 
     private async void RevokeController_Click(object sender, RoutedEventArgs e)

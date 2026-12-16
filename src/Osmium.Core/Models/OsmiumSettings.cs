@@ -388,6 +388,8 @@ public sealed class OsmiumSettings
 
     public bool AllowLanRemoteControl { get; set; }
 
+    public bool ShowLanPeersInSidebar { get; set; }
+
     public int LanListenPort { get; set; } = DefaultLanPort;
 
     public bool AutomaticRelayFallback { get; set; } = true;

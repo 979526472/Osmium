@@ -1396,56 +1396,66 @@
   <data name="Nav_PortMapping" xml:space="preserve"><value>Port Mapping</value></data>
   <data name="Lan_Title" xml:space="preserve"><value>Local network devices</value></data>
   <data name="Lan_Manage" xml:space="preserve"><value>Add and manage</value></data>
+  <data name="Lan_Settings" xml:space="preserve"><value>Settings</value></data>
+  <data name="Lan_Library" xml:space="preserve"><value>Manage</value></data>
+  <data name="Lan_SettingsTitle" xml:space="preserve"><value>LAN settings</value></data>
+  <data name="Lan_Saved" xml:space="preserve"><value>Paired devices</value></data>
+  <data name="Lan_Layout" xml:space="preserve"><value>Device layout</value></data>
+  <data name="Lan_Cards" xml:space="preserve"><value>Cards on Manage page</value></data>
+  <data name="Lan_Sidebar" xml:space="preserve"><value>Sidebar list</value></data>
+  <data name="Lan_Nearby" xml:space="preserve"><value>Nearby computers</value></data>
+  <data name="Lan_NoPeers" xml:space="preserve"><value>No computers found. Try entering an address.</value></data>
+  <data name="Lan_NoSaved" xml:space="preserve"><value>No paired devices. Add one in LAN settings.</value></data>
   <data name="Lan_AllowHosting" xml:space="preserve"><value>Allow control over the local network</value></data>
   <data name="Lan_HostEnabled" xml:space="preserve"><value>On</value></data>
   <data name="Lan_HostDisabled" xml:space="preserve"><value>Off</value></data>
-  <data name="Lan_ListenPort" xml:space="preserve"><value>Local listening port</value></data>
-  <data name="Lan_ApplyPort" xml:space="preserve"><value>Apply port</value></data>
-  <data name="Lan_HostOffHint" xml:space="preserve"><value>Enable LAN control to let devices on the same network discover this computer and request pairing.</value></data>
-  <data name="Lan_HostPairingHint" xml:space="preserve"><value>New pairing requests appear automatically. Check the code before allowing a device.</value></data>
-  <data name="Lan_HostControlDisabled" xml:space="preserve"><value>Incoming remote control is turned off on this PC</value></data>
+  <data name="Lan_ListenPort" xml:space="preserve"><value>Local port</value></data>
+  <data name="Lan_ApplyPort" xml:space="preserve"><value>Apply</value></data>
+  <data name="Lan_HostOffHint" xml:space="preserve"><value>Allow pairing requests from devices on your LAN.</value></data>
+  <data name="Lan_HostPairingHint" xml:space="preserve"><value>Check the code before accepting a pairing request.</value></data>
+  <data name="Lan_HostControlDisabled" xml:space="preserve"><value>Turn on remote control first.</value></data>
   <data name="Lan_ShowPairingQr" xml:space="preserve"><value>Pair a phone by QR code</value></data>
-  <data name="Lan_PairingQrHint" xml:space="preserve"><value>Scan with Osmium on a phone on the same network. Scanning grants access, so show this code only to trusted devices. It refreshes every minute and expires when used or hidden.</value></data>
+  <data name="Lan_PairingQrHint" xml:space="preserve"><value>Show only to a trusted phone. Scanning grants access. The code refreshes every minute and expires when used or hidden.</value></data>
   <data name="Lan_PairingQrNoNetwork" xml:space="preserve"><value>No local IPv4 address available. Connect to a local network.</value></data>
-  <data name="Lan_ManualTitle" xml:space="preserve"><value>Find a device manually</value></data>
-  <data name="Lan_HostAddress" xml:space="preserve"><value>Host local IPv4 address</value></data>
+  <data name="Lan_ManualTitle" xml:space="preserve"><value>Add manually</value></data>
+  <data name="Lan_HostAddress" xml:space="preserve"><value>Computer IPv4 address</value></data>
   <data name="Lan_Port" xml:space="preserve"><value>Port</value></data>
-  <data name="Lan_Probe" xml:space="preserve"><value>Find device</value></data>
+  <data name="Lan_Probe" xml:space="preserve"><value>Find</value></data>
   <data name="Lan_AuthorizedTitle" xml:space="preserve"><value>Devices allowed to control this PC</value></data>
   <data name="Lan_NoAuthorizedControllers" xml:space="preserve"><value>No devices have been authorized</value></data>
   <data name="Lan_Paired" xml:space="preserve"><value>Paired</value></data>
   <data name="Lan_Unpaired" xml:space="preserve"><value>Unpaired</value></data>
   <data name="Lan_Connect" xml:space="preserve"><value>Connect</value></data>
-  <data name="Lan_ConnectHint" xml:space="preserve"><value>The saved device identity is checked when connecting</value></data>
-  <data name="Lan_MobileController" xml:space="preserve"><value>Paired phone (controller only)</value></data>
-  <data name="Lan_ControllerOnly" xml:space="preserve"><value>Authorized controller</value></data>
-  <data name="Lan_ControllerOnlyHint" xml:space="preserve"><value>This device can control this PC. It is not available as a host.</value></data>
+  <data name="Lan_ConnectHint" xml:space="preserve"><value>Device identity is checked on connection.</value></data>
+  <data name="Lan_MobileController" xml:space="preserve"><value>Phone (controller only)</value></data>
+  <data name="Lan_ControllerOnly" xml:space="preserve"><value>Controller only</value></data>
+  <data name="Lan_ControllerOnlyHint" xml:space="preserve"><value>This device can control your computer.</value></data>
   <data name="Lan_HostUnavailable" xml:space="preserve"><value>This device is offline or LAN control is disabled.</value></data>
   <data name="Lan_Pair" xml:space="preserve"><value>Pair</value></data>
-  <data name="Lan_PairHint" xml:space="preserve"><value>Select Pair, then verify the code and approve on the remote computer.</value></data>
+  <data name="Lan_PairHint" xml:space="preserve"><value>Check the code on the other computer.</value></data>
   <data name="Lan_Forget" xml:space="preserve"><value>Forget pairing</value></data>
   <data name="Lan_Revoke" xml:space="preserve"><value>Revoke access</value></data>
-  <data name="Lan_ForgetPromptFmt" xml:space="preserve"><value>Remove the pairing with {0}? A new pairing will be required to connect again.</value></data>
+  <data name="Lan_ForgetPromptFmt" xml:space="preserve"><value>Forget {0}? You will need to pair again to connect.</value></data>
   <data name="Lan_PairTitle" xml:space="preserve"><value>Local network pairing</value></data>
   <data name="Lan_MatchingCodes" xml:space="preserve"><value>Codes match, allow pairing</value></data>
-  <data name="Lan_PairIncomingFmt" xml:space="preserve"><value>{0} ({1}) wants to pair for LAN access to this computer. Allow only if the controlling device shows the same code.&#10;&#10;Pairing code {2}</value></data>
-  <data name="Lan_PairOutgoingFmt" xml:space="preserve"><value>Waiting for {0} ({1}). Check the code on the remote computer and allow pairing there. Cancel if the codes differ.</value></data>
-  <data name="Lan_AccessPromptFmt" xml:space="preserve"><value>Allow the paired device {0} ({1}) to control this PC over the local network?</value></data>
-  <data name="Lan_ErrorAddress" xml:space="preserve"><value>Enter an IPv4 address on the local subnet and a valid port</value></data>
-  <data name="Lan_ErrorBusy" xml:space="preserve"><value>A session or pairing request is already in progress</value></data>
-  <data name="Lan_ErrorPairingRateLimited" xml:space="preserve"><value>Too many pairing requests. Try again shortly.</value></data>
-  <data name="Lan_ErrorInvalidPairingCode" xml:space="preserve"><value>This pairing QR code is no longer valid. Scan the current code on the computer.</value></data>
-  <data name="Lan_ErrorIdentityChanged" xml:space="preserve"><value>The device identity differs from the saved or discovered identity. Verify the host before pairing again.</value></data>
+  <data name="Lan_PairIncomingFmt" xml:space="preserve"><value>{0} ({1}) requests LAN access to this PC. Approve only if both codes match.&#10;&#10;Pairing code {2}</value></data>
+  <data name="Lan_PairOutgoingFmt" xml:space="preserve"><value>Waiting for {0} ({1}). Cancel if the codes differ.</value></data>
+  <data name="Lan_AccessPromptFmt" xml:space="preserve"><value>Allow paired device {0} ({1}) to control this PC over LAN?</value></data>
+  <data name="Lan_ErrorAddress" xml:space="preserve"><value>Enter a local IPv4 address and a valid port.</value></data>
+  <data name="Lan_ErrorBusy" xml:space="preserve"><value>Device busy. Try again shortly.</value></data>
+  <data name="Lan_ErrorPairingRateLimited" xml:space="preserve"><value>Too many pairing attempts. Try again later.</value></data>
+  <data name="Lan_ErrorInvalidPairingCode" xml:space="preserve"><value>Code expired. Scan again.</value></data>
+  <data name="Lan_ErrorIdentityChanged" xml:space="preserve"><value>Device identity changed. Verify the computer before pairing again.</value></data>
   <data name="Lan_ErrorListen" xml:space="preserve"><value>Could not start local network access. Check the local listening port.</value></data>
   <data name="Lan_ErrorListenPort" xml:space="preserve"><value>Enter a listening port between 1024 and 65535</value></data>
   <data name="Lan_ErrorMedia" xml:space="preserve"><value>Could not establish an encrypted local stream</value></data>
   <data name="Lan_ErrorNotPaired" xml:space="preserve"><value>Pairing is missing or was revoked. Pair the devices again.</value></data>
   <data name="Lan_ErrorPairDeclined" xml:space="preserve"><value>Pairing was declined or canceled</value></data>
-  <data name="Lan_ErrorPairingClosed" xml:space="preserve"><value>This host requires manual pairing. Allow new pairings on that computer and retry, or update its client.</value></data>
+  <data name="Lan_ErrorPairingClosed" xml:space="preserve"><value>Allow new pairings on the computer or update its app.</value></data>
   <data name="Lan_ErrorStorage" xml:space="preserve"><value>Could not read or save the local pairing records</value></data>
   <data name="Lan_ErrorTimeout" xml:space="preserve"><value>The local network request timed out</value></data>
-  <data name="Lan_ErrorTrustFull" xml:space="preserve"><value>The pairing list is full. Remove an unused device to continue.</value></data>
-  <data name="Lan_ErrorUnavailable" xml:space="preserve"><value>Connection failed. Check that both PCs are on the same local network and local access is enabled on the host.</value></data>
+  <data name="Lan_ErrorTrustFull" xml:space="preserve"><value>Pairing list full. Remove an old device first.</value></data>
+  <data name="Lan_ErrorUnavailable" xml:space="preserve"><value>Check that both devices are on the same LAN and the host allows LAN control.</value></data>
   <data name="FileTransfer_Connect" xml:space="preserve"><value>Connect for file transfer</value></data>
   <data name="FileTransfer_ConnectedFmt" xml:space="preserve"><value>Connected to {0}</value></data>
   <data name="FileTransfer_StandaloneDenied" xml:space="preserve"><value>The other device has not authorized standalone file transfer.</value></data>

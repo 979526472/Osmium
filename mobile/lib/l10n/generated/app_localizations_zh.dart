@@ -3212,7 +3212,34 @@ class AppLocalizationsZh extends AppLocalizations {
   String get appBackgroundAccentHint => '更换背景图时自动调整主题色。';
 
   @override
+  String get signInToSyncDevices => '登录后可同步设备，一键连接。';
+
+  @override
   String get lanDevices => '局域网设备';
+
+  @override
+  String get lanTab => '局域网';
+
+  @override
+  String get lanScanSettings => '扫描与设置';
+
+  @override
+  String get lanLayout => '设备列表位置';
+
+  @override
+  String get lanTabLayout => '独立标签';
+
+  @override
+  String get lanHomeLayout => '首页入口';
+
+  @override
+  String get lanEmpty => '还没有配对的电脑';
+
+  @override
+  String get offlineDevices => '离线设备';
+
+  @override
+  String get lanPairedTab => '已配对，可在“局域网”中连接';
 
   @override
   String get scanQrCode => '扫一扫';
@@ -3224,25 +3251,25 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lanScanPair => '扫码配对';
 
   @override
-  String get lanScanHint => '扫描可信电脑“局域网设备”中显示的二维码即可配对';
+  String get lanScanHint => '扫描可信电脑上的配对二维码';
 
   @override
-  String get lanAlreadyPaired => '已与这台电脑配对，可直接连接';
+  String get lanAlreadyPaired => '已配对，可直接连接';
 
   @override
   String get lanPairSuccess => '配对成功';
 
   @override
-  String get lanEntryHint => '无需登录，发现并连接同一网络的电脑';
+  String get lanEntryHint => '同一网络下，无需登录即可配对';
 
   @override
-  String get lanIntro => '手机仅作为主控端。在电脑上开启局域网控制后，点配对即可向电脑发送请求。';
+  String get lanIntro => '请先在电脑上开启局域网控制。手机仅能发起连接。';
 
   @override
-  String get lanSearch => '重新探测';
+  String get lanSearch => '刷新';
 
   @override
-  String get lanScanning => '正在查找附近的电脑…';
+  String get lanScanning => '正在查找电脑…';
 
   @override
   String get lanNearby => '附近的电脑';
@@ -3254,7 +3281,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lanOffline => '离线或未开启局域网控制';
 
   @override
-  String get lanNoPeers => '未发现电脑。请确认两台设备已接入同一局域网，或手动输入电脑地址。';
+  String get lanNoPeers => '未找到电脑。请连接同一网络，或手动添加。';
 
   @override
   String get lanManual => '手动添加';
@@ -3266,16 +3293,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lanPort => '端口';
 
   @override
-  String get lanProbe => '探测';
+  String get lanProbe => '查找';
 
   @override
   String get lanPair => '配对';
 
   @override
-  String get lanVerify => '等待电脑确认配对';
+  String get lanVerify => '等待电脑确认';
 
   @override
-  String get lanVerifyHint => '请在电脑上核对配对码并允许。配对码不一致时请取消。';
+  String get lanVerifyHint => '确认两边配对码一致后，在电脑上点允许。';
 
   @override
   String get lanReject => '取消配对';
@@ -3284,40 +3311,40 @@ class AppLocalizationsZh extends AppLocalizations {
   String get lanForget => '取消配对';
 
   @override
-  String get lanForgetHint => '移除本机保存的配对信息后，再次连接需要重新配对。如需撤销手机权限，请在电脑端移除授权。';
+  String get lanForgetHint => '下次连接需重新配对。要撤销手机权限，请同时在电脑上取消配对。';
 
   @override
-  String get lanControl => '远程控制';
+  String get lanControl => '连接';
 
   @override
-  String get lanUnavailable => '电脑未响应，请检查局域网连接、本地网络权限和电脑端的局域网设置。';
+  String get lanUnavailable => '电脑未响应。请检查网络、本地网络权限和电脑的局域网设置。';
 
   @override
-  String get lanInvalidAddress => '请使用同一局域网内其他设备的IPv4地址，端口范围为1024至65535。';
+  String get lanInvalidAddress => '请输入同一局域网中电脑的IPv4地址和端口（1024至65535）。';
 
   @override
   String get lanIdentityMismatch => '设备证书不匹配，已停止连接。请核实电脑身份后重新配对。';
 
   @override
-  String get lanPairClosed => '对方版本需要手动允许新设备配对。请在电脑上开启后重试，或更新客户端。';
+  String get lanPairClosed => '请在电脑上允许新设备配对，或更新电脑端。';
 
   @override
-  String get lanDenied => '对方已拒绝或配对已取消。';
+  String get lanDenied => '配对已拒绝或取消。';
 
   @override
   String get lanRevoked => '授权已撤销，请取消旧配对后重新配对。';
 
   @override
-  String get lanBusy => '设备正在使用中，请稍后重试。';
+  String get lanBusy => '设备正忙，请稍后重试。';
 
   @override
-  String get lanPairingRateLimited => '配对请求过于频繁，请稍后重试。';
+  String get lanPairingRateLimited => '配对过于频繁，请稍后重试。';
 
   @override
-  String get lanInvalidPairingCode => '配对二维码已失效，请重新扫描电脑上显示的二维码。';
+  String get lanInvalidPairingCode => '二维码已失效，请重新扫码。';
 
   @override
-  String get lanFull => '配对列表已满，请先移除不再使用的设备。';
+  String get lanFull => '配对已满，请先移除旧设备。';
 
   @override
   String get lanStorage => '无法读取或保存本机配对信息。';
