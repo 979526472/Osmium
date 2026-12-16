@@ -904,7 +904,7 @@ namespace osmium
             {
                 CURSORINFO ci{};
                 ci.cbSize = sizeof(ci);
-                if (GetCursorInfo(&ci) && (ci.flags & CURSOR_SHOWING) && ci.hCursor)
+                if (GetCursorInfo(&ci) && (ci.flags & CURSOR_SHOWING) && !(ci.flags & CURSOR_SUPPRESSED) && ci.hCursor)
                 {
                     ICONINFO ii{};
                     if (GetIconInfo(ci.hCursor, &ii))

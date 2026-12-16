@@ -473,7 +473,7 @@ class RemoteSessionController extends ChangeNotifier {
   final _pendingMouseClicks = <int, Timer>{};
   bool get pointerCaptureActive => _pointerCaptureActive;
 
-  (int, bool)? _lastMouseMode;
+  (int, int)? _lastMouseMode;
 
   bool get canChooseCursorSize =>
       !_pointerCaptureActive &&
@@ -1597,6 +1597,7 @@ class RemoteSessionController extends ChangeNotifier {
     _nativeAudioEnabled = effectiveSettings.enableAudio;
     engine.setAudioMute(_sessionHandle, audioMuted);
     engine.setAudioVolume(_sessionHandle, audioVolume);
+    _syncMouseMode();
     final debugLog = _sessionDebugLog;
     if (debugLog != null) {
       debugLog.record('transport_started', {'startedOnRelay': usedRelay});
@@ -2544,10 +2545,9 @@ class RemoteSessionController extends ChangeNotifier {
               if (next.requiresSecureDesktopInput && _pointerCaptureActive) {
                 unawaited(togglePointerCapture());
               }
-              if (_settings.controlMode == ControlMode.precisionMouse &&
-                  (next.requiresSecureDesktopInput !=
-                          prev.requiresSecureDesktopInput ||
-                      next.extendedDisplay != prev.extendedDisplay)) {
+              if (next.requiresSecureDesktopInput !=
+                      prev.requiresSecureDesktopInput ||
+                  next.extendedDisplay != prev.extendedDisplay) {
                 _syncMouseMode();
               }
               if (actionChanged) {
@@ -2946,9 +2946,7 @@ class RemoteSessionController extends ChangeNotifier {
     _sessionDebugLog?.record('first_frame_rendered');
     _confirmSessionAfterFirstFrame();
     if (!viewOnlyLocked) _requestTextFocus();
-    if (_settings.controlMode == ControlMode.precisionMouse) {
-      _syncMouseMode();
-    }
+    _syncMouseMode(force: true);
     _showWindowsFpsLimitNotice();
   }
 
@@ -3480,7 +3478,7 @@ class RemoteSessionController extends ChangeNotifier {
     if (previous.controlMode != next.controlMode ||
         (precisionMouse &&
             previous.cursorSizeMode != next.cursorSizeMode)) {
-      _syncMouseMode(restoreDirectTouch: !precisionMouse);
+      _syncMouseMode();
     }
     _sendVideoParams(onRelay: _isVideoOnRelay);
     notifyListeners();
@@ -3751,21 +3749,57 @@ class RemoteSessionController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _syncMouseMode({bool restoreDirectTouch = false}) {
+  static ({int mouseMode, bool hideHostCursor, bool hideOnSecureDesktop})
+  resolveMouseModeCommand({
+    required ControlMode controlMode,
+    required bool pointerCaptureActive,
+    required bool viewOnly,
+    required bool isExtendedDisplay,
+    required bool showsControllerCursor,
+  }) {
+    final mouseMode = pointerCaptureActive ? 1 : 0;
+    if (pointerCaptureActive || viewOnly || isExtendedDisplay) {
+      return (
+        mouseMode: mouseMode,
+        hideHostCursor: false,
+        hideOnSecureDesktop: false,
+      );
+    }
+    if (controlMode == ControlMode.precisionMouse) {
+      return (
+        mouseMode: mouseMode,
+        hideHostCursor: showsControllerCursor,
+        hideOnSecureDesktop: false,
+      );
+    }
+    return (
+      mouseMode: mouseMode,
+      hideHostCursor: true,
+      hideOnSecureDesktop: true,
+    );
+  }
+
+  void _syncMouseMode({bool force = false}) {
     final session = _sessionHandle;
     if (session == null || _cancelling || viewOnlyLocked) return;
-    final precisionMouse = _settings.controlMode == ControlMode.precisionMouse;
-    final mouseMode = _pointerCaptureActive ? 1 : 0;
-    final hideHostCursor =
-        canChooseCursorSize &&
-        (precisionMouse ? showsControllerCursor : restoreDirectTouch);
-    final command = (mouseMode, hideHostCursor);
-    if (_lastMouseMode == command) return;
+    final resolved = resolveMouseModeCommand(
+      controlMode: _settings.controlMode,
+      pointerCaptureActive: _pointerCaptureActive,
+      viewOnly: _viewOnly,
+      isExtendedDisplay: isExtendedDisplay,
+      showsControllerCursor: showsControllerCursor,
+    );
+    final hideMode = !resolved.hideHostCursor
+        ? 0
+        : (resolved.hideOnSecureDesktop ? 2 : 1);
+    final command = (resolved.mouseMode, hideMode);
+    if (!force && _lastMouseMode == command) return;
     _lastMouseMode = command;
     engine.setMouseMode(
       session,
-      mouseMode: mouseMode,
-      hideHostCursor: hideHostCursor,
+      mouseMode: resolved.mouseMode,
+      hideHostCursor: resolved.hideHostCursor,
+      hideOnSecureDesktop: resolved.hideOnSecureDesktop,
     );
   }
 
@@ -3795,9 +3829,7 @@ class RemoteSessionController extends ChangeNotifier {
     _viewOnly = !_viewOnly;
     _sendAuxFeatureConfig();
     _externalScrollRemainder = Offset.zero;
-    if (_settings.controlMode == ControlMode.precisionMouse) {
-      _syncMouseMode();
-    }
+    _syncMouseMode();
     notifyListeners();
   }
 

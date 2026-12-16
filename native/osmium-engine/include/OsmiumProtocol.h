@@ -503,6 +503,10 @@ namespace osmium::proto
         int32_t enableYuv444;
     };
 
+    constexpr int32_t kHideHostCursorOff = 0;
+    constexpr int32_t kHideHostCursorNormal = 1;
+    constexpr int32_t kHideHostCursorAlways = 2;
+
     struct ControlMouseModePayload
     {
         AppPacketHeader hdr;

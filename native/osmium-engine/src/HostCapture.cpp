@@ -1918,7 +1918,10 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
             // Fallback before DXGI delivers its first mouse update (uses dynamic size + .ani stepping).
             CURSORINFO ci{};
             ci.cbSize = sizeof(ci);
-            const bool gdiShowing = GetCursorInfo(&ci) && ((ci.flags & CURSOR_SHOWING) != 0) && (ci.hCursor != nullptr);
+            const bool gdiShowing = GetCursorInfo(&ci) &&
+                ((ci.flags & CURSOR_SHOWING) != 0) &&
+                ((ci.flags & CURSOR_SUPPRESSED) == 0) &&
+                (ci.hCursor != nullptr);
             if (gdiShowing)
             {
                 const int cx = ci.ptScreenPos.x - m_DesktopRect.left;
@@ -2921,7 +2924,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
         {
             CURSORINFO ci{};
             ci.cbSize = sizeof(ci);
-            if (GetCursorInfo(&ci) && (ci.flags & CURSOR_SHOWING) && ci.hCursor)
+            if (GetCursorInfo(&ci) && (ci.flags & CURSOR_SHOWING) && !(ci.flags & CURSOR_SUPPRESSED) && ci.hCursor)
             {
                 int hotX = 0, hotY = 0, curW = 0, curH = 0;
                 if (QueryGdiCursorMetrics(ci.hCursor, hotX, hotY, curW, curH))
@@ -3177,7 +3180,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
 
         CURSORINFO ci{};
         ci.cbSize = sizeof(ci);
-        if (!GetCursorInfo(&ci) || !(ci.flags & CURSOR_SHOWING) || !ci.hCursor) return;
+        if (!GetCursorInfo(&ci) || !(ci.flags & CURSOR_SHOWING) || (ci.flags & CURSOR_SUPPRESSED) || !ci.hCursor) return;
 
         int cx = ci.ptScreenPos.x - m_DesktopRect.left;
         int cy = ci.ptScreenPos.y - m_DesktopRect.top;

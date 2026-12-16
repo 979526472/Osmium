@@ -424,6 +424,7 @@ namespace
         bool lastHostHdr = false;
         int32_t mouseMode = 0;
         bool hideHostCursorInHostMode = true;
+        bool hideHostCursorOnSecureDesktop = false;
         std::atomic<uint64_t> cursorImageReceived{UINT64_MAX};
         bool refreshControllerCursor = false;
         SmartMouseStatus smartMouse;
@@ -1569,9 +1570,12 @@ namespace
         if (ctx->isExtendedDisplay) return ctx->config.captureCursor != 0;
         if (ctx->desktopPairActive.load(std::memory_order_relaxed)) return false;
         if (!ctx->config.allowInputControl) return ctx->config.captureCursor != 0;
-        return ctx->sessionLocked || ctx->secureDesktopActive || ctx->mouseMode == 1 ||
-            !ctx->hideHostCursorInHostMode || (ctx->mouseMode == 2 &&
-                ctx->smartMouseDisplayIndex == ctx->activeDisplayIndex && ctx->smartMouse.mode == SmartMouseMode::Confined);
+        if (ctx->sessionLocked || ctx->secureDesktopActive)
+        {
+            return ctx->mouseMode == 1 || !ctx->hideHostCursorOnSecureDesktop;
+        }
+        return ctx->mouseMode == 1 || !ctx->hideHostCursorInHostMode || (ctx->mouseMode == 2 &&
+            ctx->smartMouseDisplayIndex == ctx->activeDisplayIndex && ctx->smartMouse.mode == SmartMouseMode::Confined);
     }
 
     bool CanUseDriverInputLocked(const HostSessionContext* ctx)
@@ -3624,7 +3628,8 @@ namespace
                 if (receivedRevision != UINT64_MAX)
                 {
                     std::lock_guard<std::mutex> lock(ctx->cfgMutex);
-                    sendCursorImage = ctx->mouseMode == 0 && !ctx->isExtendedDisplay && !ShouldCaptureHostCursor(ctx);
+                    sendCursorImage = ctx->mouseMode == 0 && !ctx->isExtendedDisplay &&
+                        !ctx->sessionLocked && !ctx->secureDesktopActive && !ShouldCaptureHostCursor(ctx);
                     if (sendCursorImage && ctx->refreshControllerCursor)
                     {
                         cursorImages.Deactivate();
@@ -4459,7 +4464,8 @@ namespace
                         }
                         ctx->mouseMode = mode;
                         if (mode == 0) ctx->refreshControllerCursor = true;
-                        ctx->hideHostCursorInHostMode = (p->hideHostCursor != 0);
+                        ctx->hideHostCursorInHostMode = (p->hideHostCursor != proto::kHideHostCursorOff);
+                        ctx->hideHostCursorOnSecureDesktop = (p->hideHostCursor == proto::kHideHostCursorAlways);
                         ApplyHostMouseModeLocked(ctx);
                     }
                     NotifyHostStatusDirty(ctx);

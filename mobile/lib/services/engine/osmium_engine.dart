@@ -940,9 +940,11 @@ class OsmiumEngine {
     Pointer<Void>? session, {
     required int mouseMode,
     required bool hideHostCursor,
+    bool hideOnSecureDesktop = false,
   }) {
     if (session == null || session == nullptr) return;
-    _bindings?.setMouseMode(session, mouseMode, hideHostCursor ? 1 : 0);
+    final hideMode = !hideHostCursor ? 0 : (hideOnSecureDesktop ? 2 : 1);
+    _bindings?.setMouseMode(session, mouseMode, hideMode);
   }
 
   void setAudioMute(Pointer<Void>? session, bool muted) {
