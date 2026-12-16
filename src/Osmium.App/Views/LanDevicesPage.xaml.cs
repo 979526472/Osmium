@@ -18,6 +18,10 @@ public sealed class LanDeviceCard(LanPeer peer, bool busy, bool controlled)
     public string Details => peer.ControllerOnly
         ? LocalizationService.GetString(peer.IsMobile ? "Lan_MobileController" : "Lan_ControllerOnly")
         : $"{LocalizationService.GetString(peer.IsOnline ? "Status_Online" : "Status_Offline")} - {peer.Address}:{peer.Port}";
+    public string Hint => GetHint(peer);
+    public static string GetHint(LanPeer? device) => LocalizationService.GetString(
+        device?.ControllerOnly == true ? "Lan_ControllerOnlyHint" :
+        device?.IsOnline != true ? "Lan_HostUnavailable" : device.IsPaired ? "Lan_ConnectHint" : "Lan_PairHint");
     public string Action => LocalizationService.GetString(peer.IsPaired ? "Lan_Connect" : "Lan_Pair");
     public string Remove => LocalizationService.GetString(peer.ControllerOnly ? "Lan_Revoke" : "Lan_Forget");
     public Visibility ActionVisibility => peer.CanControl ? Visibility.Visible : Visibility.Collapsed;
@@ -55,8 +59,8 @@ public sealed partial class LanDevicesPage : Page
         _selectedPeer = e.Parameter as LanPeer;
         _selectedFingerprint = _selectedPeer?.Fingerprint ?? e.Parameter as string;
         _loading = true;
-        LayoutBox.SelectedIndex = UseSidebar ? 1 : 0;
         var settings = App.Engine.SettingsService.Settings;
+        LayoutBox.SelectedItem = UseSidebar ? SidebarOption : settings.LanCardColumns == 2 ? GridCardsOption : CardsOption;
         HostingSwitch.IsOn = Service.IsHosting;
         ListenPortBox.Text = settings.LanListenPort.ToString(CultureInfo.InvariantCulture);
         PortBox.Text = LanRemoteService.DefaultPort.ToString(CultureInfo.InvariantCulture);
@@ -98,6 +102,7 @@ public sealed partial class LanDevicesPage : Page
     {
         LayoutBox.Header = LocalizationService.GetString("Lan_Layout");
         CardsOption.Content = LocalizationService.GetString("Lan_Cards");
+        GridCardsOption.Content = LocalizationService.GetString("Lan_GridCards");
         SidebarOption.Content = LocalizationService.GetString("Lan_Sidebar");
         NearbyTitle.Text = LocalizationService.GetString("Lan_Nearby");
         NearbyEmpty.Text = LocalizationService.GetString("Lan_NoPeers");
@@ -121,7 +126,9 @@ public sealed partial class LanDevicesPage : Page
     {
         if (_loading || !_active || LayoutBox.SelectedIndex < 0) return;
         var settings = App.Engine.SettingsService;
-        settings.Settings.ShowLanPeersInSidebar = LayoutBox.SelectedIndex == 1;
+        settings.Settings.ShowLanPeersInSidebar = ReferenceEquals(LayoutBox.SelectedItem, SidebarOption);
+        if (!UseSidebar)
+            settings.Settings.LanCardColumns = ReferenceEquals(LayoutBox.SelectedItem, GridCardsOption) ? 2 : 1;
         settings.SaveSettings();
         App.MainWindowInstance?.ApplyLanLayout();
         RefreshDevices();
@@ -138,8 +145,19 @@ public sealed partial class LanDevicesPage : Page
             .ThenBy(peer => peer.Name, StringComparer.CurrentCultureIgnoreCase)
             .Select(peer => new LanDeviceCard(peer, _operation != null, controlled))
             .ToArray();
-        var list = _library ? LibraryList : NearbyList;
-        list.ItemsSource = cards;
+        if (!_library) NearbyList.ItemsSource = cards;
+        else if (App.Engine.SettingsService.Settings.LanCardColumns == 2)
+        {
+            LibraryList.Visibility = Visibility.Collapsed;
+            LibraryGrid.Visibility = Visibility.Visible;
+            LibraryGrid.ItemsSource = cards;
+        }
+        else
+        {
+            LibraryGrid.Visibility = Visibility.Collapsed;
+            LibraryList.Visibility = Visibility.Visible;
+            LibraryList.ItemsSource = cards;
+        }
         (_library ? LibraryEmpty : NearbyEmpty).Visibility = cards.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -173,8 +191,7 @@ public sealed partial class LanDevicesPage : Page
                 PeerDetails.Text = peer == null ? LocalizationService.GetString("Status_Offline") :
                     peer.ControllerOnly ? LocalizationService.GetString(peer.IsMobile ? "Lan_MobileController" : "Lan_ControllerOnly") :
                     $"{peer.Address}:{peer.Port} - {LocalizationService.GetString(peer.IsPaired ? "Lan_Paired" : "Lan_Unpaired")}";
-                PeerHint.Text = LocalizationService.GetString(peer?.ControllerOnly == true ? "Lan_ControllerOnlyHint" :
-                    peer?.IsOnline != true ? "Lan_HostUnavailable" : peer.IsPaired ? "Lan_ConnectHint" : "Lan_PairHint");
+                PeerHint.Text = LanDeviceCard.GetHint(peer);
                 PeerActionButton.Visibility = peer?.CanControl == true ? Visibility.Visible : Visibility.Collapsed;
                 PeerActionButton.Content = LocalizationService.GetString(peer?.IsPaired == true ? "Lan_Connect" : "Lan_Pair");
                 ForgetPeerButton.Content = LocalizationService.GetString(peer?.ControllerOnly == true ? "Lan_Revoke" : "Lan_Forget");
@@ -247,7 +264,7 @@ public sealed partial class LanDevicesPage : Page
             LocalizationService.Format("Lan_PairOutgoingFmt", _pairing.PeerName, _pairing.PeerAddress);
         bool busy = _operation != null;
         LayoutBox.IsEnabled = !busy;
-        LibraryList.IsHitTestVisible = NearbyList.IsHitTestVisible = !busy;
+        LibraryPanel.IsHitTestVisible = NearbyList.IsHitTestVisible = !busy;
         ProbeButton.IsEnabled = !busy;
         PeerActionButton.IsEnabled = !busy && _selectedPeer is { CanControl: true } && (_selectedPeer.IsPaired || !beingControlled);
         ForgetPeerButton.IsEnabled = !busy && !beingControlled;

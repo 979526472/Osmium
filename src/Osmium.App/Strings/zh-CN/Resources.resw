@@ -1401,7 +1401,8 @@
   <data name="Lan_SettingsTitle" xml:space="preserve"><value>局域网设置</value></data>
   <data name="Lan_Saved" xml:space="preserve"><value>已配对设备</value></data>
   <data name="Lan_Layout" xml:space="preserve"><value>设备显示方式</value></data>
-  <data name="Lan_Cards" xml:space="preserve"><value>管理页卡片</value></data>
+  <data name="Lan_Cards" xml:space="preserve"><value>单列卡片</value></data>
+  <data name="Lan_GridCards" xml:space="preserve"><value>双列卡片</value></data>
   <data name="Lan_Sidebar" xml:space="preserve"><value>侧边栏列表</value></data>
   <data name="Lan_Nearby" xml:space="preserve"><value>附近的电脑</value></data>
   <data name="Lan_NoPeers" xml:space="preserve"><value>暂未发现电脑，可输入地址查找。</value></data>

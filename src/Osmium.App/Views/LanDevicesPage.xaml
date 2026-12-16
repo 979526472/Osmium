@@ -39,6 +39,7 @@
             <StackPanel x:Name="ManagePanel" Spacing="18">
                 <ComboBox x:Name="LayoutBox" SelectionChanged="LayoutBox_SelectionChanged" MinWidth="200">
                     <ComboBoxItem x:Name="CardsOption" />
+                    <ComboBoxItem x:Name="GridCardsOption" />
                     <ComboBoxItem x:Name="SidebarOption" />
                 </ComboBox>
                 <ToggleSwitch x:Name="HostingSwitch" Toggled="HostingSwitch_Toggled" />
@@ -80,6 +81,40 @@
             <StackPanel x:Name="LibraryPanel" Spacing="10" Visibility="Collapsed">
                 <TextBlock x:Name="LibraryEmpty" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 <ItemsControl x:Name="LibraryList" ItemTemplate="{StaticResource LanCardTemplate}" />
+                <ItemsRepeater x:Name="LibraryGrid" Visibility="Collapsed">
+                    <ItemsRepeater.Layout>
+                        <UniformGridLayout Orientation="Horizontal" MaximumRowsOrColumns="2" ItemsStretch="Fill"
+                                           MinItemWidth="320" MinColumnSpacing="14" MinRowSpacing="14" />
+                    </ItemsRepeater.Layout>
+                    <ItemsRepeater.ItemTemplate>
+                        <DataTemplate x:DataType="local:LanDeviceCard">
+                            <Border Padding="20" MinHeight="188" CornerRadius="12" BorderThickness="1"
+                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                                <Grid RowSpacing="16">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="*" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <StackPanel Spacing="6" Opacity="{x:Bind Opacity}">
+                                        <TextBlock Text="{x:Bind Name}" FontSize="22" FontWeight="SemiBold"
+                                                   TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Name}" />
+                                        <TextBlock Text="{x:Bind Details}" TextWrapping="Wrap" />
+                                        <TextBlock Text="{x:Bind Hint}" TextWrapping="Wrap"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8">
+                                        <Button Content="{x:Bind Action}" Visibility="{x:Bind ActionVisibility}"
+                                                IsEnabled="{x:Bind CanAct}" Tag="{x:Bind Peer}" Click="CardAction_Click"
+                                                Style="{StaticResource AccentButtonStyle}" />
+                                        <Button Content="{x:Bind Remove}" Visibility="{x:Bind RemoveVisibility}"
+                                                IsEnabled="{x:Bind CanRemove}" Tag="{x:Bind Peer}" Click="CardRemove_Click" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsRepeater.ItemTemplate>
+                </ItemsRepeater>
             </StackPanel>
             <StackPanel x:Name="PeerPanel" Spacing="14" Visibility="Collapsed">
                 <TextBlock x:Name="PeerDetails" TextWrapping="Wrap" />

@@ -1401,7 +1401,8 @@
   <data name="Lan_SettingsTitle" xml:space="preserve"><value>LAN settings</value></data>
   <data name="Lan_Saved" xml:space="preserve"><value>Paired devices</value></data>
   <data name="Lan_Layout" xml:space="preserve"><value>Device layout</value></data>
-  <data name="Lan_Cards" xml:space="preserve"><value>Cards on Manage page</value></data>
+  <data name="Lan_Cards" xml:space="preserve"><value>Single-column cards</value></data>
+  <data name="Lan_GridCards" xml:space="preserve"><value>Two-column cards</value></data>
   <data name="Lan_Sidebar" xml:space="preserve"><value>Sidebar list</value></data>
   <data name="Lan_Nearby" xml:space="preserve"><value>Nearby computers</value></data>
   <data name="Lan_NoPeers" xml:space="preserve"><value>No computers found. Try entering an address.</value></data>

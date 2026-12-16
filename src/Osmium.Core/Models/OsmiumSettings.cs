@@ -390,6 +390,8 @@ public sealed class OsmiumSettings
 
     public bool ShowLanPeersInSidebar { get; set; }
 
+    public int LanCardColumns { get; set; } = 1;
+
     public int LanListenPort { get; set; } = DefaultLanPort;
 
     public bool AutomaticRelayFallback { get; set; } = true;
