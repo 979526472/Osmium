@@ -1320,11 +1320,13 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
               title: context.l10n.sessionUseRelay,
               subtitle: ctrl.isLanVideo
                   ? context.l10n.sessionLanDirectOnlyHint
-                  : ctrl.relaySwitchPending
+                  : ctrl.relayLocked
+                      ? context.l10n.relayOnly
+                      : ctrl.relaySwitchPending
                       ? context.l10n.sessionRelaySwitching
                       : context.l10n.sessionUseRelayHint,
               value: ctrl.relayToggleIsOn,
-              onChanged: ctrl.relaySwitchPending || ctrl.isLanVideo
+              onChanged: ctrl.relaySwitchPending || ctrl.relayLocked || ctrl.isLanVideo
                   ? null
                   : (value) => unawaited(ctrl.setRelayPreferred(value)),
             ),

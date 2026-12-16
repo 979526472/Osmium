@@ -513,6 +513,9 @@ class RemoteSessionController extends ChangeNotifier {
   Uint8List? _sessionRelayToken;
   bool _relayPreferred = false;
   bool _relaySwitchPending = false;
+  // Relay-only sessions run without a P2P upgrade path, so the relay cannot be turned off.
+  bool _relayLocked = false;
+  bool get relayLocked => _relayLocked;
   bool get relayToggleIsOn => _stats.transportRoute == 4;
   bool get relaySwitchPending => _relaySwitchPending;
   bool get isLanVideo => engine.getTransportRoute(_transportHandle) == 1;
@@ -1605,6 +1608,7 @@ class RemoteSessionController extends ChangeNotifier {
     }
     _sessionRelayToken = sessionToken;
     _relayPreferred = relayOnly;
+    _relayLocked = relayOnly;
     final overrideDisplayParams = req.extendedDisplay &&
         (effectiveSettings.desiredWidth != extWidth ||
             effectiveSettings.desiredHeight != extHeight ||
@@ -1885,7 +1889,7 @@ class RemoteSessionController extends ChangeNotifier {
     final transport = _transportHandle;
     final token = _sessionRelayToken;
     final sid = _sessionId.toUpperCase();
-    if (_relaySwitchPending || isLanVideo || _phase != SessionPhase.streaming ||
+    if (_relaySwitchPending || _relayLocked || isLanVideo || _phase != SessionPhase.streaming ||
         _sessionHandle == null || transport == null || token == null || sid.isEmpty) {
       return;
     }
@@ -4160,6 +4164,7 @@ class RemoteSessionController extends ChangeNotifier {
     _videoCommunityRelay = null;
     _sessionRelayToken = null;
     _relayPreferred = false;
+    _relayLocked = false;
     _relaySwitchPending = false;
     _relayBound.clear();
     _relayPumpTimer?.cancel();
