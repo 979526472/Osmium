@@ -297,6 +297,11 @@ class OsmiumEngine {
     return _bindings?.setTransportRelayPreference?.call(transport, preference) ?? 0;
   }
 
+  /// Leaves a relay chosen earlier, clearing declines on both ends. Returns 0
+  /// when no direct probe can start, otherwise the current route.
+  int resumeDirectTransport(Pointer<Void> transport) =>
+      _bindings?.setTransportRelayPreference?.call(transport, 3) ?? 0;
+
   void enableIpv4Standby(Pointer<Void> transport) {
     _bindings?.enableIpv4Standby?.call(transport);
   }

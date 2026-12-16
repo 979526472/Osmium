@@ -108,7 +108,7 @@ namespace osmium::mobile
         bool ManagesDirectRecovery() const { return m_Ipv4StandbyActive.load(std::memory_order_acquire); }
 #endif
         uint8_t GetPeerCaps() const { return m_PeerCaps.load(std::memory_order_acquire); }
-        int32_t SetRelayPreference(bool enabled, bool automaticFallback = false);
+        int32_t SetRelayPreference(bool enabled, bool automaticFallback = false, bool resumeDirect = false);
         void ConfigureP2pUpgrade(
             bool enabled,
             const char* stunHost,
@@ -342,6 +342,9 @@ namespace osmium::mobile
         bool m_AutomaticRelayRequested = false;
         bool m_UpgradeStop = false;
         bool m_UpgradeDeclined = false;
+        bool m_ResumeDirectRequested = false;
+        bool m_ResumeProbeNow = false;
+        std::atomic<bool> m_UpgradeLoopRunning{false};
         relaypath::RelayCycleBudget m_RelayCycles;
         uint16_t m_LastHostProbeRound = 0;
         bool m_HostUpgradeRunning = false;

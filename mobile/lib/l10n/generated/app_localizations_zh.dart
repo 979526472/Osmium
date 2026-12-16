@@ -1579,6 +1579,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get sessionRelaySwitchFailed => '暂时无法切换中转，继续使用当前连接';
 
   @override
+  String get sessionDirectSwitching => '正在尝试直连';
+
+  @override
+  String get sessionDirectSwitched => '已切换到直连';
+
+  @override
+  String get sessionDirectSwitchFailed => '暂时无法直连，继续使用中转';
+
+  @override
   String get conservativePunching => '保守打洞模式';
 
   @override

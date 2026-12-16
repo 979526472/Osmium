@@ -2715,6 +2715,12 @@ abstract class AppLocalizations {
 
   String get sessionRelaySwitchFailed;
 
+  String get sessionDirectSwitching;
+
+  String get sessionDirectSwitched;
+
+  String get sessionDirectSwitchFailed;
+
   /// No description provided for @conservativePunching.
   ///
   /// In en, this message translates to:

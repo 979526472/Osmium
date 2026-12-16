@@ -1621,6 +1621,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sessionRelaySwitchFailed => 'Could not switch to a relay. Continuing on the current connection.';
 
   @override
+  String get sessionDirectSwitching => 'Trying a direct connection';
+
+  @override
+  String get sessionDirectSwitched => 'Switched to a direct connection';
+
+  @override
+  String get sessionDirectSwitchFailed => 'Could not connect directly. Continuing on the relay.';
+
+  @override
   String get conservativePunching => 'Conservative punching';
 
   @override

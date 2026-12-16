@@ -513,9 +513,12 @@ class RemoteSessionController extends ChangeNotifier {
   Uint8List? _sessionRelayToken;
   bool _relayPreferred = false;
   bool _relaySwitchPending = false;
-  // Relay-only sessions run without a P2P upgrade path, so the relay cannot be turned off.
-  bool _relayLocked = false;
-  bool get relayLocked => _relayLocked;
+  // Relay-only sessions start without a P2P upgrade path; leaving the relay arms it.
+  bool _directUpgradeOff = false;
+  String? _upgradeStunHost;
+  int _upgradeStunPort = 0;
+  bool _leavingRelay = false;
+  bool get leavingRelay => _leavingRelay;
   bool get relayToggleIsOn => _stats.transportRoute == 4;
   bool get relaySwitchPending => _relaySwitchPending;
   bool get isLanVideo => engine.getTransportRoute(_transportHandle) == 1;
@@ -1405,6 +1408,8 @@ class RemoteSessionController extends ChangeNotifier {
         _transportHandle,
         automaticVideoRecovery && _settings.automaticRelayFallback,
       );
+      _upgradeStunHost = stunHost;
+      _upgradeStunPort = stunPort;
       engine.configureTransportP2pUpgrade(
         transport: _transportHandle!,
         enabled: !relayOnly,
@@ -1608,7 +1613,7 @@ class RemoteSessionController extends ChangeNotifier {
     }
     _sessionRelayToken = sessionToken;
     _relayPreferred = relayOnly;
-    _relayLocked = relayOnly;
+    _directUpgradeOff = relayOnly;
     final overrideDisplayParams = req.extendedDisplay &&
         (effectiveSettings.desiredWidth != extWidth ||
             effectiveSettings.desiredHeight != extHeight ||
@@ -1880,7 +1885,52 @@ class RemoteSessionController extends ChangeNotifier {
     return connected;
   }
 
-  Future<void> setRelayPreferred(bool enabled) => _switchVideoRelay(enabled);
+  Future<void> setRelayPreferred(bool enabled) =>
+      enabled || !_isVideoOnRelay ? _switchVideoRelay(enabled) : _leaveVideoRelay();
+
+  /// The user's choice in the session overrides the relay-only setting and any
+  /// earlier automatic fallback, so ask both ends to probe a direct path again.
+  Future<void> _leaveVideoRelay() async {
+    final transport = _transportHandle;
+    if (_relaySwitchPending || isLanVideo || _phase != SessionPhase.streaming ||
+        _sessionHandle == null || transport == null) {
+      return;
+    }
+    final epoch = _connectEpoch;
+    bool aborted() =>
+        _isStale(epoch) || _transportHandle != transport || _sessionHandle == null;
+    _relaySwitchPending = true;
+    _leavingRelay = true;
+    _relayPreferred = false;
+    notifyListeners();
+    if (_directUpgradeOff) {
+      _directUpgradeOff = false;
+      engine.configureTransportP2pUpgrade(
+        transport: transport,
+        enabled: true,
+        stunHost: _upgradeStunHost,
+        stunPort: _upgradeStunPort,
+        initialDelayMs: 1000,
+        intervalMs: 15000,
+      );
+    }
+    var route = engine.resumeDirectTransport(transport);
+    for (var i = 0; i < 80 && route == 4 && !aborted(); ++i) {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      route = engine.getTransportRoute(transport);
+    }
+    if (aborted()) return;
+    final switched = route != 0 && route != 4;
+    if (switched && _videoRouteTimer?.isActive != true) {
+      _watchVideoRoute(epoch, transport);
+    }
+    _relaySwitchPending = false;
+    _leavingRelay = false;
+    _emitToast(switched
+        ? OsmiumI18n.current.sessionDirectSwitched
+        : OsmiumI18n.current.sessionDirectSwitchFailed);
+    notifyListeners();
+  }
 
   Future<void> _switchVideoRelay(
     bool enabled, {
@@ -1889,7 +1939,7 @@ class RemoteSessionController extends ChangeNotifier {
     final transport = _transportHandle;
     final token = _sessionRelayToken;
     final sid = _sessionId.toUpperCase();
-    if (_relaySwitchPending || _relayLocked || isLanVideo || _phase != SessionPhase.streaming ||
+    if (_relaySwitchPending || isLanVideo || _phase != SessionPhase.streaming ||
         _sessionHandle == null || transport == null || token == null || sid.isEmpty) {
       return;
     }
@@ -4164,7 +4214,10 @@ class RemoteSessionController extends ChangeNotifier {
     _videoCommunityRelay = null;
     _sessionRelayToken = null;
     _relayPreferred = false;
-    _relayLocked = false;
+    _directUpgradeOff = false;
+    _upgradeStunHost = null;
+    _upgradeStunPort = 0;
+    _leavingRelay = false;
     _relaySwitchPending = false;
     _relayBound.clear();
     _relayPumpTimer?.cancel();

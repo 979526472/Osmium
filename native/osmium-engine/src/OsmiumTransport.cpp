@@ -4774,6 +4774,13 @@ namespace osmium
                 {
                     return;
                 }
+                if ((hdr->flags & proto::kP2pUpgradeFlagResumeDirect) != 0)
+                {
+                    m_UpgradeDeclined = false;
+                    m_RelayCycles = {};
+                    // A restarted client loop numbers its rounds from one again.
+                    m_LastHostProbeRound = 0;
+                }
                 if (!m_UpgradeEnabled || m_UpgradeDeclined || (fromRelay && m_RelayPreferred) ||
                     (GetPeerCaps() & proto::kPeerCapAdaptiveRoute) == 0)
                 {

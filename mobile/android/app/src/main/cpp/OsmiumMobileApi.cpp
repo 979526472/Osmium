@@ -1253,8 +1253,11 @@ extern "C"
     int32_t OsmiumMobile_SetTransportRelayPreference(void* transport, int32_t preference)
     {
         constexpr int32_t automaticFallbackPreference = 2;
-        return transport ? static_cast<MobileTransport*>(transport)->SetRelayPreference(
-            preference != 0, preference == automaticFallbackPreference) : 0;
+        constexpr int32_t resumeDirectPreference = 3;
+        if (!transport) return 0;
+        auto* t = static_cast<MobileTransport*>(transport);
+        if (preference == resumeDirectPreference) return t->SetRelayPreference(false, false, true);
+        return t->SetRelayPreference(preference != 0, preference == automaticFallbackPreference);
     }
 
     int32_t OsmiumMobile_GetTransportRoute(void* transport)
