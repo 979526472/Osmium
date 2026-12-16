@@ -384,6 +384,8 @@ public sealed class RemoteSessionLaunchArgs
     public Func<RelayConnectionInfo?>? GetVideoRelayInfo { get; init; }
     public Func<RelayConnectionInfo?>? GetAudioRelayInfo { get; init; }
     public Func<Task<bool>>? RequestRelaySwitchAsync { get; init; }
+    // Enables background direct probes for a session that started without them (relay only).
+    public Action? ArmDirectUpgrade { get; init; }
     public bool RelayOnly { get; init; }
     public bool AutomaticVideoRecovery { get; init; }
     public bool CanAutomaticallyUseRelay { get; init; }
@@ -2123,6 +2125,12 @@ public sealed partial class P2PCoordinator : IDisposable
                         GetVideoRelayInfo = () => clientRelay?.ConnectionInfo ?? clientRecovery?.ConnectionInfo,
                         GetAudioRelayInfo = () => clientRelay?.ConnectionInfo ?? clientRecovery?.ConnectionInfo,
                         RequestRelaySwitchAsync = clientRecovery == null ? null : clientRecovery.RequestRelayAsync,
+                        ArmDirectUpgrade = () =>
+                        {
+                            var (armStunHost, armStunPort) = GetStunEndpoint();
+                            NativeMethods.Osmium_ConfigureTransportP2pUpgrade(transport, 1, armStunHost, armStunPort,
+                                GetEffectiveRelayUpgradeInitialDelayMs(), GetEffectiveRelayUpgradeIntervalMs());
+                        },
                         RelayOnly = relayOnly,
                         AutomaticVideoRecovery = automaticVideoRecovery,
                         CanAutomaticallyUseRelay = relayFallbackAllowed && !relayOnly && transportRoute != 1,

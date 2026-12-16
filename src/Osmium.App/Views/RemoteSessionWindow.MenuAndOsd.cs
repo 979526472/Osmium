@@ -560,6 +560,11 @@ public sealed partial class RemoteSessionWindow : Window
         bool preferRelay = UseRelayMenuItem.IsChecked;
         UseRelayMenuItem.IsChecked = IsUsingVideoRelay;
         if (_isClosed || _remoteSessionEnded || _relaySwitchPending || IsLanVideo) return;
+        if (!preferRelay && IsUsingVideoRelay)
+        {
+            await LeaveVideoRelayAsync();
+            return;
+        }
 
         _relaySwitchPending = true;
         UseRelayMenuItem.IsEnabled = false;
@@ -607,6 +612,41 @@ public sealed partial class RemoteSessionWindow : Window
                 UseRelayMenuItem.Text = LocalizationService.GetString("Session_UseRelay");
                 if (preferRelay)
                     ShowTopToast(LocalizationService.GetString(applied ? "Session_RelaySwitched" : "Session_RelaySwitchFailed"));
+            }
+        }
+    }
+
+    // The choice made in the session overrides the relay-only setting and earlier automatic fallbacks.
+    private async Task LeaveVideoRelayAsync()
+    {
+        _relaySwitchPending = true;
+        UseRelayMenuItem.IsEnabled = false;
+        UseRelayMenuItem.Text = LocalizationService.GetString("Session_DirectSwitching");
+        ShowTopToast(UseRelayMenuItem.Text, persistent: true);
+        bool switched = false;
+        try
+        {
+            _launchArgs.ArmDirectUpgrade?.Invoke();
+            int route = NativeMethods.Osmium_SetTransportRelayPreference(_launchArgs.Transport, 3);
+            for (int attempt = 0; attempt < 80 && route == 4; ++attempt)
+            {
+                await Task.Delay(250);
+                if (_isClosed || _remoteSessionEnded) return;
+                route = NativeMethods.Osmium_GetTransportRoute(_launchArgs.Transport);
+            }
+            switched = route is not (0 or 4);
+        }
+        catch (EntryPointNotFoundException)
+        {
+        }
+        finally
+        {
+            _relaySwitchPending = false;
+            if (!_isClosed && !_remoteSessionEnded)
+            {
+                UpdateRelayMenuItems();
+                UseRelayMenuItem.Text = LocalizationService.GetString("Session_UseRelay");
+                ShowTopToast(LocalizationService.GetString(switched ? "Session_DirectSwitched" : "Session_DirectSwitchFailed"));
             }
         }
     }

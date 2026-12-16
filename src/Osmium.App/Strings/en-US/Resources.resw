@@ -214,6 +214,9 @@
   <data name="Session_RelaySwitching" xml:space="preserve"><value>Connecting to a relay</value></data>
   <data name="Session_RelaySwitched" xml:space="preserve"><value>Using relay</value></data>
   <data name="Session_RelaySwitchFailed" xml:space="preserve"><value>Could not switch to a relay. Continuing on the current connection.</value></data>
+  <data name="Session_DirectSwitching" xml:space="preserve"><value>Trying a direct connection</value></data>
+  <data name="Session_DirectSwitched" xml:space="preserve"><value>Switched to a direct connection</value></data>
+  <data name="Session_DirectSwitchFailed" xml:space="preserve"><value>Could not connect directly. Continuing on the relay.</value></data>
   <data name="Set_CustomBtn" xml:space="preserve"><value>Custom</value></data>
   <data name="Set_CustomResWidth" xml:space="preserve"><value>Width - 256 - 8192</value></data>
   <data name="Set_CustomResHeight" xml:space="preserve"><value>Height - 144 - 4320</value></data>

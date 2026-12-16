@@ -11,6 +11,7 @@
 #include <regex>
 #include <sstream>
 #include <unordered_map>
+#include <utility>
 
 #pragma comment(lib, "ws2_32.lib")
 #pragma comment(lib, "iphlpapi.lib")
@@ -4179,13 +4180,21 @@ namespace osmium
             (GetPeerCaps() & (proto::kPeerCapDirectRecovery | proto::kPeerCapPersistentRoutes)) != 0;
     }
 
-    int32_t OsmiumTransport::SetRelayPreference(bool enabled)
+    int32_t OsmiumTransport::SetRelayPreference(bool enabled, bool resumeDirect)
     {
         if (m_Closed.load(std::memory_order_acquire) || !m_Connected.load(std::memory_order_acquire)) return 0;
         {
             std::lock_guard<std::mutex> lock(m_UpgradeMutex);
             if (enabled && IsLanPath()) return 0;
             m_RelayPreferred = enabled;
+            if (resumeDirect)
+            {
+                // An explicit request to leave the relay overrides earlier automatic declines.
+                m_UpgradeDeclined = false;
+                m_RelayCycles = {};
+                m_ResumeProbeNow = true;
+            }
+            m_ResumeDirectRequested = !enabled && (resumeDirect || m_ResumeDirectRequested);
             if (enabled && m_RelayMode.load(std::memory_order_acquire) && m_ActiveUpgradeProbe)
                 m_ActiveUpgradeProbe->m_ProbeCancelled.store(true, std::memory_order_release);
         }
@@ -4193,6 +4202,8 @@ namespace osmium
         if (!enabled)
         {
             MaybeStartUpgradeLoop();
+            if (resumeDirect && m_RelayMode.load(std::memory_order_acquire) &&
+                !m_UpgradeLoopRunning.load(std::memory_order_acquire)) return 0;
             return GetTransportRoute();
         }
 
@@ -4210,7 +4221,14 @@ namespace osmium
 
         std::lock_guard<std::mutex> lock(m_UpgradeMutex);
         if (!m_UpgradeEnabled || m_UpgradeStop || m_UpgradeDeclined ||
-            (m_RelayPreferred && m_RelayMode.load(std::memory_order_acquire)) || m_UpgradeThread.joinable()) return;
+            (m_RelayPreferred && m_RelayMode.load(std::memory_order_acquire))) return;
+        if (m_UpgradeThread.joinable())
+        {
+            if (m_UpgradeLoopRunning.load(std::memory_order_acquire)) return;
+            // The previous loop gave up and no longer touches the mutex.
+            m_UpgradeThread.join();
+        }
+        m_UpgradeLoopRunning.store(true, std::memory_order_release);
         m_UpgradeThread = std::thread(&OsmiumTransport::ClientUpgradeLoop, this);
     }
 
@@ -4739,6 +4757,7 @@ namespace osmium
             {
                 std::lock_guard<std::mutex> lock(m_UpgradeMutex);
                 m_UpgradeDeclined = true;
+                m_ResumeDirectRequested = false;
                 if (m_ActiveUpgradeProbe) m_ActiveUpgradeProbe->m_ProbeCancelled.store(true, std::memory_order_release);
             }
             m_UpgradeCv.notify_all();
@@ -4889,6 +4908,11 @@ namespace osmium
 
     void OsmiumTransport::ClientUpgradeLoop()
     {
+        struct RunningReset
+        {
+            std::atomic<bool>& running;
+            ~RunningReset() { running.store(false, std::memory_order_release); }
+        } runningReset{m_UpgradeLoopRunning};
         const bool persistent = UsesPersistentRoutes();
         uint16_t roundId = 0;
         unsigned failures = 0;
@@ -4898,6 +4922,7 @@ namespace osmium
             int32_t fromRoute;
             bool fromRelay;
             bool ipv4Standby;
+            bool resumeDirect = false;
             std::string stunHost;
             uint16_t stunPort = 0;
             int32_t waitMs = 0;
@@ -4922,6 +4947,11 @@ namespace osmium
                                     : relaypath::RetryDelayMs(m_UpgradeIntervalMs, failures > 0 ? failures - 1 : 0))
                     : (roundId == 0 ? m_UpgradeInitialDelayMs : m_UpgradeIntervalMs);
                 if (ipv4Standby) waitMs = firstOnRoute ? 0 : (1500 << std::min(failures, 3U));
+                if (std::exchange(m_ResumeProbeNow, false))
+                {
+                    failures = 0;
+                    waitMs = (std::min)(waitMs, 1000);
+                }
                 auto stopped = [this, fromRoute]
                 {
                     return m_UpgradeStop || m_UpgradeDeclined || m_Closed.load(std::memory_order_acquire) ||
@@ -4930,9 +4960,10 @@ namespace osmium
                 };
                 m_UpgradeCv.wait_for(lock, std::chrono::milliseconds(waitMs), [&]
                 {
-                    return stopped() || (!fromRelay && firstOnRoute &&
+                    return stopped() || m_ResumeProbeNow || (!fromRelay && firstOnRoute &&
                         m_DirectBadSince.load(std::memory_order_acquire) != 0);
                 });
+                m_ResumeProbeNow = false;
                 if (stopped())
                 {
                     if (fromRelay && m_RelayPreferred && !m_UpgradeStop && !m_UpgradeDeclined && !m_Closed.load())
@@ -4945,6 +4976,7 @@ namespace osmium
                 if (failures < 4) ++failures;
                 stunHost = m_UpgradeStunHost;
                 stunPort = m_UpgradeStunPort;
+                resumeDirect = m_ResumeDirectRequested;
                 m_UpgradeAnswerReady = false;
                 m_UpgradeAnswerCandidates.clear();
             }
@@ -4985,7 +5017,8 @@ namespace osmium
             }
 
             OSM_LOG_INFO("Background %s probe round %u", ipv4Standby ? "IPv4 standby" : "P2P", roundId);
-            const auto flags = ipv4Standby ? proto::kP2pUpgradeFlagIpv4Standby : uint8_t{0};
+            const auto flags = static_cast<uint8_t>((ipv4Standby ? proto::kP2pUpgradeFlagIpv4Standby : 0) |
+                (resumeDirect ? proto::kP2pUpgradeFlagResumeDirect : 0));
             if (!SendUpgradeControl(proto::P2pUpgradeOp::Offer, roundId, probeToken, clientCands, false, flags))
             {
                 probe->Close();
@@ -5046,6 +5079,7 @@ namespace osmium
                         probe->Close();
                         std::lock_guard<std::mutex> lock(m_UpgradeMutex);
                         m_ActiveUpgradeProbe.reset();
+                        m_ResumeDirectRequested = false;
                         previousRoute = 0;
                         failures = 0;
                         continue;

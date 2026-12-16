@@ -123,7 +123,7 @@ namespace osmium
         void SetAutomaticRelayFallback(bool enabled) { m_AutomaticRelayFallback.store(enabled, std::memory_order_release); }
         void UpdateVideoRecovery(uint64_t now);
         int32_t GetDirectRecoveryState() const;
-        int32_t SetRelayPreference(bool enabled);
+        int32_t SetRelayPreference(bool enabled, bool resumeDirect = false);
 
         void SetPunchHint(int32_t punchDelayMs, bool samePublicNetwork)
         {
@@ -379,6 +379,9 @@ namespace osmium
         bool m_RelayPreferred = false;
         bool m_UpgradeStop = false;
         bool m_UpgradeDeclined = false;
+        bool m_ResumeDirectRequested = false;
+        bool m_ResumeProbeNow = false;
+        std::atomic<bool> m_UpgradeLoopRunning{false};
         relaypath::RelayCycleBudget m_RelayCycles;
         uint16_t m_LastHostProbeRound = 0;
         bool m_HostUpgradeRunning = false;

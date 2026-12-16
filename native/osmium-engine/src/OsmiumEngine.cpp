@@ -7455,7 +7455,12 @@ OSMIUM_API void Osmium_SetAutomaticRelayFallback(void* transport, int32_t enable
 
 OSMIUM_API int32_t Osmium_SetTransportRelayPreference(void* transport, int32_t enabled)
 {
-    return transport ? static_cast<OsmiumTransport*>(transport)->SetRelayPreference(enabled != 0) : 0;
+    // 3 leaves the relay and clears earlier direct-upgrade declines on both ends.
+    constexpr int32_t resumeDirectPreference = 3;
+    if (!transport) return 0;
+    auto* t = static_cast<OsmiumTransport*>(transport);
+    if (enabled == resumeDirectPreference) return t->SetRelayPreference(false, true);
+    return t->SetRelayPreference(enabled != 0);
 }
 
 OSMIUM_API int32_t Osmium_GetDirectRecoveryState(void* transport)
