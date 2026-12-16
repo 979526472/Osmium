@@ -391,6 +391,9 @@ class RemoteSessionController extends ChangeNotifier {
 
   SessionStatsSnapshot _stats = const SessionStatsSnapshot();
   SessionStatsSnapshot get stats => _stats;
+  final _osdAverager = SessionStatsAverager();
+  SessionStatsSnapshot _osdStats = const SessionStatsSnapshot();
+  SessionStatsSnapshot get osdStats => _osdStats;
   bool _weakNetwork = false;
   bool get weakNetwork =>
       _phase == SessionPhase.streaming && _hasReceivedFirstFrame && _weakNetwork;
@@ -2304,6 +2307,7 @@ class RemoteSessionController extends ChangeNotifier {
       _stats = next.transportRoute == 4 && _videoRelayLocation.isNotEmpty
           ? next.withRelayLocation(_videoRelayLocation)
           : next;
+      _osdStats = _osdAverager.add(_stats);
       if (enteredYuv420Fallback && _settings.enableYuv444) {
         _emitToast(appStrings.yuv444FallbackToast);
       }
@@ -2683,6 +2687,8 @@ class RemoteSessionController extends ChangeNotifier {
     final release = _cleanupNative(notifySignaling: false);
     _hasReceivedFirstFrame = false;
     _stats = const SessionStatsSnapshot();
+    _osdStats = const SessionStatsSnapshot();
+    _osdAverager.reset();
     _weakNetwork = false;
     _setPhase(SessionPhase.requesting, paired
         ? appStrings.lanWaiting

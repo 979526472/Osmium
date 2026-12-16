@@ -505,6 +505,7 @@ class _SessionViewState extends State<SessionView>
                   ? RepaintBoundary(
                       child: NetworkOsd(
                         stats: widget.signals.stats,
+                        readouts: widget.signals.osdStats,
                         size: settings.networkOsdSize,
                       ),
                     )
@@ -1040,7 +1041,7 @@ class _OsdHost extends StatelessWidget {
           child: show
               ? ValueListenableBuilder<SessionStatsSnapshot>(
                   key: const ValueKey('osd'),
-                  valueListenable: signals.stats,
+                  valueListenable: signals.osdStats,
                   builder: (context, stats, _) =>
                       OsdCapsule(level: level, stats: stats),
                 )

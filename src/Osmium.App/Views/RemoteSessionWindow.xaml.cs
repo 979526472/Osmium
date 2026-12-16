@@ -834,6 +834,7 @@ public sealed partial class RemoteSessionWindow : Window
                 if (!_firstVideoFrameSeen && copy.RenderedFrames > 0)
                     CompleteFirstVideoFrame(copy.VideoWidth, copy.VideoHeight);
 
+                AccumulateOsdReadouts(in copy, sampleTick);
                 SampleNetworkOsd(in copy, sampleTick);
                 UpdateOsdDisplay();
             });

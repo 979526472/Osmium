@@ -119,9 +119,12 @@ public sealed partial class RemoteSessionWindow
         while (_networkOsdSamples.TryPeek(out var oldest) && timestamp - oldest.Time > NetworkOsdHistoryMs)
             _networkOsdSamples.Dequeue();
 
-        NetworkOsdLatency.Text = rtt > 0 ? string.Format(CultureInfo.CurrentCulture, "{0} ms", rtt) : "—";
-        NetworkOsdBitrate.Text = LocalizationService.Format("Session_NetworkOsdBitrateFmt", Math.Max(0, stats.BitrateMbps));
-        NetworkOsdLoss.Text = LocalizationService.Format("Session_NetworkOsdLossFmt", stats.PacketLossPercent);
+        var shown = stats;
+        ApplyOsdReadouts(ref shown);
+        uint shownRtt = _osdReadoutsHeld ? shown.RttMs : rtt;
+        NetworkOsdLatency.Text = shownRtt > 0 ? string.Format(CultureInfo.CurrentCulture, "{0} ms", shownRtt) : "—";
+        NetworkOsdBitrate.Text = LocalizationService.Format("Session_NetworkOsdBitrateFmt", Math.Max(0, shown.BitrateMbps));
+        NetworkOsdLoss.Text = LocalizationService.Format("Session_NetworkOsdLossFmt", shown.PacketLossPercent);
         if (NetworkOsdBorder.Visibility != Visibility.Visible) LayoutNetworkOsd();
         DrawNetworkOsdTrend();
     }

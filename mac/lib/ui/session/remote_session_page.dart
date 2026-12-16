@@ -1904,6 +1904,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                           listenable: _session,
                           builder: (_, _) => SessionOsdOverlay(
                             stats: _session.stats,
+                            readouts: _session.osdStats,
                             settings: _session.settings,
                             hasReceivedFirstFrame:
                                 _session.hasReceivedFirstFrame,

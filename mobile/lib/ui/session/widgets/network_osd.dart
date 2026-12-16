@@ -14,9 +14,18 @@ const _historyMs = 30000;
 const _lineColor = Color(0xFF85C1FF);
 
 class NetworkOsd extends StatefulWidget {
-  const NetworkOsd({super.key, required this.stats, required this.size});
+  const NetworkOsd({
+    super.key,
+    required this.stats,
+    required this.size,
+    this.readouts,
+  });
 
+  /// Raw samples for the trend line.
   final ValueListenable<SessionStatsSnapshot> stats;
+
+  /// Averaged values for the text; falls back to [stats].
+  final ValueListenable<SessionStatsSnapshot>? readouts;
   final NetworkOsdSize size;
 
   static Size dimensions(NetworkOsdSize size) => switch (size) {
@@ -74,6 +83,7 @@ class _NetworkOsdState extends State<NetworkOsd> {
   @override
   Widget build(BuildContext context) {
     if (!_current.sessionActive) return const SizedBox.shrink();
+    final shown = widget.readouts?.value ?? _current;
 
     final strings = context.l10n;
     final fontSize = switch (widget.size) {
@@ -121,7 +131,7 @@ class _NetworkOsdState extends State<NetworkOsd> {
                     ),
                     Flexible(
                       child: Text(
-                        _current.rttMs > 0 ? '${_current.rttMs} ms' : '—',
+                        shown.rttMs > 0 ? '${shown.rttMs} ms' : '—',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: titleStyle.copyWith(
@@ -146,7 +156,7 @@ class _NetworkOsdState extends State<NetworkOsd> {
                     Expanded(
                       child: Text(
                         strings.networkOsdBitrate(
-                          (_current.bitrateKbps / 1000).toStringAsFixed(1),
+                          (shown.bitrateKbps / 1000).toStringAsFixed(1),
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -156,7 +166,7 @@ class _NetworkOsdState extends State<NetworkOsd> {
                     Flexible(
                       child: Text(
                         strings.networkOsdLoss(
-                          _current.packetLossPercent.toStringAsFixed(1),
+                          shown.packetLossPercent.toStringAsFixed(1),
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,

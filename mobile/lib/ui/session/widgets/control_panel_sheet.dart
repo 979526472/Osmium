@@ -1279,7 +1279,7 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
 
           // Card 2: Network Status with live ms (Image 7)
           ValueListenableBuilder<SessionStatsSnapshot>(
-            valueListenable: widget.signals.stats,
+            valueListenable: widget.signals.osdStats,
             builder: (_, stats, _) => Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [

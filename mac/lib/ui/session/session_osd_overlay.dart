@@ -92,6 +92,7 @@ class SessionOsdOverlay extends StatefulWidget {
   const SessionOsdOverlay({
     super.key,
     required this.stats,
+    this.readouts,
     required this.settings,
     required this.hasReceivedFirstFrame,
     required this.pointerCaptureActive,
@@ -100,7 +101,11 @@ class SessionOsdOverlay extends StatefulWidget {
     this.nowMs,
   });
 
+  /// Raw samples for the trend line.
   final SessionStatsSnapshot stats;
+
+  /// Averaged values for the text; falls back to [stats].
+  final SessionStatsSnapshot? readouts;
   final OsmiumSettings settings;
   final bool hasReceivedFirstFrame;
   final bool pointerCaptureActive;
@@ -342,7 +347,7 @@ class _SessionOsdOverlayState extends State<SessionOsdOverlay> {
   }
 
   Widget _buildPerformanceCard(BuildContext context) {
-    final stats = widget.stats;
+    final stats = widget.readouts ?? widget.stats;
     final level = widget.settings.osdLevel;
     final parts = <String>[
       '${stats.fps} FPS  ·  ${stats.rttMs} ms',
@@ -376,7 +381,7 @@ class _SessionOsdOverlayState extends State<SessionOsdOverlay> {
   }
 
   Widget _buildNetworkCard(BuildContext context) {
-    final stats = widget.stats;
+    final stats = widget.readouts ?? widget.stats;
     final size = widget.settings.networkOsdSize;
     final fontSize = switch (size) {
       NetworkOsdSize.small => 10.0,

@@ -384,6 +384,31 @@ class SessionStatsSnapshot {
     _ => '--',
   };
 
+  SessionStatsSnapshot withReadouts({
+    required int fps,
+    required int rttMs,
+    required int bitrateKbps,
+    required double packetLossPercent,
+    required double decodeTimeMs,
+  }) =>
+      SessionStatsSnapshot(
+        fps: fps,
+        rttMs: rttMs,
+        bitrateKbps: bitrateKbps,
+        packetLossPercent: packetLossPercent,
+        decodeTimeMs: decodeTimeMs,
+        videoWidth: videoWidth,
+        videoHeight: videoHeight,
+        codecId: codecId,
+        colorFlags: colorFlags,
+        transportRoute: transportRoute,
+        relayLocation: relayLocation,
+        receivedFrames: receivedFrames,
+        droppedFrames: droppedFrames,
+        firstFrameRendered: firstFrameRendered,
+        sessionActive: sessionActive,
+      );
+
   String get codecLabel => switch (codecId) {
     1 => 'H.264',
     2 => 'HEVC',
@@ -394,4 +419,66 @@ class SessionStatsSnapshot {
   bool get isHdr => (colorFlags & 0x01) != 0;
   bool get isYuv444 => (colorFlags & 0x02) != 0;
   bool get yuv420FallbackActive => (colorFlags & 0x100) != 0;
+}
+
+/// Holds on-screen readouts for [windowMs] and then shows the mean of the
+/// samples taken in that window, so the numbers stay readable.
+class SessionStatsAverager {
+  SessionStatsAverager({this.windowMs = 2000});
+
+  final int windowMs;
+  final _clock = Stopwatch()..start();
+  SessionStatsSnapshot? _held;
+  int _windowStart = 0;
+  int _count = 0;
+  int _rttCount = 0;
+  double _fps = 0;
+  double _rtt = 0;
+  double _bitrate = 0;
+  double _loss = 0;
+  double _decode = 0;
+
+  void reset() {
+    _held = null;
+    _count = _rttCount = 0;
+    _fps = _rtt = _bitrate = _loss = _decode = 0;
+  }
+
+  SessionStatsSnapshot add(SessionStatsSnapshot sample) {
+    if (!sample.sessionActive) {
+      reset();
+      return sample;
+    }
+    ++_count;
+    _fps += sample.fps;
+    _bitrate += sample.bitrateKbps;
+    _loss += sample.packetLossPercent;
+    _decode += sample.decodeTimeMs;
+    if (sample.rttMs > 0) {
+      ++_rttCount;
+      _rtt += sample.rttMs;
+    }
+    final now = _clock.elapsedMilliseconds;
+    var held = _held;
+    if (held == null || now - _windowStart >= windowMs) {
+      held = sample.withReadouts(
+        fps: (_fps / _count).round(),
+        rttMs: _rttCount == 0 ? 0 : (_rtt / _rttCount).round(),
+        bitrateKbps: (_bitrate / _count).round(),
+        packetLossPercent: _loss / _count,
+        decodeTimeMs: _decode / _count,
+      );
+      _held = held;
+      _windowStart = now;
+      _count = _rttCount = 0;
+      _fps = _rtt = _bitrate = _loss = _decode = 0;
+    }
+    return sample.withReadouts(
+      fps: held.fps,
+      rttMs: held.rttMs,
+      bitrateKbps: held.bitrateKbps,
+      packetLossPercent: held.packetLossPercent,
+      decodeTimeMs: held.decodeTimeMs,
+    );
+  }
 }

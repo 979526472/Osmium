@@ -826,9 +826,55 @@ public sealed partial class RemoteSessionWindow : Window
         WeakNetworkBanner.Visibility = Visibility.Collapsed;
     }
 
+    // On-screen numbers show the mean of the samples taken over the previous two seconds.
+    private const long OsdReadoutWindowMs = 2000;
+    private bool _osdReadoutsHeld;
+    private long _osdReadoutWindowStart;
+    private int _osdSampleCount;
+    private int _osdRttSampleCount;
+    private double _osdFpsSum, _osdBitrateSum, _osdDecodeSum, _osdLossSum, _osdRttSum;
+    private double _osdFps, _osdBitrate, _osdDecode, _osdLoss;
+    private uint _osdRtt;
+
+    private void AccumulateOsdReadouts(in OsmiumClientStats stats, long tick)
+    {
+        ++_osdSampleCount;
+        _osdFpsSum += stats.Fps;
+        _osdBitrateSum += stats.BitrateMbps;
+        _osdDecodeSum += stats.DecodeLatencyMs;
+        _osdLossSum += stats.PacketLossPercent;
+        if (stats.RttMs > 0 && stats.LinkSilentMs < 1500)
+        {
+            ++_osdRttSampleCount;
+            _osdRttSum += stats.RttMs;
+        }
+        if (_osdReadoutsHeld && tick - _osdReadoutWindowStart < OsdReadoutWindowMs) return;
+
+        _osdFps = _osdFpsSum / _osdSampleCount;
+        _osdBitrate = _osdBitrateSum / _osdSampleCount;
+        _osdDecode = _osdDecodeSum / _osdSampleCount;
+        _osdLoss = _osdLossSum / _osdSampleCount;
+        _osdRtt = _osdRttSampleCount == 0 ? 0 : (uint)Math.Round(_osdRttSum / _osdRttSampleCount);
+        _osdReadoutsHeld = true;
+        _osdReadoutWindowStart = tick;
+        _osdSampleCount = _osdRttSampleCount = 0;
+        _osdFpsSum = _osdBitrateSum = _osdDecodeSum = _osdLossSum = _osdRttSum = 0;
+    }
+
+    private void ApplyOsdReadouts(ref OsmiumClientStats stats)
+    {
+        if (!_osdReadoutsHeld) return;
+        stats.Fps = _osdFps;
+        stats.BitrateMbps = _osdBitrate;
+        stats.DecodeLatencyMs = _osdDecode;
+        stats.PacketLossPercent = _osdLoss;
+        stats.RttMs = _osdRtt;
+    }
+
     private void UpdateOsdDisplay()
     {
         var s = _latestStats;
+        ApplyOsdReadouts(ref s);
         WeakNetworkBanner.Visibility = App.Engine.SettingsService.Settings.ShowConnectionWarnings &&
             _weakNetwork && !_weakNetworkDismissed && !_remoteSessionEnded && !_linkInterrupted &&
             Environment.TickCount64 - _lastNetworkQualityTick <= NetworkSampleTimeoutMs
