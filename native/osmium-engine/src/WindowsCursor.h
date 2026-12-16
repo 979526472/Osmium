@@ -52,6 +52,7 @@ namespace osmium
             uint64_t m_LastCapture = 0;
             uint64_t m_Revision = 0;
             uint64_t m_NextSend = 0;
+            uint32_t m_RetryMs = 60;
             uint16_t m_NextChunk = 0;
         };
 

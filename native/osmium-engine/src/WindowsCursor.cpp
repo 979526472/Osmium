@@ -169,34 +169,6 @@ namespace osmium::cursor
             return bytes == 0 ? 1 : (bytes - 1U) / proto::kCursorImageChunkBytes + 1U;
         }
 
-        bool HasTranslucentEdges(const Image& image)
-        {
-            if (!image.hasColor) return false;
-            const size_t colorOffset = MaskStride(image.width) * image.height;
-            for (size_t alpha = colorOffset + 3; alpha < image.pixels.size(); alpha += 4)
-            {
-                if (image.pixels[alpha] > 0 && image.pixels[alpha] < 255) return true;
-            }
-            return false;
-        }
-
-        bool HasFinerCursorImage(const Image& candidate, const Image& current)
-        {
-            const size_t candidateArea = static_cast<size_t>(candidate.width) * candidate.height;
-            const size_t currentArea = static_cast<size_t>(current.width) * current.height;
-            return candidateArea > currentArea ||
-                (candidateArea == currentArea && HasTranslucentEdges(candidate) && !HasTranslucentEdges(current));
-        }
-
-        bool SameCursorHotspot(const Image& a, const Image& b)
-        {
-            const auto matches = [](int lhs, int lhsSize, int rhs, int rhsSize)
-            {
-                return std::abs(lhs * rhsSize - rhs * lhsSize) <= (std::max)(lhsSize, rhsSize);
-            };
-            return matches(a.hotX, a.width, b.hotX, b.width) && matches(a.hotY, a.height, b.hotY, b.height);
-        }
-
         Image CaptureCursorImage(HCURSOR cursor, const CapturedCursorShape& capture, uint16_t shapeId)
         {
             if (!cursor) return Image{proto::kCursorShapeHidden};
@@ -204,14 +176,10 @@ namespace osmium::cursor
                 ? nullptr : LoadCursorW(nullptr, MAKEINTRESOURCEW(shapeId));
             if (cursor == standard) return Image{shapeId};
 
-            auto image = CaptureDxgiCursor(capture, shapeId);
-            auto source = CaptureGdiCursor(cursor, shapeId);
-            if (!source && !image) return Image{shapeId};
-            const auto reference = standard ? CaptureGdiCursor(standard, shapeId) : std::nullopt;
-            if (source && (!image || !SameCursorHotspot(*source, *image) ||
-                HasFinerCursorImage(*source, *image) || (image == reference && source != reference)))
-                image = std::move(source);
-            if (image == reference) return Image{shapeId};
+            auto image = CaptureGdiCursor(cursor, shapeId);
+            if (!image) image = CaptureDxgiCursor(capture, shapeId);
+            if (!image) return Image{shapeId};
+            if (standard && image == CaptureGdiCursor(standard, shapeId)) return Image{shapeId};
             return std::move(*image);
         }
     }
@@ -248,13 +216,14 @@ namespace osmium::cursor
         ++m_Revision;
         m_NextChunk = 0;
         m_NextSend = 0;
+        m_RetryMs = 60;
     }
 
     void ImageSender::Update(OsmiumTransport& transport, uint64_t now, HCURSOR cursor,
                              const CapturedCursorShape& capture, uint16_t shapeId, uint64_t receivedRevision)
     {
         if (m_LastCapture == 0 || cursor != m_Cursor || shapeId != m_Image.shapeId ||
-            (m_NextChunk == 0 && (capture.generation != m_SourceGeneration || now - m_LastCapture >= 500)))
+            (m_NextChunk == 0 && (capture.generation != m_SourceGeneration || now - m_LastCapture >= 120)))
         {
             SetImage(CaptureCursorImage(cursor, capture, shapeId));
             m_LastCapture = now;
@@ -294,7 +263,8 @@ namespace osmium::cursor
         if (m_NextChunk == chunks)
         {
             m_NextChunk = 0;
-            m_NextSend = now + 400;
+            m_NextSend = now + m_RetryMs;
+            m_RetryMs = (std::min)(m_RetryMs * 2U, 400U);
         }
     }
 
@@ -350,7 +320,6 @@ namespace osmium::cursor
         m_HasChunk[header.chunkIndex] = true;
         if (--m_ChunksLeft != 0) return std::nullopt;
 
-        m_ReceivedRevision = header.revision;
         Image image{header.shapeId, header.width, header.height, header.hotX, header.hotY, hasColor};
         if (compressed)
         {
@@ -359,10 +328,14 @@ namespace osmium::cursor
             SIZE_T decoded = 0;
             if (!m_Decompressor || !Decompress(m_Decompressor, m_Encoded.data(), m_Encoded.size(), image.pixels.data(),
                                               image.pixels.size(), &decoded) || decoded != rawBytes)
-                return Image{header.shapeId};
+            {
+                m_Current = {};
+                return std::nullopt;
+            }
         }
         else
             image.pixels.swap(m_Encoded);
+        m_ReceivedRevision = header.revision;
         return image;
     }
 }

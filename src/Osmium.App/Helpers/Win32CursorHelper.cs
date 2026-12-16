@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Microsoft.UI.Input;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Gdi;
@@ -11,6 +12,7 @@ internal static class Win32CursorHelper
     private const int IdcArrow = 32512;
     private const uint DibRgbColors = 0;
     private const uint BiRgb = 0;
+    private static readonly Guid InputCursorStaticsInteropId = new("ac6f5065-90c4-46ce-beb7-05e138e54117");
 
     public static void DestroyCursorHandle(IntPtr hCursor)
     {
@@ -21,6 +23,28 @@ internal static class Win32CursorHelper
     }
 
     public static bool IsCurrentCursor(IntPtr cursor) => (IntPtr)PInvoke.GetCursor() == cursor;
+
+    public static unsafe InputCursor? CreateInputCursor(IntPtr cursor)
+    {
+        if (cursor == IntPtr.Zero) return null;
+        IntPtr result = IntPtr.Zero;
+        try
+        {
+            using var factory = WinRT.ActivationFactory.Get("Microsoft.UI.Input.InputCursor", InputCursorStaticsInteropId);
+            var vtable = *(void***)factory.ThisPtr;
+            var createFromHCursor = (delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr*, int>)vtable[6];
+            int hr = createFromHCursor(factory.ThisPtr, cursor, &result);
+            return hr >= 0 && result != IntPtr.Zero ? WinRT.MarshalInterface<InputCursor>.FromAbi(result) : null;
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException or NotSupportedException)
+        {
+            return null;
+        }
+        finally
+        {
+            if (result != IntPtr.Zero) Marshal.Release(result);
+        }
+    }
 
     public static int CursorSizeForDpi(uint dpi)
     {

@@ -3631,7 +3631,7 @@ namespace
                         ctx->refreshControllerCursor = false;
                     }
                 }
-                cursorPollMs = sendCursorImage ? 16ULL : 33ULL;
+                cursorPollMs = sendCursorImage ? 8ULL : 33ULL;
                 if (sendCursorImage)
                 {
                     lastSentCursorShapeId = -1;
@@ -5918,6 +5918,9 @@ namespace
                             ctx->pendingCursorImage = std::move(image);
                         }
                         ctx->callbackCv.notify_one();
+                        proto::ClientCursorImageStatePayload state{};
+                        state.receivedRevision = cursorImages.GetReceivedRevision();
+                        ctx->transport->SendEncrypted(proto::AppPacketType::ClientCursorImageState, &state, sizeof(state));
                     }
                 }
                 else if (type == proto::AppPacketType::HostCursorShape &&
@@ -8405,10 +8408,17 @@ OSMIUM_API void Osmium_ClientSetCursorImageCallback(void* clientHandle, OsmiumCl
 {
     if (!clientHandle) return;
     auto* ctx = static_cast<EmbeddedClientContext*>(clientHandle);
-    std::lock_guard<std::mutex> lock(ctx->callbackMutex);
-    ctx->cursorImageCallback = cb;
-    if (!cb) ctx->pendingCursorImage.reset();
-    ctx->acceptsCursorImages.store(cb != nullptr, std::memory_order_release);
+    {
+        std::lock_guard<std::mutex> lock(ctx->callbackMutex);
+        ctx->cursorImageCallback = cb;
+        if (!cb) ctx->pendingCursorImage.reset();
+        ctx->acceptsCursorImages.store(cb != nullptr, std::memory_order_release);
+    }
+    if (cb && ctx->transport && ctx->mouseMode.load(std::memory_order_relaxed) == 0)
+    {
+        proto::ClientCursorImageStatePayload state{};
+        ctx->transport->SendEncrypted(proto::AppPacketType::ClientCursorImageState, &state, sizeof(state));
+    }
 }
 
 OSMIUM_API void Osmium_ClientSetVirtualAudio(

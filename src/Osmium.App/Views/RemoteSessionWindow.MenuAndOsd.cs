@@ -200,6 +200,7 @@ public sealed partial class RemoteSessionWindow : Window
     private void InvalidateDynamicRemoteCursors()
     {
         if (_isClosed || _remoteSessionEnded) return;
+        ReleaseInputBitmap();
         if (VideoInputSurface.CustomCursor is { } current && _remoteInputCursors.ContainsValue(current))
             VideoInputSurface.CustomCursor = null;
         foreach (var cursor in _remoteInputCursors.Values) cursor.Dispose();
@@ -238,7 +239,13 @@ public sealed partial class RemoteSessionWindow : Window
         }
         if (bitmap != IntPtr.Zero)
         {
-            VideoInputSurface.CustomCursor = null;
+            if (_inputBitmapHandle != bitmap)
+            {
+                ReleaseInputBitmap();
+                _inputBitmap = Win32CursorHelper.CreateInputCursor(bitmap);
+                _inputBitmapHandle = bitmap;
+            }
+            VideoInputSurface.CustomCursor = _inputBitmap;
             ActivateVideoCursor(bitmap);
             return;
         }
@@ -293,6 +300,18 @@ public sealed partial class RemoteSessionWindow : Window
     private volatile IntPtr _activeRemoteCursor;
     private bool _videoCursorRefreshPending;
     private IntPtr _remoteImageHCursor;
+    private IntPtr _inputBitmapHandle;
+    private InputCursor? _inputBitmap;
+
+    private void ReleaseInputBitmap()
+    {
+        _inputBitmapHandle = IntPtr.Zero;
+        if (_inputBitmap == null) return;
+        if (ReferenceEquals(VideoInputSurface.CustomCursor, _inputBitmap))
+            VideoInputSurface.CustomCursor = null;
+        _inputBitmap.Dispose();
+        _inputBitmap = null;
+    }
 
     private void QueueRemoteCursorImage(int shapeId, int width, int height, int hotX, int hotY,
         int hasColor, IntPtr pixels, int length)
@@ -310,7 +329,7 @@ public sealed partial class RemoteSessionWindow : Window
 
         var frame = new RemoteCursorImage(shapeId, width, height, hotX, hotY, hasColor != 0, image);
         if (Interlocked.Exchange(ref _queuedRemoteCursorImage, frame) == null &&
-            !DispatcherQueue.TryEnqueue(ApplyQueuedRemoteCursorImage))
+            !DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.High, ApplyQueuedRemoteCursorImage))
             Interlocked.Exchange(ref _queuedRemoteCursorImage, null);
     }
 
@@ -342,6 +361,7 @@ public sealed partial class RemoteSessionWindow : Window
 
         _remoteImageSize = (frame.Width, frame.Height);
         var previousHandle = _remoteImageHCursor;
+        ReleaseInputBitmap();
         _remoteImageHCursor = frame.Pixels.Length == 0 ? IntPtr.Zero :
             Win32CursorHelper.CreateBitmapCursor(frame.Pixels, frame.Width, frame.Height, frame.HotX, frame.HotY,
                 frame.HasColor);
@@ -387,6 +407,7 @@ public sealed partial class RemoteSessionWindow : Window
 
     private void ClearRemoteCursorImage()
     {
+        ReleaseInputBitmap();
         Interlocked.Exchange(ref _queuedRemoteCursorImage, null);
         _remoteImageSource = null;
         _remoteImageSize = default;
