@@ -68,6 +68,8 @@ public sealed partial class AccountPage : Page
 
     private void AccountPage_Loaded(object sender, RoutedEventArgs e)
     {
+        App.Engine.AccountService.AgreementsChanged -= OnAgreementsChanged;
+        App.Engine.AccountService.AgreementsChanged += OnAgreementsChanged;
         App.Engine.AccountService.SessionChanged -= OnAccountSessionChanged;
         App.Engine.AccountService.SessionChanged += OnAccountSessionChanged;
         App.Engine.AccountService.SameAccountDevicesChanged -= OnSameAccountDevicesChanged;
@@ -89,12 +91,15 @@ public sealed partial class AccountPage : Page
         }
         else
         {
+            _ = LoadAgreementsAsync();
             _ = RefreshAuthAvailabilityAsync();
         }
     }
 
     private void AccountPage_Unloaded(object sender, RoutedEventArgs e)
     {
+        App.Engine.AccountService.AgreementsChanged -= OnAgreementsChanged;
+        ResetAgreementConsent();
         App.Engine.AccountService.SessionChanged -= OnAccountSessionChanged;
         App.Engine.AccountService.SameAccountDevicesChanged -= OnSameAccountDevicesChanged;
         App.Engine.Coordinator.HostSessionStarted -= OnHostSessionChanged;
@@ -119,7 +124,13 @@ public sealed partial class AccountPage : Page
     }
 
     private void OnAccountSessionChanged()
-        => DispatcherQueue.TryEnqueue(RefreshViewState);
+        => DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!IsLoaded) return;
+            if (App.Engine.AccountService.IsLoggedIn) ResetAgreementConsent();
+            else if (UnauthScrollViewer.Visibility != Visibility.Visible) _ = LoadAgreementsAsync();
+            RefreshViewState();
+        });
 
     private void OnSameAccountDevicesChanged(IReadOnlyList<AccountDeviceDto> _)
         => DispatcherQueue.TryEnqueue(() => RenderDevicesList(App.Engine.AccountService.SameAccountDevices));
@@ -198,6 +209,7 @@ public sealed partial class AccountPage : Page
 
     private void ApplyLocalization()
     {
+        ApplyAgreementStrings();
         AccountTitleText.Text = LocalizationService.GetString("Acc_PageTitle");
 
         ModeLoginTitleText.Text = LocalizationService.GetString("Acc_ModeLogin");

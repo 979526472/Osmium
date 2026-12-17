@@ -41,6 +41,25 @@
                         <TranslateTransform x:Name="ModeSelectCardTransform" />
                     </Border.RenderTransform>
                     <StackPanel x:Name="StepPanelModeSelect">
+                        <StackPanel Margin="18,12,18,10" Spacing="4">
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <CheckBox x:Name="TermsCheck" MinWidth="0" IsEnabled="False"
+                                          Checked="AgreementCheck_Changed" Unchecked="AgreementCheck_Changed" />
+                                <HyperlinkButton x:Name="TermsLink" Tag="terms" Padding="4" Click="AgreementLink_Click" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                <CheckBox x:Name="PrivacyCheck" MinWidth="0" IsEnabled="False"
+                                          Checked="AgreementCheck_Changed" Unchecked="AgreementCheck_Changed" />
+                                <HyperlinkButton x:Name="PrivacyLink" Tag="privacy" Padding="4" Click="AgreementLink_Click" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Spacing="12" Margin="28,0,0,0">
+                                <HyperlinkButton x:Name="CrossBorderLink" Tag="cross-border" FontSize="12" Padding="4" Click="AgreementLink_Click" />
+                                <HyperlinkButton x:Name="RecipientsLink" Tag="recipients" FontSize="12" Padding="4" Click="AgreementLink_Click" />
+                            </StackPanel>
+                            <ProgressBar x:Name="AgreementsLoading" IsIndeterminate="True" Visibility="Collapsed" />
+                            <TextBlock x:Name="AgreementsChangedText" Visibility="Collapsed" TextWrapping="Wrap" />
+                            <Button x:Name="RetryAgreements" Visibility="Collapsed" Click="RetryAgreements_Click" />
+                        </StackPanel>
                         <Button x:Name="BtnChooseLogin"
                                 Tag="0"
                                 HorizontalAlignment="Stretch"

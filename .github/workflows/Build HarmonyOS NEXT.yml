@@ -51,7 +51,7 @@ jobs:
           esac
           for path in ohos/entry/src/main/cpp/CMakeLists.txt third_party/mbedtls/CMakeLists.txt \
             ../native/deps/opus/CMakeLists.txt ../native/osmium-engine/include/OsmiumProtocol.h \
-            ../shared/osmium_{clipboard,message_center,network}/pubspec.yaml; do
+            ../shared/osmium_{clipboard,legal,message_center,network}/pubspec.yaml; do
             test -s "$path" || { echo "::error::Missing project dependency: $path"; exit 1; }
           done
 

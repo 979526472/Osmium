@@ -404,6 +404,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  osmium_legal:
+    dependency: "direct main"
+    description:
+      path: "../shared/osmium_legal"
+      relative: true
+    source: path
+    version: "0.1.0"
   osmium_message_center:
     dependency: "direct main"
     description:

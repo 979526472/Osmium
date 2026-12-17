@@ -64,6 +64,7 @@ public sealed partial class AccountService : IDisposable
 
         return code switch
         {
+            OsmiumErrorCode.AgreementsRequired => Tr("Acc_AgreementsChanged", string.Empty),
             OsmiumErrorCode.AccountLocked or OsmiumErrorCode.AccountAlreadyLocked
                 => Tr("Acc_ErrLocked", "Account is currently locked"),
             OsmiumErrorCode.AccountNotLocked
@@ -254,9 +255,29 @@ public sealed partial class AccountService : IDisposable
     {
         string? jsonPayload = payload == null ? null : JsonSerializer.Serialize(payload);
         bool shouldRetry = retryOnTransient ?? (method == HttpMethod.Get);
-        var raw = await SendWithTransientRetryAsync(
-            () => CreateJsonRequest(method, path, jsonPayload),
-            shouldRetry);
+        bool protectedRequest = method == HttpMethod.Post && RequiresAgreements(path);
+        var accepted = protectedRequest ? Volatile.Read(ref _consent) : null;
+        if (protectedRequest && accepted?.Origin != GetServiceBaseUri())
+            return new AccountApiResult<T> { Ok = false, HttpStatusCode = 428, Code = OsmiumErrorCode.AgreementsRequired };
+
+        var raw = await SendWithTransientRetryAsync(() =>
+        {
+            var request = CreateJsonRequest(method, path, jsonPayload);
+            if (accepted != null)
+            {
+                if (request.RequestUri != new Uri(accepted.Origin, path) || !ReferenceEquals(accepted, Volatile.Read(ref _consent)))
+                {
+                    request.Dispose();
+                    throw new HttpRequestException();
+                }
+                request.Headers.Add("X-Osmium-Terms", accepted.Terms);
+                request.Headers.Add("X-Osmium-Privacy", accepted.Privacy);
+            }
+            return request;
+        }, shouldRetry);
+        if (raw.StatusCode == 428 && accepted != null &&
+            ReferenceEquals(Interlocked.CompareExchange(ref _consent, null, accepted), accepted))
+            AgreementsChanged?.Invoke();
 
         return raw.IsNetworkError
             ? NetworkErrorResult<T>()

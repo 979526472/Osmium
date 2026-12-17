@@ -1758,4 +1758,11 @@
   <data name="Cli_Failed" xml:space="preserve"><value>Operation failed. Check profile permissions and service status.</value></data>
   <data name="Cli_Conflict" xml:space="preserve"><value>The service is bound to a different device profile.</value></data>
   <data name="Cli_NoCode" xml:space="preserve"><value>Set a code using --fixed-stdin or generate one with --rotate.</value></data>
+  <data name="Acc_AgreementRead" xml:space="preserve"><value>I have read and agree to the</value></data>
+  <data name="Acc_Terms" xml:space="preserve"><value>Terms of Service</value></data>
+  <data name="Acc_Privacy" xml:space="preserve"><value>Privacy Policy</value></data>
+  <data name="Acc_CrossBorder" xml:space="preserve"><value>Cross-border transfers</value></data>
+  <data name="Acc_Recipients" xml:space="preserve"><value>Third parties and recipients</value></data>
+  <data name="Acc_AgreementsChanged" xml:space="preserve"><value>The documents have changed. Review and confirm them again.</value></data>
+  <data name="Acc_AgreementsRetry" xml:space="preserve"><value>Unable to load agreements. Retry</value></data>
 </root>

@@ -1,0 +1,9 @@
+name: osmium_legal
+version: 0.1.0
+publish_to: none
+environment:
+  sdk: ^3.13.2
+dependencies:
+  flutter:
+    sdk: flutter
+  dio: ^5.8.0

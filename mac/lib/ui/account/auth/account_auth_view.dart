@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:osmium_legal/osmium_legal.dart';
 import 'package:macos_ui/macos_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
@@ -61,7 +62,13 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
   @override
   void initState() {
     super.initState();
+    unawaited(_service.agreements.load());
+    _service.agreements.addListener(_agreementsChanged);
     _providers = _service.fetchOAuthProviders();
+  }
+
+  void _agreementsChanged() {
+    if (mounted) setState(() {});
   }
 
   void _stopQr() {
@@ -92,6 +99,8 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
 
   @override
   void dispose() {
+    _service.agreements.removeListener(_agreementsChanged);
+    _service.agreements.clear();
     _stopQr();
     _stopOAuth();
     for (final field in [_email, _name, _code, _password, _confirm]) {
@@ -131,7 +140,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
   }
 
   Future<void> _run(Future<void> Function() action) async {
-    if (_busy) return;
+    if (_busy || (!_service.agreements.accepted && _mode != _Mode.reset)) return;
     setState(() {
       _busy = true;
       _message = null;
@@ -496,6 +505,14 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 10,
       children: [
+        if (mode == null || !_service.agreements.accepted)
+          AgreementPanel(
+            gate: _service.agreements,
+            open: ref.read(platformBridgeProvider).openExternalUrl,
+            color: OsmiumMacTheme.brand(context),
+            foreground: OsmiumMacTheme.secondaryText(context),
+            busy: _busy,
+          ),
         if (mode == null)
           _modeSelect(ready)
         else if (mode == _Mode.qr && _twoFa == null)
@@ -525,7 +542,7 @@ class _AccountAuthState extends ConsumerState<AccountAuthView> {
         final result = snapshot.data;
         final upgradeRequired =
             result?.code == OsmiumErrorCode.versionUnsupported;
-        final canSignIn = ready && !_busy && !upgradeRequired;
+        final canSignIn = ready && !_busy && !upgradeRequired && _service.agreements.accepted;
         final p = result?.data;
         final oauth = [
           if (p?.google == true) ('google', 'Google'),

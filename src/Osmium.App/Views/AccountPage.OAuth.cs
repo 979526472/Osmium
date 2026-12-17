@@ -20,7 +20,7 @@ public sealed partial class AccountPage : Page
 
     private bool ClientUpdateRequired => _oauthDiscovery?.Code == OsmiumErrorCode.VersionUnsupported;
 
-    private bool CanAttemptAuth => !_isBusy && !ClientUpdateRequired;
+    private bool CanAttemptAuth => !_isBusy && !ClientUpdateRequired && App.Engine.AccountService.HasAgreementConsent;
 
     private bool IsOAuthProviderAvailable(string provider)
         => _oauthDiscovery is { Ok: true, Data: { } providers } && provider switch

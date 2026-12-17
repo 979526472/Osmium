@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:osmium_legal/osmium_legal.dart';
 import 'package:osmium_message_center/osmium_message_center.dart';
 import 'package:dio/io.dart';
 
@@ -35,7 +36,10 @@ class AccountService {
             validateStatus: (_) => true,
           ),
         );
+    agreements = AgreementGate(_dio);
   }
+
+  late final AgreementGate agreements;
 
   void useProxyPolicy(LocalProxyPolicy policy) {
     final adapter = _dio.httpClientAdapter;
@@ -63,6 +67,7 @@ class AccountService {
     if (trimmed == _apiBaseUrl) return;
     _apiBaseUrl = trimmed;
     _dio.options.baseUrl = trimmed;
+    agreements.changeServer();
   }
 
   AccountSessionData? _session;
@@ -2944,6 +2949,7 @@ class AccountService {
   }
 
   void dispose() {
+    agreements.dispose();
     _sessionController.close();
     _dio.close();
   }

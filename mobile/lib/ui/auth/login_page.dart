@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:osmium_legal/osmium_legal.dart';
 
 import 'package:osmium_mobile/core/constants/osmium_constants.dart';
 import 'package:osmium_mobile/core/mobile_platform.dart';
@@ -84,7 +85,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   final _recoveryNewPwdCtrl = TextEditingController();
   final _recoveryConfirmPwdCtrl = TextEditingController();
 
-  bool get _canLogin => _authApiReachable && !_checkingAuthApi;
+  late final _agreements = ref.read(accountServiceProvider).agreements;
+  bool get _canLogin =>
+      _authApiReachable && !_checkingAuthApi && _agreements.accepted;
 
   bool get _hasRequiredInput {
     final hasEmail = _emailCtrl.text.trim().isNotEmpty;
@@ -105,6 +108,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   @override
   void initState() {
     super.initState();
+    unawaited(_agreements.load());
+    _agreements.addListener(_onFieldChanged);
     _emailCtrl.addListener(_onFieldChanged);
     _passwordCtrl.addListener(_onFieldChanged);
     _codeCtrl.addListener(_onFieldChanged);
@@ -113,6 +118,8 @@ class _LoginPageState extends ConsumerState<LoginPage> {
 
   @override
   void dispose() {
+    _agreements.removeListener(_onFieldChanged);
+    _agreements.clear();
     _emailCtrl.removeListener(_onFieldChanged);
     _passwordCtrl.removeListener(_onFieldChanged);
     _codeCtrl.removeListener(_onFieldChanged);
@@ -1205,7 +1212,15 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                                     ),
                                   ),
 
-                                  const SizedBox(height: 26),
+                                  const SizedBox(height: 14),
+                                  AgreementPanel(
+                                    gate: _agreements,
+                                    open: ref.read(platformBridgeProvider).openExternalUrl,
+                                    color: brandColor,
+                                    foreground: OsmiumColors.textPrimary(isDark),
+                                    busy: _submitting || _oauthBusy || _sendingCode,
+                                  ),
+                                  const SizedBox(height: 14),
 
                                   // Full-width rounded-12 soft-gray-to-cobalt CTA button
                                   GestureDetector(

@@ -39,6 +39,7 @@ public static class OsmiumErrorCode
     public const int TwoFaRequired = 102;
 
     public const int InvalidInput = 1001;
+    public const int AgreementsRequired = 1016;
     public const int UnsupportedMediaType = 1002;
     public const int PayloadTooLarge = 1003;
     public const int InvalidEmail = 1004;
