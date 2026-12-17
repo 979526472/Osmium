@@ -1152,6 +1152,22 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       return displays.length > 1 ? '${d.index + 1}. $base' : base;
     }
 
+    String displayLabel(HostDisplayDto display) {
+      final name = displayName(display);
+      return display.width > 0 && display.height > 0
+          ? '$name (${display.width}×${display.height})'
+          : name;
+    }
+
+    String displayDescription(HostDisplayDto display, {bool includeRefresh = false}) {
+      final name = '${displayName(display)}${display.isPrimary ? context.l10n.primary : ''}';
+      if (display.width <= 0 || display.height <= 0) return name;
+      final mode = includeRefresh && display.refreshRate > 0
+          ? context.l10n.nativeDisplayResolution(display.width, display.height, display.refreshRate)
+          : '${display.width}×${display.height}';
+      return '$name - $mode';
+    }
+
     Future<void> configureSessionVirtualDisplay({bool exclusive = false}) async {
       final vd = _session.sessionVirtualDisplay;
       if (!_session.canUseSessionVirtualDisplay || vd == null) return;
@@ -1255,7 +1271,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
           _submenu(context.l10n.displayMenu, CupertinoIcons.desktopcomputer, [
             for (final d in displays)
               _item(
-                '${displayName(d)}${d.isPrimary ? context.l10n.primary : ''} · ${d.width}×${d.height}',
+                displayDescription(d),
                 () => _session.switchDisplay(d.index),
                 selected: status.activeDisplayIndex == d.index,
               ),
@@ -1717,10 +1733,8 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                 children: [
                   for (final d in displays) ...[
                     _DisplayTab(
-                      label: '${displayName(d)} (${d.width}×${d.height})',
-                      tooltip:
-                          '${displayName(d)}${d.isPrimary ? context.l10n.primary : ''} - '
-                          '${context.l10n.nativeDisplayResolution(d.width, d.height, d.refreshRate)}',
+                      label: displayLabel(d),
+                      tooltip: displayDescription(d, includeRefresh: true),
                       selected: status.activeDisplayIndex == d.index,
                       onTap: () => _session.switchDisplay(d.index),
                     ),

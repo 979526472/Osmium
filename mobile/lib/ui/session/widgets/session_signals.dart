@@ -128,7 +128,8 @@ class SessionSignals {
     }
 
     final nextHost = _controller.hostStatus;
-    if (!_hostEqual(hostStatus.value, nextHost)) hostStatus.value = nextHost;
+    final displaysChanged = !_sameDisplays(hostStatus.value.displays, nextHost.displays);
+    if (displaysChanged || !_hostEqual(hostStatus.value, nextHost)) hostStatus.value = nextHost;
 
     final nextFocus = _controller.textFocus;
     if (textFocus.value != nextFocus) textFocus.value = nextFocus;
@@ -165,7 +166,6 @@ class SessionSignals {
       _controller.viewOnly,
       _controller.canSendFiles,
       nextHost.activeDisplayIndex,
-      nextHost.displays.length,
       _controller.hostDisplayScale,
       _controller.canChangeHostDisplayScale,
       _controller.superScreen,
@@ -177,7 +177,7 @@ class SessionSignals {
       _controller.canChooseCursorSize,
       nextStats.yuv420FallbackActive,
     );
-    if (misc != _lastMisc) {
+    if (displaysChanged || misc != _lastMisc) {
       _lastMisc = misc;
       revision.value++;
     }
@@ -195,7 +195,6 @@ class SessionSignals {
     int,
     bool,
     bool,
-    int,
     int,
     HostDisplayScaleDto?,
     bool,
@@ -268,6 +267,20 @@ class SessionSignals {
         a.message == b.message;
   }
 
+  static bool _sameDisplays(List<HostDisplayDto> a, List<HostDisplayDto> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      final x = a[i], y = b[i];
+      if (x.index != y.index || x.displayKey != y.displayKey ||
+          x.width != y.width || x.height != y.height || x.refreshRate != y.refreshRate ||
+          x.left != y.left || x.top != y.top) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   static bool _hostEqual(HostSessionStatusDto a, HostSessionStatusDto b) =>
       identical(a, b) ||
       (a.activeDisplayIndex == b.activeDisplayIndex &&
@@ -281,7 +294,6 @@ class SessionSignals {
           a.touchInput == b.touchInput &&
           a.touchTap == b.touchTap &&
           a.mouseClick == b.mouseClick &&
-          a.displays.length == b.displays.length &&
           a.sessionVirtualDisplay == b.sessionVirtualDisplay &&
           a.mouseMode == b.mouseMode);
 }

@@ -2656,6 +2656,8 @@ class RemoteSessionController extends ChangeNotifier {
               final map =
                   jsonDecode(utf8.decode(ev.payload)) as Map<String, dynamic>;
               final next = HostSessionStatusDto.fromJson(map);
+              final prev = _hostStatus;
+              if (isOlderDisplayStatus(prev.displayFirstFrameId, next.displayFirstFrameId)) break;
               final keyboard = map['keyboard'];
               if (_lanChannel != null && !_viewOnlyLocked &&
                   (map['inputAllowed'] == false || (keyboard is Map && keyboard['inputAllowed'] == false))) {
@@ -2663,12 +2665,6 @@ class RemoteSessionController extends ChangeNotifier {
                 _sendAuxFeatureConfig();
                 _portMapping?.dispose();
                 _portMapping = null;
-              }
-              final prev = _hostStatus;
-              if (prev.displayFirstFrameId != 0 &&
-                  next.displayFirstFrameId != 0 &&
-                  (next.displayFirstFrameId - prev.displayFirstFrameId).toSigned(32) < 0) {
-                break;
               }
               final actionChanged = next.lastAction.isNotEmpty &&
                   ((next.lastActionSeq > 0 &&

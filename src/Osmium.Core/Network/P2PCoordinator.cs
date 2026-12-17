@@ -154,6 +154,7 @@ public sealed class HostSessionStatusDto
 {
     [JsonPropertyName("inputAllowed")] public bool? InputAllowed { get; set; }
     [JsonPropertyName("desktopPair")] public HostDesktopPairDto? DesktopPair { get; set; }
+    [JsonPropertyName("extendedDisplay")] public bool ExtendedDisplay { get; set; }
     [JsonPropertyName("sessionVirtualDisplay")] public HostSessionVirtualDisplayDto? SessionVirtualDisplay { get; set; }
     [JsonPropertyName("systemDisplay")] public HostSystemDisplayDto? SystemDisplay { get; set; }
     [JsonPropertyName("keyboard")] public HostKeyboardStatusDto? Keyboard { get; set; }
@@ -338,6 +339,24 @@ public sealed class HostSessionStatusDto
         get;
         set;
     } = [];
+
+    public void RestoreDesktopPairDisplays()
+    {
+        if (Displays.Count >= 2 || DesktopPair?.Available != true || Keyboard?.Protocol != 1 ||
+            ExtendedDisplay || SessionVirtualDisplay?.Exclusive == true || ActiveDisplayIndex is not (0 or 1) ||
+            Displays.Any(display => display.Index is not (0 or 1))) return;
+
+        for (int index = 0; index < 2; index++)
+        {
+            if (Displays.Any(display => display.Index == index)) continue;
+            Displays.Insert(index, new HostStatusDisplayDto
+            {
+                Index = index,
+                Width = ActiveDisplayIndex == index ? NativeWidth : 0,
+                Height = ActiveDisplayIndex == index ? NativeHeight : 0
+            });
+        }
+    }
 }
 
 public sealed class RemoteSessionLaunchArgs

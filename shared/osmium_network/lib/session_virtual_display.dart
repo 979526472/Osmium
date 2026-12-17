@@ -1,3 +1,34 @@
+bool isOlderDisplayStatus(int previous, int next) =>
+    previous != 0 && (next == 0 || (next - previous).toSigned(32) < 0);
+
+List<Map<String, dynamic>> hostDisplayEntries(Map<String, dynamic> status) {
+  final raw = status['displays'];
+  if (raw is! List) return [];
+  final displays = raw.whereType<Map<String, dynamic>>().toList();
+  final active = status['activeDisplayIndex'];
+  final pair = status['desktopPair'];
+  final keyboard = status['keyboard'];
+  final virtual = status['sessionVirtualDisplay'];
+  if (displays.length < 2 &&
+      pair is Map && pair['available'] == true &&
+      keyboard is Map && keyboard['protocol'] == 1 &&
+      status['extendedDisplay'] != true &&
+      !(virtual is Map && virtual['exclusive'] == true) &&
+      (active == 0 || active == 1) &&
+      displays.every((item) => item['index'] == 0 || item['index'] == 1)) {
+    for (var index = 0; index < 2; index++) {
+      if (displays.any((item) => item['index'] == index)) continue;
+      displays.insert(index, {
+        'index': index,
+        'width': index == active ? status['nativeWidth'] : 0,
+        'height': index == active ? status['nativeHeight'] : 0,
+        'refreshRate': 0,
+      });
+    }
+  }
+  return displays;
+}
+
 enum SessionVirtualDisplayResult {
   none(0),
   created(1),

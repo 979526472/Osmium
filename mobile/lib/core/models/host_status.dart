@@ -33,9 +33,9 @@ class HostDisplayDto {
   factory HostDisplayDto.fromJson(Map<String, dynamic> json) {
     return HostDisplayDto(
       index: (json['index'] as num?)?.toInt() ?? 0,
-      width: (json['width'] as num?)?.toInt() ?? 1920,
-      height: (json['height'] as num?)?.toInt() ?? 1080,
-      refreshRate: (json['refreshRate'] as num?)?.toInt() ?? 60,
+      width: (json['width'] as num?)?.toInt() ?? 0,
+      height: (json['height'] as num?)?.toInt() ?? 0,
+      refreshRate: (json['refreshRate'] as num?)?.toInt() ?? 0,
       isPrimary: json['isPrimary'] == true,
       name: (json['name'] ?? '').toString(),
       deviceName: (json['deviceName'] ?? '').toString(),
@@ -181,15 +181,7 @@ class HostSessionStatusDto {
   final HostSessionVirtualDisplayDto? sessionVirtualDisplay;
 
   factory HostSessionStatusDto.fromJson(Map<String, dynamic> json) {
-    final rawDisplays = json['displays'];
-    final displays = <HostDisplayDto>[];
-    if (rawDisplays is List) {
-      for (final item in rawDisplays) {
-        if (item is Map<String, dynamic>) {
-          displays.add(HostDisplayDto.fromJson(item));
-        }
-      }
-    }
+    final displays = hostDisplayEntries(json).map(HostDisplayDto.fromJson).toList();
     final desktopPair = json['desktopPair'];
     return HostSessionStatusDto(
       activeDisplayIndex: (json['activeDisplayIndex'] as num?)?.toInt() ?? 0,

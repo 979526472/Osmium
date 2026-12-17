@@ -952,6 +952,7 @@ public sealed partial class RemoteSessionWindow : Window
                                      ((dto.LastActionSeq > 0 && dto.LastActionSeq != _hostStatus.LastActionSeq) ||
                                       dto.LastAction != _hostStatus.LastAction);
 
+            dto.RestoreDesktopPairDisplays();
             ObserveSessionVirtualDisplayStatus(dto);
             ConfirmDisplaySwitch(dto);
 

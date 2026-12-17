@@ -2140,6 +2140,7 @@ class RemoteSessionController extends ChangeNotifier {
                   jsonDecode(utf8.decode(ev.payload)) as Map<String, dynamic>;
               final next = HostSessionStatusDto.fromJson(map);
               final prev = _hostStatus;
+              if (isOlderDisplayStatus(prev.displayFirstFrameId, next.displayFirstFrameId)) break;
               final actionChanged = next.lastAction.isNotEmpty &&
                   ((next.lastActionSeq > 0 &&
                           next.lastActionSeq != prev.lastActionSeq) ||

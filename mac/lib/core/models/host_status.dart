@@ -29,9 +29,9 @@ class HostDisplayDto {
   factory HostDisplayDto.fromJson(Map<String, dynamic> json) {
     return HostDisplayDto(
       index: (json['index'] as num?)?.toInt() ?? 0,
-      width: (json['width'] as num?)?.toInt() ?? 1920,
-      height: (json['height'] as num?)?.toInt() ?? 1080,
-      refreshRate: (json['refreshRate'] as num?)?.toInt() ?? 60,
+      width: (json['width'] as num?)?.toInt() ?? 0,
+      height: (json['height'] as num?)?.toInt() ?? 0,
+      refreshRate: (json['refreshRate'] as num?)?.toInt() ?? 0,
       isPrimary: json['isPrimary'] == true,
       name: (json['name'] ?? '').toString(),
       deviceName: (json['deviceName'] ?? '').toString(),
@@ -224,6 +224,7 @@ class HostSessionStatusDto {
     this.platform = '',
     this.inputAllowed = true,
     this.activeDisplayIndex = 0,
+    this.displayFirstFrameId = 0,
     this.nativeWidth = 1920,
     this.nativeHeight = 1080,
     this.streamWidth = 1920,
@@ -258,6 +259,7 @@ class HostSessionStatusDto {
   final String platform;
   final bool inputAllowed;
   final int activeDisplayIndex;
+  final int displayFirstFrameId;
   final int nativeWidth;
   final int nativeHeight;
   final int streamWidth;
@@ -301,15 +303,7 @@ class HostSessionStatusDto {
   final List<HostDisplayDto> displays;
 
   factory HostSessionStatusDto.fromJson(Map<String, dynamic> json) {
-    final rawDisplays = json['displays'];
-    final displays = <HostDisplayDto>[];
-    if (rawDisplays is List) {
-      for (final item in rawDisplays) {
-        if (item is Map<String, dynamic>) {
-          displays.add(HostDisplayDto.fromJson(item));
-        }
-      }
-    }
+    final displays = hostDisplayEntries(json).map(HostDisplayDto.fromJson).toList();
     final sessionVirtualDisplay = HostSessionVirtualDisplayDto.fromJson(
       json['sessionVirtualDisplay'],
     );
@@ -338,6 +332,7 @@ class HostSessionStatusDto {
             _ => true,
           },
       activeDisplayIndex: (json['activeDisplayIndex'] as num?)?.toInt() ?? 0,
+      displayFirstFrameId: (json['displayFirstFrameId'] as num?)?.toInt() ?? 0,
       nativeWidth: (json['nativeWidth'] as num?)?.toInt() ?? 1920,
       nativeHeight: (json['nativeHeight'] as num?)?.toInt() ?? 1080,
       streamWidth: (json['streamWidth'] as num?)?.toInt() ?? 1920,

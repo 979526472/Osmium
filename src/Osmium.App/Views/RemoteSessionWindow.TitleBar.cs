@@ -147,8 +147,9 @@ public sealed partial class RemoteSessionWindow : Window
             switchBtn.Resources["ButtonBorderBrushPointerOver"] = transparentBrush;
             switchBtn.Resources["ButtonBorderBrushPressed"] = transparentBrush;
             switchBtn.Click += DisplayTabSwitch_Click;
-            ToolTipService.SetToolTip(switchBtn,
-                $"{tabLabel}{primarySuffix} - {d.Width}×{d.Height} @ {d.RefreshRate}Hz");
+            ToolTipService.SetToolTip(switchBtn, d.Width > 0 && d.Height > 0 && d.RefreshRate > 0
+                ? $"{tabLabel}{primarySuffix} - {d.Width}×{d.Height} @ {d.RefreshRate}Hz"
+                : $"{tabLabel}{primarySuffix}");
 
             tabRoot.Children.Add(fillPath);
             tabRoot.Children.Add(strokePath);
@@ -225,7 +226,9 @@ public sealed partial class RemoteSessionWindow : Window
             string primarySuffix = d.IsPrimary ? $" [{primaryTag}]" : string.Empty;
             var item = new RadioMenuFlyoutItem
             {
-                Text = $"{prefix}{baseName}{primarySuffix} ({d.Width}×{d.Height} @ {d.RefreshRate}Hz)",
+                Text = d.Width > 0 && d.Height > 0 && d.RefreshRate > 0
+                    ? $"{prefix}{baseName}{primarySuffix} ({d.Width}×{d.Height} @ {d.RefreshRate}Hz)"
+                    : $"{prefix}{baseName}{primarySuffix}",
                 GroupName = "HostDisplayGroup",
                 Tag = d.Index,
                 IsChecked = d.Index == activeIdx
