@@ -213,13 +213,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get importConfig => 'Import layout';
 
   @override
-  String get exportDialogTitle => 'Save key layout';
-
-  @override
   String get sessionDebugMode => 'Debug mode';
 
   @override
-  String get sessionDebugModeHint => 'Automatically record remote session diagnostics and save them on this device.';
+  String get sessionDebugModeHint =>
+      'Automatically record remote session diagnostics and save them on this device.';
 
   @override
   String get sessionDebugLogs => 'Remote session logs';
@@ -231,19 +229,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sessionDebugLogsEmpty => 'No remote session logs yet';
 
   @override
-  String get sessionDebugLogsLoadFailed => 'Couldn\'t read the remote session logs';
+  String get sessionDebugLogsLoadFailed =>
+      'Couldn\'t read the remote session logs';
 
   @override
   String get sessionDebugLogShare => 'Share log';
 
   @override
-  String get sessionDebugLogShareFailed => 'Couldn\'t open the system share sheet';
+  String get sessionDebugLogShareFailed =>
+      'Couldn\'t open the system share sheet';
 
   @override
   String get sessionDebugLogDelete => 'Delete log';
 
   @override
   String get sessionDebugLogDeleteFailed => 'Couldn\'t delete this log';
+
+  @override
+  String get exportDialogTitle => 'Save key layout';
 
   @override
   String get importDialogTitle => 'Choose a key layout file';
@@ -661,6 +664,65 @@ class AppLocalizationsEn extends AppLocalizations {
   ) {
     return '$device wants to use this device as a Windows wireless extended display.\n\nScreen: $width × $height @ ${refreshRate}Hz\nThe virtual display is removed from the PC when the session ends.';
   }
+
+  @override
+  String get extDisplayPresetNative => 'Native';
+
+  @override
+  String get extDisplayPresetComfortable => 'Scaled';
+
+  @override
+  String get extDisplayPreset1080p => '1080P';
+
+  @override
+  String get extDisplayPreset1440p => '2K';
+
+  @override
+  String get extDisplayScaleLabel => 'Clarity';
+
+  @override
+  String get extDisplayRefreshCapLabel => 'Refresh cap';
+
+  @override
+  String get extDisplayRefreshAuto => 'Native';
+
+  @override
+  String get extDisplayOrientationLabel => 'Orientation';
+
+  @override
+  String get extDisplayOrientationFollow => 'Auto';
+
+  @override
+  String get extDisplayPureDisplayMode =>
+      'Pure display (prevent accidental touch)';
+
+  @override
+  String get extDisplayPureDisplayShort => 'Lock touch';
+
+  @override
+  String get extDisplayRotate => 'Rotate';
+
+  @override
+  String get extDisplayReconnecting => 'Applying display settings...';
+
+  @override
+  String get extDisplayLaunchTitle => 'Wireless extended display';
+
+  @override
+  String extDisplayLaunchBody(
+    String device,
+    int width,
+    int height,
+    int refreshRate,
+  ) {
+    return 'Connect this device as a wireless extended display for $device.\n\nOutput: $width × $height @ ${refreshRate}Hz';
+  }
+
+  @override
+  String get extDisplayConnectNow => 'Connect';
+
+  @override
+  String get extDisplaySpecSummary => 'Virtual display';
 
   @override
   String get restart => 'Restart';
@@ -1684,10 +1746,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sessionUseRelayHint => 'Switch the current session to a relay.';
 
   @override
-  String get sessionAutomaticRelayFallback => 'Switch to relay during a session';
+  String get sessionAutomaticRelayFallback =>
+      'Switch to relay during a session';
 
   @override
-  String get sessionAutomaticRelayFallbackHint => 'Switch automatically if the internet connection remains unusable. Relay can still be used if a new connection fails.';
+  String get sessionAutomaticRelayFallbackHint =>
+      'Switch automatically if the internet connection remains unusable. Relay can still be used if a new connection fails.';
 
   @override
   String get sessionLanDirectOnlyHint => 'Unavailable on LAN';
@@ -1699,7 +1763,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sessionRelaySwitched => 'Using relay';
 
   @override
-  String get sessionRelaySwitchFailed => 'Could not switch to a relay. Continuing on the current connection.';
+  String get sessionRelaySwitchFailed =>
+      'Could not switch to a relay. Continuing on the current connection.';
 
   @override
   String get sessionDirectSwitching => 'Trying a direct connection';
@@ -1771,10 +1836,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get networkOsdLarge => 'Large';
 
   @override
-  String networkOsdBitrate(String value) => 'Bitrate ${value} Mbps';
+  String networkOsdBitrate(String value) {
+    return 'Bitrate $value Mbps';
+  }
 
   @override
-  String networkOsdLoss(String value) => 'Loss ${value}%';
+  String networkOsdLoss(String value) {
+    return 'Loss $value%';
+  }
 
   @override
   String get compact2 => 'Compact';
@@ -3126,14 +3195,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get extendedDisplayCustomResolution => 'Custom resolution';
 
   @override
-  String extendedDisplayConfigureInvite(String device) =>
-      '$device wants to use this phone as a Windows extended display.';
+  String extendedDisplayConfigureInvite(String device) {
+    return '$device wants to use this phone as a Windows extended display.';
+  }
 
   @override
-  String extendedDisplayNativeResolution(int width, int height) => 'Phone resolution $width×$height';
+  String extendedDisplayNativeResolution(int width, int height) {
+    return 'Phone resolution $width×$height';
+  }
 
   @override
-  String get extendedDisplayInvalidResolution => 'Enter even pixel values. Width 320–8192, height 320–4320.';
+  String get extendedDisplayInvalidResolution =>
+      'Enter even pixel values. Width 320–8192, height 320–4320.';
 
   @override
   String get extendedDisplayWidth => 'Width (px)';
@@ -3151,7 +3224,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get layoutWorkshopCloudQuota => 'Cloud quota';
 
   @override
-  String layoutWorkshopCloudUsage(int used, int limit, int remaining) => '$used/$limit used - $remaining remaining';
+  String layoutWorkshopCloudUsage(int used, int limit, int remaining) {
+    return '$used/$limit used - $remaining remaining';
+  }
 
   @override
   String get layoutWorkshopQuotaSignIn => 'Sign in to see your cloud quota';

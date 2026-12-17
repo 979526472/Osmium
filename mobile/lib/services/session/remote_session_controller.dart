@@ -20,6 +20,7 @@ import 'package:osmium_mobile/core/constants/osmium_constants.dart';
 import 'package:osmium_mobile/core/mobile_platform.dart';
 import 'package:osmium_mobile/core/models/account_models.dart';
 import 'package:osmium_mobile/core/models/device_identity.dart';
+import 'package:osmium_mobile/core/models/extended_display_spec.dart';
 import 'package:osmium_mobile/core/models/host_status.dart';
 import 'package:osmium_mobile/core/models/osmium_settings.dart';
 import 'package:osmium_mobile/core/models/port_mapping_rule.dart';
@@ -74,6 +75,7 @@ class SessionConnectRequest {
     this.extendedDisplayInviteId = '',
     this.extendedDisplayPhysicalWidthMm = 0,
     this.extendedDisplayPhysicalHeightMm = 0,
+    this.extendedDisplayPortrait = false,
   });
 
   factory SessionConnectRequest.forQuickLaunch(
@@ -101,6 +103,49 @@ class SessionConnectRequest {
   final String extendedDisplayInviteId;
   final int extendedDisplayPhysicalWidthMm;
   final int extendedDisplayPhysicalHeightMm;
+  final bool extendedDisplayPortrait;
+
+  SessionConnectRequest copyWith({
+    String? targetDeviceId,
+    String? targetDeviceName,
+    QuickLaunchAppDto? quickLaunch,
+    LanPeer? lanPeer,
+    String? accessCode,
+    bool? sameAccount,
+    bool? viewOnly,
+    bool? extendedDisplay,
+    int? extendedDisplayWidth,
+    int? extendedDisplayHeight,
+    int? extendedDisplayRefreshRate,
+    String? extendedDisplayInviteId,
+    int? extendedDisplayPhysicalWidthMm,
+    int? extendedDisplayPhysicalHeightMm,
+    bool? extendedDisplayPortrait,
+  }) {
+    return SessionConnectRequest(
+      targetDeviceId: targetDeviceId ?? this.targetDeviceId,
+      targetDeviceName: targetDeviceName ?? this.targetDeviceName,
+      quickLaunch: quickLaunch ?? this.quickLaunch,
+      lanPeer: lanPeer ?? this.lanPeer,
+      accessCode: accessCode ?? this.accessCode,
+      sameAccount: sameAccount ?? this.sameAccount,
+      viewOnly: viewOnly ?? this.viewOnly,
+      extendedDisplay: extendedDisplay ?? this.extendedDisplay,
+      extendedDisplayWidth: extendedDisplayWidth ?? this.extendedDisplayWidth,
+      extendedDisplayHeight:
+          extendedDisplayHeight ?? this.extendedDisplayHeight,
+      extendedDisplayRefreshRate:
+          extendedDisplayRefreshRate ?? this.extendedDisplayRefreshRate,
+      extendedDisplayInviteId:
+          extendedDisplayInviteId ?? this.extendedDisplayInviteId,
+      extendedDisplayPhysicalWidthMm:
+          extendedDisplayPhysicalWidthMm ?? this.extendedDisplayPhysicalWidthMm,
+      extendedDisplayPhysicalHeightMm: extendedDisplayPhysicalHeightMm ??
+          this.extendedDisplayPhysicalHeightMm,
+      extendedDisplayPortrait:
+          extendedDisplayPortrait ?? this.extendedDisplayPortrait,
+    );
+  }
 }
 
 /// Runs one FFI call that owns a native transport. Production defers it to a
@@ -354,6 +399,15 @@ class RemoteSessionController extends ChangeNotifier {
   SessionConnectRequest? get request => _request;
   bool get isExtendedDisplay =>
       _request?.extendedDisplay == true || _hostStatus.extendedDisplay;
+
+  int _extWidth = 0;
+  int _extHeight = 0;
+  int _extRefreshHz = 0;
+  bool _extPortrait = false;
+  int get extendedDisplayWidth => _extWidth;
+  int get extendedDisplayHeight => _extHeight;
+  int get extendedDisplayRefreshRate => _extRefreshHz;
+  bool get extendedDisplayPortrait => _extPortrait;
 
   static Future<({int width, int height, int refreshRate})>
   resolveNativeExtendedDisplaySpec(
@@ -750,7 +804,13 @@ class RemoteSessionController extends ChangeNotifier {
     _cancelling = false;
     _request = req;
     _hostName = req.targetDeviceName;
-    _viewOnly = _viewOnlyLocked = req.viewOnly;
+    _viewOnlyLocked = req.viewOnly;
+    _viewOnly = req.viewOnly ||
+        (req.extendedDisplay && _settings.extendedDisplayViewOnly);
+    _extWidth = 0;
+    _extHeight = 0;
+    _extRefreshHz = 0;
+    _extPortrait = false;
     _errorMessage = null;
     _pendingCaptcha = null;
     _hasReceivedFirstFrame = false;
@@ -967,52 +1027,70 @@ class RemoteSessionController extends ChangeNotifier {
       final localDisplay = await resolveNativeExtendedDisplaySpec(platformBridge);
       if (aborted()) return;
       _controllerDisplay = localDisplay;
-      final extWidth = req.extendedDisplay
-          ? ((req.extendedDisplayWidth > 0
-                    ? req.extendedDisplayWidth
-                    : localDisplay.width)
-                .clamp(320, OsmiumConstants.maxStreamWidth) &
-              ~1)
-          : 0;
-      final extHeight = req.extendedDisplay
-          ? ((req.extendedDisplayHeight > 0
-                    ? req.extendedDisplayHeight
-                    : localDisplay.height)
-                .clamp(320, OsmiumConstants.maxStreamHeight) &
-              ~1)
-          : 0;
-      final extRefreshHz = req.extendedDisplay
-          ? (req.extendedDisplayRefreshRate > 0
-                  ? req.extendedDisplayRefreshRate
-                  : localDisplay.refreshRate)
-              .clamp(30, OsmiumConstants.maxStreamFps)
-          : 0;
-      var extPhysicalWidthMm = 0;
-      var extPhysicalHeightMm = 0;
+      ResolvedExtendedDisplaySpec? extSpec;
       if (req.extendedDisplay) {
-        if (req.extendedDisplayPhysicalWidthMm > 0 &&
+        final metrics = await platformBridge.getDisplayMetrics();
+        if (aborted()) return;
+        final orientation = req.extendedDisplayPortrait
+            ? ExtendedDisplayOrientation.portrait
+            : _settings.extendedDisplayOrientation;
+        var resolved = resolveExtendedDisplaySpec(
+          metrics: metrics,
+          scalePreset: _settings.extendedDisplayScalePreset,
+          orientation: orientation,
+          maxFps: _settings.extendedDisplayMaxFps,
+        );
+        if (req.extendedDisplayWidth > 0 ||
+            req.extendedDisplayHeight > 0 ||
+            req.extendedDisplayRefreshRate > 0 ||
+            req.extendedDisplayPhysicalWidthMm > 0 ||
             req.extendedDisplayPhysicalHeightMm > 0) {
-          extPhysicalWidthMm =
-              req.extendedDisplayPhysicalWidthMm.clamp(0, 1500);
-          extPhysicalHeightMm =
-              req.extendedDisplayPhysicalHeightMm.clamp(0, 1000);
-        } else {
-          final metrics = await platformBridge.getDisplayMetrics();
-          if (aborted()) return;
-          if (metrics != null) {
-            var physW = metrics.physicalWidthMm.round();
-            var physH = metrics.physicalHeightMm.round();
-            if (metrics.isPortrait != (extHeight > extWidth) &&
-                physW > 0 &&
-                physH > 0) {
-              final swap = physW;
-              physW = physH;
-              physH = swap;
-            }
-            extPhysicalWidthMm = physW.clamp(0, 1500);
-            extPhysicalHeightMm = physH.clamp(0, 1000);
-          }
+          final width = (req.extendedDisplayWidth > 0
+                  ? req.extendedDisplayWidth
+                  : resolved.width)
+              .clamp(320, OsmiumConstants.maxStreamWidth)
+              .toInt() &
+              ~1;
+          final height = (req.extendedDisplayHeight > 0
+                  ? req.extendedDisplayHeight
+                  : resolved.height)
+              .clamp(320, OsmiumConstants.maxStreamHeight)
+              .toInt() &
+              ~1;
+          final refreshHz = (req.extendedDisplayRefreshRate > 0
+                  ? req.extendedDisplayRefreshRate
+                  : resolved.refreshRate)
+              .clamp(30, OsmiumConstants.maxStreamFps)
+              .toInt();
+          final physicalWidthMm = (req.extendedDisplayPhysicalWidthMm > 0
+                  ? req.extendedDisplayPhysicalWidthMm
+                  : resolved.physicalWidthMm)
+              .clamp(0, 1500)
+              .toInt();
+          final physicalHeightMm = (req.extendedDisplayPhysicalHeightMm > 0
+                  ? req.extendedDisplayPhysicalHeightMm
+                  : resolved.physicalHeightMm)
+              .clamp(0, 1000)
+              .toInt();
+          resolved = ResolvedExtendedDisplaySpec(
+            width: width,
+            height: height,
+            refreshRate: refreshHz,
+            physicalWidthMm: physicalWidthMm,
+            physicalHeightMm: physicalHeightMm,
+            isPortrait: height > width,
+          );
         }
+        extSpec = resolved;
+      }
+      final extWidth = extSpec?.width ?? 0;
+      final extHeight = extSpec?.height ?? 0;
+      final extRefreshHz = extSpec?.refreshRate ?? 0;
+      _extWidth = extWidth;
+      _extHeight = extHeight;
+      _extRefreshHz = extRefreshHz;
+      _extPortrait = extSpec?.isPortrait ?? false;
+      if (req.extendedDisplay) {
         _extendedDisplaySpec = (
           width: extWidth,
           height: extHeight,
@@ -1032,19 +1110,9 @@ class RemoteSessionController extends ChangeNotifier {
         viewOnly: req.viewOnly,
         relayOnly: relayOnly,
         extendedDisplay: req.extendedDisplay,
-        extendedDisplaySpec: req.extendedDisplay
-            ? <String, dynamic>{
-                'width': extWidth,
-                'height': extHeight,
-                'refreshRate': extRefreshHz,
-                if (extPhysicalWidthMm > 0)
-                  'physicalWidthMm': extPhysicalWidthMm,
-                if (extPhysicalHeightMm > 0)
-                  'physicalHeightMm': extPhysicalHeightMm,
-                if (!_recovery.active && req.extendedDisplayInviteId.isNotEmpty)
-                  'inviteId': req.extendedDisplayInviteId,
-              }
-            : null,
+        extendedDisplaySpec: extSpec?.toSignalingSpec(
+          inviteId: _recovery.active ? '' : req.extendedDisplayInviteId,
+        ),
       );
       _requestSubmitted = reqSent;
       if (!reqSent) {
@@ -1665,7 +1733,9 @@ class RemoteSessionController extends ChangeNotifier {
 
     unawaited(
       _applyStreamOrientation(
-        req.extendedDisplay ? (extHeight > extWidth ? 1 : 2) : _orientationMode,
+        req.extendedDisplay
+            ? ((_extPortrait || extHeight > extWidth) ? 1 : 2)
+            : _orientationMode,
       ),
     );
     _setPhase(
