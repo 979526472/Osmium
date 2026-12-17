@@ -14,6 +14,7 @@ import 'package:osmium_mobile/core/theme/osmium_motion.dart';
 import 'package:osmium_mobile/core/theme/osmium_theme.dart';
 import 'package:osmium_mobile/services/session/remote_session_controller.dart';
 import 'package:osmium_mobile/services/session/touch_input_router.dart';
+import 'package:osmium_mobile/ui/session/widgets/session_display_slide.dart';
 import 'package:osmium_mobile/ui/session/widgets/session_signals.dart';
 import 'package:osmium_mobile/ui/session/widgets/virtual_keyboard_overlay.dart'
     show KeyboardCover;
@@ -314,7 +315,7 @@ class TouchControlLayerState extends State<TouchControlLayer>
       ..addListener(_onLiftTick);
     _cursorRepaint = Listenable.merge([_cursorNorm, _loupe]);
     widget.signals.textFocus.addListener(_updateLift);
-    widget.signals.video.addListener(_updateLift);
+    widget.signals.video.addListener(_onVideoChanged);
     widget.signals.hostStatus.addListener(_handleHostDesktopChanged);
     widget.signals.revision.addListener(_checkPhysicalMouse);
     widget.keyboardCover?.addListener(_followKeyboard);
@@ -347,8 +348,8 @@ class TouchControlLayerState extends State<TouchControlLayer>
     if (widget.signals != oldWidget.signals) {
       oldWidget.signals.textFocus.removeListener(_updateLift);
       widget.signals.textFocus.addListener(_updateLift);
-      oldWidget.signals.video.removeListener(_updateLift);
-      widget.signals.video.addListener(_updateLift);
+      oldWidget.signals.video.removeListener(_onVideoChanged);
+      widget.signals.video.addListener(_onVideoChanged);
       oldWidget.signals.hostStatus.removeListener(_handleHostDesktopChanged);
       widget.signals.hostStatus.addListener(_handleHostDesktopChanged);
       oldWidget.signals.revision.removeListener(_checkPhysicalMouse);
@@ -421,7 +422,7 @@ class TouchControlLayerState extends State<TouchControlLayer>
     _rippleTicker.dispose();
     _rippleRepaint.dispose();
     widget.signals.textFocus.removeListener(_updateLift);
-    widget.signals.video.removeListener(_updateLift);
+    widget.signals.video.removeListener(_onVideoChanged);
     widget.signals.hostStatus.removeListener(_handleHostDesktopChanged);
     widget.signals.revision.removeListener(_checkPhysicalMouse);
     widget.keyboardCover?.removeListener(_followKeyboard);
@@ -434,6 +435,14 @@ class TouchControlLayerState extends State<TouchControlLayer>
   }
 
   void _followKeyboard() => _updateLift(trackKeyboard: true);
+
+  void _onVideoChanged() {
+    if (widget.controller.displaySwitch.value?.ready == false &&
+        !_lastViewport.isEmpty) {
+      _pan = _clampPan(_pan, _zoom, _lastViewport);
+    }
+    _updateLift();
+  }
 
   void _updateLift({bool trackKeyboard = false}) {
     if (!mounted) return;
@@ -1704,42 +1713,42 @@ class TouchControlLayerState extends State<TouchControlLayer>
         }
         final zoomVisible = _zoom > 1.05 && _zoomBadgeVisible;
 
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            // Full-bleed black canvas + hardware-decoded SurfaceProducer Texture
-            Container(color: Colors.black),
-
-            // Only this subtree follows the video; it repaints on its own.
-            ValueListenableBuilder<SessionVideoInfo>(
-              valueListenable: widget.signals.video,
-              builder: (context, info, _) {
-                final id = info.textureId;
-                if (id == null || id < 0) return const SizedBox.shrink();
-                final rect = _rectForPixels(viewport, info.size);
-                return Positioned.fromRect(
-                  rect: rect,
-                  child: RepaintBoundary(
-                    child: FadeTransition(
-                      opacity: widget.videoReveal,
-                      child: ScaleTransition(
-                        scale: Tween<double>(begin: 1.03, end: 1).animate(
-                          CurvedAnimation(
-                            parent: widget.videoReveal,
-                            curve: MiuixMotion.standardDecelerate,
-                          ),
+        return SessionDisplaySlide(
+          controller: widget.controller,
+          viewport: viewport,
+          onPrepare: () {
+            _cancelGestures(widget.controller);
+            _setLoupe(false);
+          },
+          video: ValueListenableBuilder<SessionVideoInfo>(
+            valueListenable: widget.signals.video,
+            builder: (context, info, _) {
+              final id = info.textureId;
+              if (id == null || id < 0) return const SizedBox.shrink();
+              final rect = _rectForPixels(viewport, info.size);
+              return Positioned.fromRect(
+                rect: rect,
+                child: RepaintBoundary(
+                  child: FadeTransition(
+                    opacity: widget.videoReveal,
+                    child: ScaleTransition(
+                      scale: Tween<double>(begin: 1.03, end: 1).animate(
+                        CurvedAnimation(
+                          parent: widget.videoReveal,
+                          curve: MiuixMotion.standardDecelerate,
                         ),
-                        child: Texture(
-                          textureId: id,
-                          filterQuality: FilterQuality.medium,
-                        ),
+                      ),
+                      child: Texture(
+                        textureId: id,
+                        filterQuality: FilterQuality.medium,
                       ),
                     ),
                   ),
-                );
-              },
-            ),
-
+                ),
+              );
+            },
+          ),
+          overlays: [
             // Gesture surface
             if (widget.gesturesEnabled)
               ValueListenableBuilder<int>(

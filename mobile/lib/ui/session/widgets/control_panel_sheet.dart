@@ -1020,12 +1020,17 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
         if (displays.length > 1)
           _LabeledRow(
             label: context.l10n.display2,
-            child: SessionSegmented(
-              labels: [for (final d in displays) '${d.index + 1}'],
-              selected: displays.indexWhere(
-                (d) => d.index == ctrl.hostStatus.activeDisplayIndex,
+            child: ValueListenableBuilder<DisplaySwitchState?>(
+              valueListenable: ctrl.displaySwitch,
+              builder: (_, change, _) => SessionSegmented(
+                labels: [for (final d in displays) '${d.index + 1}'],
+                selected: displays.indexWhere(
+                  (d) => d.index == (change != null && !change.ready
+                      ? change.target
+                      : ctrl.hostStatus.activeDisplayIndex),
+                ),
+                onSelect: (i) => ctrl.switchDisplay(displays[i].index),
               ),
-              onSelect: (i) => ctrl.switchDisplay(displays[i].index),
             ),
           ),
         if (ctrl.hostDisplayScale case final display?)

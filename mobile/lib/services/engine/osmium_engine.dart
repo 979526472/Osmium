@@ -886,6 +886,11 @@ class OsmiumEngine {
     }
   }
 
+  int? presentedFrameId(Pointer<Void>? session) {
+    if (session == null || session == nullptr) return null;
+    return _bindings?.presentedFrameId?.call(session);
+  }
+
   void switchDisplay(Pointer<Void>? session, int displayIndex) {
     if (session == null || session == nullptr) return;
     _bindings?.switchDisplay(session, displayIndex);

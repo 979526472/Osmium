@@ -349,6 +349,8 @@ OSMIUM_MOBILE_API void OsmiumMobile_SwitchDisplay(
     void* session,
     int32_t displayIndex);
 
+OSMIUM_MOBILE_API uint32_t OsmiumMobile_PresentedFrameId(void* session);
+
 OSMIUM_MOBILE_API int32_t OsmiumMobile_SetHostDisplayScale(
     void* session,
     uint32_t displayToken,

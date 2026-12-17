@@ -47,6 +47,8 @@ const _videoRecoveryLossMs = 2000;
 const _verifiedIpv4StandbyGraceMs = 750;
 const _videoRelayRetryMs = 4000;
 
+typedef DisplaySwitchState = ({int target, bool ready});
+
 enum SessionPhase {
   idle,
   requesting,
@@ -467,6 +469,12 @@ class RemoteSessionController extends ChangeNotifier {
       _phase == SessionPhase.streaming && _hasReceivedFirstFrame && _weakNetwork;
 
   HostSessionStatusDto _hostStatus = const HostSessionStatusDto();
+  final _displaySwitch = ValueNotifier<DisplaySwitchState?>(null);
+  ValueListenable<DisplaySwitchState?> get displaySwitch => _displaySwitch;
+  Timer? _displaySwitchTimeout;
+  int _originFirstFrame = 0;
+  int? _originPresentedFrame;
+  int _originReceivedFrames = 0;
   ({int requested, int max})? _shownWindowsFpsLimit;
   HostSessionStatusDto get hostStatus => _hostStatus;
 
@@ -726,6 +734,7 @@ class RemoteSessionController extends ChangeNotifier {
 
   void _setPhase(SessionPhase next, String label) {
     if (_disposed) return;
+    if (next != SessionPhase.streaming) _cancelDisplaySwitch();
     if (next != SessionPhase.connectingRelay) _stopRelayCountdown();
     _phase = next;
     _sessionDebugLog?.record('phase', {'phase': next.name});
@@ -2654,6 +2663,11 @@ class RemoteSessionController extends ChangeNotifier {
                 _portMapping = null;
               }
               final prev = _hostStatus;
+              if (prev.displayFirstFrameId != 0 &&
+                  next.displayFirstFrameId != 0 &&
+                  (next.displayFirstFrameId - prev.displayFirstFrameId).toSigned(32) < 0) {
+                break;
+              }
               final actionChanged = next.lastAction.isNotEmpty &&
                   ((next.lastActionSeq > 0 &&
                           next.lastActionSeq != prev.lastActionSeq) ||
@@ -2665,6 +2679,9 @@ class RemoteSessionController extends ChangeNotifier {
                   next.bitrateCeilingKbps != prev.bitrateCeilingKbps ||
                   next.encoderBitrateKbps != prev.encoderBitrateKbps;
               _hostStatus = next;
+              if (next.requiresSecureDesktopInput || next.sessionVirtualDisplay?.exclusive == true) {
+                _cancelDisplaySwitch();
+              }
               if (_hasReceivedFirstFrame) _pinAutofill?.update(next);
               final superChanged = _observeSuperScreen(prev, next);
               if (superChanged || next.activeDisplayIndex != prev.activeDisplayIndex) {
@@ -2780,6 +2797,7 @@ class RemoteSessionController extends ChangeNotifier {
             break;
         }
       }
+      if (_displaySwitchTimeout != null) _checkDisplayFrame();
     });
 
     // Poll stats every 300ms
@@ -3750,10 +3768,69 @@ class RemoteSessionController extends ChangeNotifier {
         old?.height != display?.height || old?.refreshRate != display?.refreshRate));
   }
 
+  void _cancelDisplaySwitch() {
+    _displaySwitchTimeout?.cancel();
+    _displaySwitchTimeout = null;
+    if (!_disposed) _displaySwitch.value = null;
+  }
+
+  void _checkDisplayFrame() {
+    final pending = _displaySwitch.value;
+    if (_disposed || _cancelling || _sessionHandle == null ||
+        _phase != SessionPhase.streaming || isExtendedDisplay ||
+        _hostStatus.requiresSecureDesktopInput ||
+        _hostStatus.sessionVirtualDisplay?.exclusive == true) {
+      _cancelDisplaySwitch();
+      return;
+    }
+    if (pending == null || pending.target != _hostStatus.activeDisplayIndex) return;
+
+    final first = _hostStatus.displayFirstFrameId;
+    if (first != 0 && _originFirstFrame != 0 &&
+        (first - _originFirstFrame).toSigned(32) <= 0) {
+      return;
+    }
+    final frame = engine.presentedFrameId(_sessionHandle);
+    if (frame != null) {
+      if (frame == 0) return;
+      if (first != 0) {
+        if ((frame - first).toSigned(32) < 0) return;
+      } else if (frame == _originPresentedFrame) {
+        return;
+      }
+    }
+    final current = engine.getStats(_sessionHandle);
+    if (frame == null && current.receivedFrames == _originReceivedFrames) return;
+    _displaySwitchTimeout?.cancel();
+    _displaySwitchTimeout = null;
+    if (current.videoWidth != _stats.videoWidth || current.videoHeight != _stats.videoHeight) {
+      _stats = current.withRelayLocation(_stats.relayLocation);
+      notifyListeners();
+    }
+    if (!_disposed && _displaySwitch.value == pending) {
+      _displaySwitch.value = (target: pending.target, ready: true);
+    }
+  }
+
   void switchDisplay(int displayIndex, {bool remember = true}) {
-    if (_sessionHandle == null || isExtendedDisplay ||
+    if (_disposed || _cancelling || _sessionHandle == null || isExtendedDisplay ||
         _hostStatus.sessionVirtualDisplay?.exclusive == true) {
       return;
+    }
+    if (remember && _phase == SessionPhase.streaming && _hasReceivedFirstFrame &&
+        !_hostStatus.requiresSecureDesktopInput &&
+        displayIndex != _hostStatus.activeDisplayIndex) {
+      if (_displaySwitchTimeout != null && _displaySwitch.value?.target == displayIndex) return;
+      _originFirstFrame = _hostStatus.displayFirstFrameId;
+      _originPresentedFrame = engine.presentedFrameId(_sessionHandle);
+      if (_originPresentedFrame == null) {
+        _originReceivedFrames = engine.getStats(_sessionHandle).receivedFrames;
+      }
+      _displaySwitchTimeout?.cancel();
+      _displaySwitchTimeout = Timer(const Duration(seconds: 2), _cancelDisplaySwitch);
+      _displaySwitch.value = (target: displayIndex, ready: false);
+    } else {
+      _cancelDisplaySwitch();
     }
     if (displayIndex != _hostStatus.activeDisplayIndex) {
       _hostDisplayScale = null;
@@ -4331,6 +4408,7 @@ class RemoteSessionController extends ChangeNotifier {
   }
 
   Future<void> _cleanupNative({required bool notifySignaling}) {
+    _cancelDisplaySwitch();
     _pinAutofill?.stop();
     setPhysicalKeyboardActive(false);
     _stopRelayCountdown();
@@ -4483,6 +4561,7 @@ class RemoteSessionController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _displaySwitch.dispose();
     unawaited(_defaultNetwork?.cancel());
     disconnect(notifySignaling: true, resetState: false);
     super.dispose();

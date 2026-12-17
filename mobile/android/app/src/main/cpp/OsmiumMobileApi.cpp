@@ -30,6 +30,7 @@
 #include <mbedtls/platform_util.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <condition_variable>
 #include <cstring>
@@ -136,6 +137,7 @@ namespace
 
         std::atomic<bool> stopFlag{false};
         std::atomic<bool> firstFrameRendered{false};
+        std::atomic<uint32_t> presentedFrameId{0};
         std::atomic<bool> sessionActive{true};
 
         std::mutex frameQueueMutex;
@@ -840,6 +842,13 @@ namespace
 #endif
 #if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT) || defined(OSMIUM_OHOS_CLIENT)
         uint64_t lastDecodableFrameMs = 0;
+        struct FrameStamp
+        {
+            uint64_t captureUs;
+            uint32_t id;
+        };
+        std::array<FrameStamp, 32> submitted{};
+        size_t nextStamp = 0;
         const auto discardIncompatibleFrame = [&](uint8_t frameColorFlags, bool yuv444DecodeFailed)
         {
             if (!ctx->RejectIncompatibleVideoFormat(frameColorFlags, yuv444DecodeFailed)) return false;
@@ -858,6 +867,16 @@ namespace
         auto onRendered = [&](uint32_t rendered, uint32_t decUs, uint64_t renderedCaptureUs, bool resetIdrBackoff)
         {
             if (rendered == 0) return;
+#if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT) || defined(OSMIUM_OHOS_CLIENT)
+            for (size_t i = 0; i < submitted.size(); ++i)
+            {
+                const auto& stamp = submitted[(nextStamp - 1 - i) % submitted.size()];
+                if (!stamp.id) break;
+                if (stamp.captureUs != renderedCaptureUs) continue;
+                ctx->presentedFrameId.store(stamp.id, std::memory_order_release);
+                break;
+            }
+#endif
             const uint64_t nowUs = MobileTransport::NowMicros();
             if (renderedCaptureUs > 0)
             {
@@ -1035,6 +1054,7 @@ namespace
 #if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT) || defined(OSMIUM_OHOS_CLIENT)
             if (discardIncompatibleFrame(frame.colorFlags, false)) continue;
             lastDecodableFrameMs = MobileTransport::NowMillis();
+            submitted[nextStamp++ % submitted.size()] = {frame.captureTimeUs, frame.frameId};
 #endif
             if (ctx->diagnostics.enabled.load(std::memory_order_relaxed))
                 ctx->diagnostics.framesPassedToDecoder.fetch_add(1, std::memory_order_relaxed);
@@ -1603,7 +1623,7 @@ extern "C"
         if (ctx->audioRecvThread.joinable()) ctx->audioRecvThread.join();
         if (ctx->decodeThread.joinable()) ctx->decodeThread.join();
 #if defined(__ANDROID__) || defined(OSMIUM_IOS_CLIENT) || defined(OSMIUM_OHOS_CLIENT)
-        ctx->transport->SetReceivingVideo(false);
+        if (ctx->transport) ctx->transport->SetReceivingVideo(false);
 #endif
 
         ctx->audio.StopAll();
@@ -2021,6 +2041,12 @@ extern "C"
         {
             ctx->transport->SendEncrypted(osmium::proto::AppPacketType::InputTouch, &pkt, len);
         }
+    }
+
+    uint32_t OsmiumMobile_PresentedFrameId(void* session)
+    {
+        if (!session) return 0;
+        return static_cast<MobileSessionContext*>(session)->presentedFrameId.load(std::memory_order_acquire);
     }
 
     void OsmiumMobile_SwitchDisplay(void* session, int32_t displayIndex)
