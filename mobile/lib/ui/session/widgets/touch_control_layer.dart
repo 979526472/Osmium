@@ -76,6 +76,7 @@ class TouchControlLayer extends StatefulWidget {
     this.displayMode = DisplayMode.fit,
     this.devicePixelRatio = 1.0,
     required this.enableHaptics,
+    this.touchRipples = true,
     required this.onUserInteraction,
     this.keyboardCover,
     this.gesturesEnabled = true,
@@ -103,11 +104,13 @@ class TouchControlLayer extends StatefulWidget {
   /// Physical pixels per logical pixel, used by [DisplayMode.original].
   final double devicePixelRatio;
   final bool enableHaptics;
+  final bool touchRipples;
   final VoidCallback onUserInteraction;
   final bool gesturesEnabled;
   final Widget Function(
     TouchInputRouter input,
     Offset Function(Offset) placeCursor,
+    ValueChanged<Offset> moveCursor,
   )?
   inputOverlayBuilder;
 
@@ -519,6 +522,7 @@ class TouchControlLayerState extends State<TouchControlLayer>
   }
 
   void _addRipple(Offset pos, {bool rightClick = false}) {
+    if (!widget.touchRipples) return;
     if (!_rippleTicker.isTicking) {
       _rippleClockUs = 0;
       _rippleTicker.start();
@@ -720,6 +724,40 @@ class TouchControlLayerState extends State<TouchControlLayer>
   void _sendPointer(Offset norm) {
     _cursorNorm.value = norm;
     widget.controller.sendAbsoluteMouse(norm.dx, norm.dy);
+  }
+
+  Offset _relativeFraction = Offset.zero;
+
+  void _moveMappedCursor(Offset step, Size viewport) {
+    if (!widget.gesturesEnabled) return;
+    final rect = _computeVideoRect(viewport);
+    if (rect.isEmpty) return;
+    final host = widget.signals.hostStatus.value;
+    final width = math.max(1, host.nativeWidth);
+    final height = math.max(1, host.nativeHeight);
+    final delta = Offset(
+      step.dx * widget.sensitivity / rect.width,
+      step.dy * widget.sensitivity / rect.height,
+    );
+    final current = _cursorNorm.value;
+    final next = Offset(
+      (current.dx + delta.dx).clamp(0.0, 1.0),
+      (current.dy + delta.dy).clamp(0.0, 1.0),
+    );
+    if (widget.signals.showsControllerCursor.value &&
+        !_input.isMouseButtonHeld(_rightButton)) {
+      _relativeFraction = Offset.zero;
+      _sendPointer(next);
+    } else {
+      final raw = Offset(delta.dx * width, delta.dy * height) + _relativeFraction;
+      final pixels = Offset(raw.dx.roundToDouble(), raw.dy.roundToDouble());
+      _relativeFraction = raw - pixels;
+      _cursorNorm.value = next;
+      if (pixels != Offset.zero) {
+        widget.controller.sendRelativeMouse(pixels.dx, pixels.dy);
+      }
+    }
+    _keepCursorInView(viewport);
   }
 
   void _moveCursorBy(Offset step, Size viewport, Duration elapsed) {
@@ -1846,6 +1884,7 @@ class TouchControlLayerState extends State<TouchControlLayer>
             ?widget.inputOverlayBuilder?.call(
               _input,
               (position) => _placeCursor(position, viewport),
+              (delta) => _moveMappedCursor(delta, viewport),
             ),
             if (_showDock) _buildFloatingVirtualMouse(context, viewport),
           ],

@@ -3155,6 +3155,7 @@ namespace osmium
         }
         {
             std::lock_guard<std::mutex> fnl(m_RelaySendMutex);
+            m_RelayQueuePressure.store(false, std::memory_order_relaxed);
             m_RelaySendFn = std::move(sendFn);
         }
         {
@@ -3663,7 +3664,9 @@ namespace osmium
             }
             if (fn && !m_Closed.load(std::memory_order_acquire))
             {
-                return fn(wireBuf, wireLen, dropGroupId);
+                const int result = fn(wireBuf, wireLen, dropGroupId);
+                if (result == 2) m_RelayQueuePressure.store(true, std::memory_order_relaxed);
+                return result != 0;
             }
             if (forceRelay || m_RelayMode.load(std::memory_order_acquire)) return false;
         }

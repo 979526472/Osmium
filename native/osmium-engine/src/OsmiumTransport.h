@@ -30,7 +30,7 @@ namespace osmium
         CloudRelay = 4
     };
 
-    using RelaySendFunc = std::function<bool(const uint8_t* data, size_t len, int32_t dropGroupId)>;
+    using RelaySendFunc = std::function<int(const uint8_t* data, size_t len, int32_t dropGroupId)>;
 
     struct CandidateEndpoint
     {
@@ -116,6 +116,7 @@ namespace osmium
             return m_Connected.load(std::memory_order_acquire) && !m_Closed.load(std::memory_order_acquire);
         }
 
+        bool ConsumeRelayQueuePressure() { return m_RelayQueuePressure.exchange(false, std::memory_order_relaxed); }
         int32_t GetTransportRoute() const { return m_Route.load(); }
         bool PeerManagesDirectRecovery() const { return m_PeerManagesDirectRecovery.load(std::memory_order_acquire); }
         bool ManagesDirectRecovery() const { return m_AutomaticVideoRecovery.load(std::memory_order_acquire); }
@@ -366,6 +367,7 @@ namespace osmium
         std::atomic<uint32_t> m_RelayPendingCount{0};
         std::mutex m_RelaySendMutex;
         RelaySendFunc m_RelaySendFn;
+        std::atomic<bool> m_RelayQueuePressure{false};
         std::mutex m_RelayRecvMutex;
         std::condition_variable m_RelayRecvCv;
         std::deque<std::vector<uint8_t>> m_RelayRecvQueue;

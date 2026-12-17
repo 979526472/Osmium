@@ -219,6 +219,7 @@ jobs:
 
           $requiredFiles = @(
               "Osmium.exe",
+              "Osmium-cli.exe",
               "OsmiumEngine.dll",
               "SDL3.dll",
               "avcodec-62.dll",
@@ -262,7 +263,7 @@ jobs:
           $expectedMachine = if ($env:TARGET_ARCH -eq "arm64") { "Arm64" } else { "Amd64" }
           $extendedDllCharacteristics = 20
           $cetCompat = 1
-          foreach ($relative in "Osmium.exe", "updater\Osmium.Updater.exe") {
+          foreach ($relative in "Osmium.exe", "Osmium-cli.exe", "updater\Osmium.Updater.exe") {
               $path = Join-Path $env:APP_OUTPUT $relative
               $pe = [System.Reflection.PortableExecutable.PEReader]::new([System.IO.File]::OpenRead($path))
               try {

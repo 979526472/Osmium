@@ -488,7 +488,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
       tabs.indexWhere((tab) => tab.kind.index == _tabIndex),
     );
     void selectDestination(int index) => _selectTab(tabs[index].kind.index);
-    Widget navIcon(_NavIconKind kind) => _RoundedNavIcon(
+    Widget navIcon(_NavIconKind kind) => _HomeNavIcon(
       key: ValueKey(kind),
       kind: kind,
       selected: tabs[navIndex].kind == kind,

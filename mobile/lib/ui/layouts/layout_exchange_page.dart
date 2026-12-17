@@ -26,8 +26,10 @@ class TouchLayoutExchangePage extends StatefulWidget {
     super.key,
     required this.account,
     this.scope,
+    this.inSession = false,
   });
 
+  final bool inSession;
   final AccountService account;
   final AccountRequestScope? scope;
 
@@ -61,6 +63,7 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
   @override
   void initState() {
     super.initState();
+    if (widget.inSession) _view = LayoutExchangeView.market;
     _load();
   }
 
@@ -283,6 +286,7 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
     if (scope == null || _loading || _action) return;
     setState(() => _action = true);
     try {
+      String? importedId;
       var changed = false;
       await Navigator.of(context).push<void>(
         MaterialPageRoute(
@@ -292,11 +296,14 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
             view: view,
             summary: item,
             onChanged: () => changed = true,
+            onImported: widget.inSession ? (id) => importedId = id : null,
             onEditCopy: (preset) => _openWorkspace(preset, copy: true),
           ),
         ),
       );
-      if (mounted && changed) {
+      if (mounted && importedId != null) {
+        Navigator.pop(context, importedId);
+      } else if (mounted && changed) {
         _resetPage();
         await _load();
       }
@@ -683,7 +690,7 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
             if (canShare) ...[
               const MobileDivider(indent: 52),
               MobileListTile(
-                icon: Icons.mail_outline_rounded,
+                icon: Icons.share_outlined,
                 title: l10n.layoutExchangeShare,
                 onTap: () => Navigator.of(ctx).pop(_PresetAction.share),
               ),
@@ -888,6 +895,33 @@ class _TouchLayoutExchangePageState extends State<TouchLayoutExchangePage> {
                 physics: MobilePullToRefresh.physics,
                 children: [
                   if (view == null) ...[
+                    if (widget.scope case final scope?) ...[
+                      MobileCard(
+                        radius: 14,
+                        child: MobileListTile(
+                          icon: Icons.key_outlined,
+                          title: l10n.layoutCodeImport,
+                          enabled: !_action && !_loading,
+                          onTap: () async {
+                            setState(() => _action = true);
+                            try {
+                              final id = await importPrivateLayout(context, widget.account, scope);
+                              if (!mounted || !context.mounted || id == null) return;
+                              if (widget.inSession) {
+                                Navigator.pop(context, id);
+                                return;
+                              }
+                              showMiuixToast(context, l10n.layoutExchangeImported);
+                              _resetPage();
+                              await _load();
+                            } finally {
+                              if (mounted) setState(() => _action = false);
+                            }
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
                     MobileCard(
                       radius: 14,
                       child: MobileListTile(

@@ -69,6 +69,27 @@ public sealed class EngineService : IDisposable
     private int _rotatingWsAuth;
     private long _lastWsAuthRotateTickMs;
     private bool _initialized;
+    private readonly object _onlineLock = new();
+    private EventWaitHandle? _onlineMarker;
+
+    private void UpdateOnlineMarker(SignalingConnectionState state, string _)
+    {
+        lock (_onlineLock)
+        {
+            _onlineMarker?.Dispose();
+            _onlineMarker = null;
+            if (_disposed != 0 || state != SignalingConnectionState.Connected) return;
+            try
+            {
+                _onlineMarker = new EventWaitHandle(true, EventResetMode.ManualReset,
+                    ServiceAutoStartHelper.OnlineMarkerName(SettingsService.Identity));
+            }
+            catch (Exception ex)
+            {
+                Logging.Warn($"Online status unavailable ({ex.GetType().Name})");
+            }
+        }
+    }
     private int _disposed;
 
     public SettingsService SettingsService
@@ -237,6 +258,7 @@ public sealed class EngineService : IDisposable
             RefreshGpus();
             _ = Task.Run(ProbeCapabilitiesSafe);
 
+            Signaling.StateChanged += UpdateOnlineMarker;
             ConnectSignaling();
 
             return true;
@@ -507,6 +529,8 @@ public sealed class EngineService : IDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
 
+        Signaling.StateChanged -= UpdateOnlineMarker;
+        UpdateOnlineMarker(SignalingConnectionState.Disconnected, string.Empty);
         SettingsService.KeepAwakeSaved -= ApplyKeepAwakeSetting;
         _sleepPrevention?.Dispose();
         _ltokenRefreshTimer.Dispose();

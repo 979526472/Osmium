@@ -114,6 +114,26 @@
         </Content>
     </ItemGroup>
 
+    <Target Name="BuildDeploymentCli" AfterTargets="_CreateAppHost" Condition="'$(DesignTimeBuild)' != 'true' and Exists('$(AppHostSourcePath)')">
+        <CreateAppHost AppHostSourcePath="$(AppHostSourcePath)"
+                       AppHostDestinationPath="$(IntermediateOutputPath)Osmium-cli.exe"
+                       AppBinaryName="$(AssemblyName)$(TargetExt)"
+                       IntermediateAssembly="@(IntermediateAssembly->'%(FullPath)')"
+                       WindowsGraphicalUserInterface="false"
+                       DisableCetCompat="$(_DisableCetCompat)" />
+        <Copy SourceFiles="$(IntermediateOutputPath)Osmium-cli.exe" DestinationFolder="$(TargetDir)" />
+        <ItemGroup>
+            <FileWrites Include="$(TargetDir)Osmium-cli.exe;$(IntermediateOutputPath)Osmium-cli.exe" />
+        </ItemGroup>
+    </Target>
+
+    <Target Name="PublishDeploymentCli" AfterTargets="ComputeFilesToPublish">
+        <ItemGroup>
+            <ResolvedFileToPublish Include="$(TargetDir)Osmium-cli.exe" RelativePath="Osmium-cli.exe"
+                                   CopyToPublishDirectory="PreserveNewest" />
+        </ItemGroup>
+    </Target>
+
     <Target Name="GenerateGitBuildInfo" BeforeTargets="BeforeCompile;CoreCompile">
         <Exec Command="git -C &quot;$(MSBuildProjectDirectory)\..\..&quot; rev-parse --abbrev-ref HEAD" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="Low" StandardErrorImportance="Low">
             <Output TaskParameter="ConsoleOutput" PropertyName="_OsmiumGitBranchRaw" />

@@ -50,7 +50,9 @@ public sealed partial class SettingsService
     public event Action? OsdPositionLockChanged;
     internal event Action<bool>? KeepAwakeSaved;
 
-    public SettingsService(string? overrideDataDirectory = null, bool isServiceHostMode = false)
+    public bool HasStoredIdentity => File.Exists(_identityPath) || File.Exists(_legacyIdentityPath);
+
+    public SettingsService(string? overrideDataDirectory = null, bool isServiceHostMode = false, bool forManagement = false)
     {
         _isServiceHostMode = isServiceHostMode;
         if (!string.IsNullOrWhiteSpace(overrideDataDirectory))
@@ -66,17 +68,19 @@ public sealed partial class SettingsService
                 : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Osmium");
         }
 
-        Directory.CreateDirectory(_dataDir);
+        if (!forManagement) Directory.CreateDirectory(_dataDir);
         _settingsPath = Path.Combine(_dataDir, "settings.json");
         _identityPath = Path.Combine(
             _dataDir,
             _isServiceHostMode ? ServiceAutoStartHelper.ServiceIdentityFileName : IdentityFileName);
         _legacyIdentityPath = Path.Combine(_dataDir, LegacyIdentityFileName);
 
-        Load();
+        Load(forManagement);
     }
 
-    public void Load()
+    public void Load() => Load(false);
+
+    private void Load(bool forManagement)
     {
         lock (_lock)
         {
@@ -87,7 +91,7 @@ public sealed partial class SettingsService
                     string json = File.ReadAllText(_settingsPath);
                     Settings = JsonSerializer.Deserialize<OsmiumSettings>(json, JsonOptions) ?? new OsmiumSettings();
                 }
-                catch
+                catch when (!forManagement)
                 {
                     Settings = new OsmiumSettings();
                 }
@@ -111,7 +115,14 @@ public sealed partial class SettingsService
                 loadedIdentity = TryLoadLegacyPlaintextIdentity(_legacyIdentityPath);
             }
 
+            if (forManagement && loadedIdentity == null && HasStoredIdentity) throw new InvalidDataException();
             Identity = loadedIdentity ?? new DeviceIdentity();
+            if (AccessMode == HostAccessMode.Fixed) Settings.RequireApprovalDialog = false;
+            if (forManagement)
+            {
+                if (loadedIdentity == null) Identity.EnsureValid();
+                return;
+            }
 
             if (Identity.RefreshPolicy == AccessCodeRefreshPolicy.OnAppStartup)
             {
@@ -164,7 +175,9 @@ public sealed partial class SettingsService
         }
     }
 
-    public void SaveIdentity()
+    public void SaveIdentity() => SaveIdentityCore();
+
+    private bool SaveIdentityCore()
     {
         lock (_lock)
         {
@@ -221,6 +234,7 @@ public sealed partial class SettingsService
             {
                 DpapiStorageHelper.SecureDeleteFile(_legacyIdentityPath);
             }
+            return encryptedSaved;
         }
     }
 
@@ -237,11 +251,9 @@ public sealed partial class SettingsService
                     ServiceIdentityEntropyBytes,
                     "OsmiumServiceIdentity",
                     localMachineScope: true);
-                if (svcCipher != null)
-                {
-                    string stagedPath = Path.Combine(_dataDir, ServiceAutoStartHelper.ServiceIdentityFileName);
-                    DpapiStorageHelper.WriteBytesAtomic(stagedPath, svcCipher);
-                }
+                if (svcCipher == null) throw new CryptographicException();
+                string stagedPath = Path.Combine(_dataDir, ServiceAutoStartHelper.ServiceIdentityFileName);
+                DpapiStorageHelper.WriteBytesAtomic(stagedPath, svcCipher);
             }
             finally
             {

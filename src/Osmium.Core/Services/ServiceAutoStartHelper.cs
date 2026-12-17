@@ -466,9 +466,20 @@ public static partial class ServiceAutoStartHelper
         return true;
     }
 
-    public static bool IsServiceHostStreaming()
+    internal static string OnlineMarkerName(Osmium.Core.Models.DeviceIdentity identity)
     {
-        IntPtr h = OpenEventW(Synchronize, false, ServiceHostStreamingEventName);
+        var bytes = System.Text.Encoding.UTF8.GetBytes("Osmium.Status.v1:" + identity.DeviceSecret);
+        return @"Global\OsmiumConnected-" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+    }
+
+    public static bool IsOnline(Osmium.Core.Models.DeviceIdentity identity) =>
+        IsEventSet(OnlineMarkerName(identity));
+
+    public static bool IsServiceHostStreaming() => IsEventSet(ServiceHostStreamingEventName);
+
+    private static bool IsEventSet(string name)
+    {
+        IntPtr h = OpenEventW(Synchronize, false, name);
         if (h == IntPtr.Zero) return false;
         try
         {

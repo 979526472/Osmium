@@ -5,6 +5,8 @@ import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:osmium_mobile/services/storage/touch_layout_store.dart';
 import 'package:flutter_miuix/miuix.dart';
 
 import 'package:osmium_mobile/core/constants/osmium_constants.dart';
@@ -18,6 +20,7 @@ import 'package:osmium_mobile/services/account/account_service.dart';
 import 'package:osmium_mobile/ui/layouts/touch_layout_workspace_page.dart';
 import 'package:osmium_mobile/ui/shared/home_widgets.dart';
 import 'package:osmium_mobile/ui/shared/osmium_text_field.dart';
+import 'package:osmium_mobile/ui/shared/miuix_dialogs.dart';
 import 'package:osmium_mobile/ui/shared/osmium_ui_kit.dart';
 
 String layoutPublicationStatus(AppLocalizations l10n, String? status) =>
@@ -154,6 +157,31 @@ class _LayoutSubmissionFormState extends State<LayoutSubmissionForm> {
     );
   }
 
+  bool _email = false;
+
+  Future<void> _export() async {
+    final text = context.l10n;
+    setState(() => _busy = true);
+    try {
+      final preset = _draft.duplicate();
+      final data = TouchLayoutConfig(
+        presets: [preset], activeId: preset.id, enabled: true, gameMode: true,
+      );
+      final path = await FilePicker.platform.saveFile(
+        dialogTitle: text.exportDialogTitle,
+        fileName: text.configFileName,
+        type: FileType.custom,
+        allowedExtensions: const ['json'],
+        bytes: utf8.encode(data.encode()),
+      );
+      if (mounted && path != null) Navigator.pop(context, text.exportSuccess);
+    } catch (_) {
+      if (mounted) setState(() => _error = text.exportFailed);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _submit() async {
     final l10n = context.l10n;
     final layout = _draft.copyWith(
@@ -175,7 +203,7 @@ class _LayoutSubmissionFormState extends State<LayoutSubmissionForm> {
     }
     if (widget.market
         ? value.runes.length > 300
-        : value.isEmpty || !value.contains('@')) {
+        : _email && (value.isEmpty || !value.contains('@'))) {
       setState(
         () => _error = widget.market
             ? l10n.layoutExchangeDescriptionLimit
@@ -188,7 +216,7 @@ class _LayoutSubmissionFormState extends State<LayoutSubmissionForm> {
       return;
     }
     final payload = <String, dynamic>{
-      'kind': widget.market ? 'market' : 'share',
+      'kind': widget.market ? 'market' : _email ? 'share' : 'code',
       'layout': json,
       if (widget.market) ...{
         'game': game,
@@ -198,7 +226,7 @@ class _LayoutSubmissionFormState extends State<LayoutSubmissionForm> {
           'listingId': publication.id,
           'revision': publication.revision,
         },
-      } else ...{
+      } else if (_email) ...{
         'email': value,
         'source': widget.source,
       },
@@ -220,6 +248,20 @@ class _LayoutSubmissionFormState extends State<LayoutSubmissionForm> {
       if (!mounted) return;
       final result = response.data;
       if (result != null) {
+        if (!widget.market && !_email) {
+          final code = result['code'];
+          if (code is! String || !RegExp(r'^OS-[A-Za-z0-9_-]{22}$').hasMatch(code)) {
+            setState(() => _error = l10n.layoutCodeInvalid);
+            return;
+          }
+          try {
+            await Clipboard.setData(ClipboardData(text: code));
+            if (mounted) Navigator.pop(context, l10n.layoutCodeCopied);
+          } catch (_) {
+            if (mounted) setState(() => _error = code);
+          }
+          return;
+        }
         if (publication != null && result['status'] == 'rejected') {
           setState(() => _error = l10n.layoutExchangeUpdateRejected);
           return;
@@ -247,7 +289,7 @@ class _LayoutSubmissionFormState extends State<LayoutSubmissionForm> {
         ? widget.publication == null
               ? l10n.layoutExchangePublish
               : l10n.layoutExchangeUpdate
-        : l10n.layoutExchangeShare;
+        : _email ? l10n.layoutShareEmail : l10n.layoutCopyCode;
     final icon = _icon;
     final form = Column(
       mainAxisSize: MainAxisSize.min,
@@ -275,6 +317,24 @@ class _LayoutSubmissionFormState extends State<LayoutSubmissionForm> {
             enabled: !_busy,
             hintText: l10n.layoutExchangeGame,
           ),
+        if (!widget.market) ...[
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final email in [false, true])
+                ChoiceChip(
+                  label: Text(email ? l10n.layoutShareEmail : l10n.layoutCopyCode),
+                  selected: email == _email,
+                  onSelected: _busy ? null : (_) => setState(() {
+                    _email = email;
+                    _error = null;
+                  }),
+                ),
+              TextButton(onPressed: _busy ? null : _export, child: Text(l10n.exportConfig)),
+            ],
+          ),
+        ],
+        if (widget.market || _email)
         OsmiumTextField(
           controller: _text,
           enabled: !_busy,
@@ -288,7 +348,7 @@ class _LayoutSubmissionFormState extends State<LayoutSubmissionForm> {
         ),
         if (!widget.market)
           Text(
-            l10n.layoutShareDisclosure,
+            _email ? l10n.layoutShareDisclosure : l10n.layoutCodeInfo,
             style: Theme.of(context).textTheme.bodySmall,
           ),
         if (widget.market)
@@ -325,7 +385,7 @@ class _LayoutSubmissionFormState extends State<LayoutSubmissionForm> {
             ],
           ),
         if (_error case final error?)
-          Text(
+          SelectableText(
             error,
             style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
@@ -383,6 +443,23 @@ class _LayoutSubmissionFormState extends State<LayoutSubmissionForm> {
       ),
     );
   }
+}
+
+Future<String?> importPrivateLayout(BuildContext context, AccountService account, AccountRequestScope scope) async {
+  final text = context.l10n;
+  final value = await showMiuixInputDialog(
+    context: context,
+    title: text.layoutCodeImport,
+    initialValue: '',
+    hintText: 'OS-...',
+    validator: (value) => RegExp(r'^OS-[A-Za-z0-9_-]{22}$').hasMatch(value.trim()) ? null : text.layoutCodeInvalid,
+  );
+  if (!context.mounted || value == null) return null;
+  final result = await account.importLayoutCode(scope, value.trim());
+  if (!context.mounted) return null;
+  if (result.ok && result.data != null) return result.data;
+  showMiuixToast(context, result.httpStatusCode == 404 ? text.layoutCodeInvalid : layoutExchangeError(context, result));
+  return null;
 }
 
 String layoutExchangeError(

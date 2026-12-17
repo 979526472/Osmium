@@ -60,7 +60,7 @@ public sealed partial class MainWindow
     internal void ApplyLanLayout()
     {
         bool sidebar = App.Engine.SettingsService.Settings.ShowLanPeersInSidebar;
-        NavLanText.Text = LocalizationService.GetString(sidebar ? "Lan_Manage" : "Lan_Settings");
+        NavLanText.Text = LocalizationService.GetString(sidebar ? "Lan_Manage" : "Lan_SettingsTitle");
         NavLanLibraryText.Text = LocalizationService.GetString("Lan_Library");
         NavLanItem.Icon = new SymbolIcon(sidebar ? Symbol.Add : Symbol.Setting);
         NavLanLibraryItem.Visibility = sidebar ? Visibility.Collapsed : Visibility.Visible;

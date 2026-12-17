@@ -15,10 +15,12 @@ public sealed partial class RemoteConnectPage : Page
     private bool _hideAccessCode = true;
     private int _copyFeedbackVersion = 0;
     private readonly DispatcherTimer _cooldownTimer;
+    private readonly Style _connectStyle;
 
     public RemoteConnectPage()
     {
         InitializeComponent();
+        _connectStyle = ConnectButton.Style;
         _cooldownTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
         _cooldownTimer.Tick += (_, _) => UpdateConnectButtonState();
 
@@ -90,7 +92,7 @@ public sealed partial class RemoteConnectPage : Page
 
     private void UpdateConnectButtonState()
     {
-        bool isLoggedIn = CanInitiateRemote;
+        bool isLoggedIn = CanInitiateRemote && !App.Engine.AccountService.IsLocked;
         // Outgoing control stays available while this device is being controlled; only rely on the
         // sign-in state here (issue #28).
         bool canInteractOutgoing = isLoggedIn;
@@ -99,7 +101,8 @@ public sealed partial class RemoteConnectPage : Page
         TargetAccessCodeBox.IsEnabled = canInteractOutgoing;
         RecentSessionsGrid.IsEnabled = canInteractOutgoing;
         ClearHistoryBtn.IsEnabled = true;
-        PartnerLoginHintPanel.Visibility = isLoggedIn ? Visibility.Collapsed : Visibility.Visible;
+        PartnerLoginHintText.Visibility = isLoggedIn ? Visibility.Collapsed : Visibility.Visible;
+        ConnectButton.Style = isLoggedIn ? _connectStyle : null;
 
         if (!isLoggedIn)
         {
@@ -108,8 +111,8 @@ public sealed partial class RemoteConnectPage : Page
                 _cooldownTimer.Stop();
             }
 
-            ConnectButton.Content = LocalizationService.GetString("Assist_ConnectBtn");
-            ConnectButton.IsEnabled = false;
+            ConnectButton.Content = LocalizationService.GetString("Assist_GoLoginBtn");
+            ConnectButton.IsEnabled = true;
             return;
         }
 
@@ -212,7 +215,6 @@ public sealed partial class RemoteConnectPage : Page
 
         PartnerHeader.Text = LocalizationService.GetString("Assist_PartnerHeader");
         PartnerLoginHintText.Text = LocalizationService.GetString("Assist_LoginRequiredHint");
-        PartnerGoLoginBtn.Content = LocalizationService.GetString("Assist_GoLoginBtn");
         PartnerIdLabel.Text = LocalizationService.GetString("Assist_PartnerId");
         PartnerCodeLabel.Text = LocalizationService.GetString("Assist_PartnerCode");
         TargetDeviceIdBox.PlaceholderText = LocalizationService.GetString("Assist_PartnerIdPlaceholder");
@@ -234,7 +236,6 @@ public sealed partial class RemoteConnectPage : Page
         _isInitializing = true;
         try
         {
-            var s = App.Engine.SettingsService.Settings;
             var id = App.Engine.SettingsService.Identity;
             bool isHostControlled = App.Engine.Coordinator.IsHostSettingsLocked;
 
@@ -242,9 +243,7 @@ public sealed partial class RemoteConnectPage : Page
             AllowRemoteSwitch.IsEnabled = !isHostControlled;
             MyDeviceIdText.Text = id.FormattedDeviceId;
 
-            int methodIdx = (id.UseFixedAccessCode && !string.IsNullOrWhiteSpace(id.FixedAccessCode))
-                ? 2
-                : (s.RequireApprovalDialog ? 1 : 0);
+            int methodIdx = (int)App.Engine.SettingsService.AccessMode;
             if (VerifyMethodCombo.Items.Count > methodIdx)
             {
                 VerifyMethodCombo.SelectedIndex = methodIdx;
@@ -262,7 +261,7 @@ public sealed partial class RemoteConnectPage : Page
             CodeVisibilityIcon.Glyph = effectiveHide ? "\uE5F6" : "\uE5F3";
 
             ToggleCodeVisibilityBtn.IsEnabled = !isHostControlled;
-            RefreshAccessCodeBtn.IsEnabled = !isHostControlled;
+            RefreshAccessCodeBtn.IsEnabled = !isHostControlled && methodIdx != (int)HostAccessMode.Fixed;
             CopyShareButton.IsEnabled = !isHostControlled;
         }
         finally
@@ -316,34 +315,13 @@ public sealed partial class RemoteConnectPage : Page
     private void VerifyMethodCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_isInitializing || App.Engine.Coordinator.IsHostSettingsLocked) return;
-        var s = App.Engine.SettingsService.Settings;
-        var id = App.Engine.SettingsService.Identity;
-
-        switch (VerifyMethodCombo.SelectedIndex)
+        var mode = (HostAccessMode)VerifyMethodCombo.SelectedIndex;
+        if (!App.Engine.SettingsService.SetAccessMode(mode) && mode == HostAccessMode.Fixed)
         {
-            case 0:
-                s.RequireApprovalDialog = false;
-                id.UseFixedAccessCode = false;
-                break;
-            case 1:
-                s.RequireApprovalDialog = true;
-                id.UseFixedAccessCode = false;
-                break;
-            case 2:
-                if (string.IsNullOrWhiteSpace(id.FixedAccessCode))
-                {
-                    RefreshLocalDeviceCredentials();
-                    App.MainWindowInstance?.NavigateToHostControl();
-                    return;
-                }
-
-                s.RequireApprovalDialog = false;
-                id.UseFixedAccessCode = true;
-                break;
+            RefreshLocalDeviceCredentials();
+            App.MainWindowInstance?.NavigateToSettings("AccessSecurity");
+            return;
         }
-
-        App.Engine.SettingsService.SaveSettings();
-        App.Engine.SettingsService.SaveIdentity();
         RefreshLocalDeviceCredentials();
     }
 
@@ -385,7 +363,4 @@ public sealed partial class RemoteConnectPage : Page
 
     private void StopClientSession_Click(object sender, RoutedEventArgs e)
         => App.Engine.Coordinator.StopClientSession();
-
-    private void PartnerGoLoginBtn_Click(object sender, RoutedEventArgs e)
-        => App.MainWindowInstance?.NavigateToAccount();
 }

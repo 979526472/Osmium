@@ -81,9 +81,25 @@ public sealed partial class SettingsPage : Page
     private void OnSystemServiceStatusChanged()
         => DispatcherQueue.TryEnqueue(RefreshHostSystemServiceRowStatus);
 
+    private bool _openAccessSecurity;
+
+    private void RevealAccessSecurity()
+    {
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (!IsLoaded || _currentTabIndex != CaptureSecurityTabIndex) return;
+            SettingsScrollViewer.UpdateLayout();
+            SecHostSecurityTitle.StartBringIntoView(new BringIntoViewOptions
+            {
+                VerticalAlignmentRatio = 0, AnimationDesired = false
+            });
+        });
+    }
+
     protected override void OnNavigatedTo(NavigationEventArgs e)
     {
         base.OnNavigatedTo(e);
+        _openAccessSecurity = e.Parameter as string == "AccessSecurity";
         if (e.Parameter is string initialTab && !string.IsNullOrEmpty(initialTab))
         {
             int idx = GetTabIndex(initialTab);
@@ -122,6 +138,7 @@ public sealed partial class SettingsPage : Page
         }
 
         ApplyTabSelectionImmediate(_currentTabIndex);
+        if (_openAccessSecurity) RevealAccessSecurity();
         ApplyHostSecurityLockState();
         if (App.IsPendingLanguageRestart)
         {
@@ -259,6 +276,7 @@ public sealed partial class SettingsPage : Page
         }
 
         SwitchSettingsTab(targetIndex);
+        if (tabKey == "AccessSecurity") RevealAccessSecurity();
     }
 
     private void SettingsNavView_SelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
@@ -407,7 +425,7 @@ public sealed partial class SettingsPage : Page
     private static int GetTabIndex(string tag) => tag switch
     {
         "General" => 0,
-        "CaptureSecurity" => 1,
+        "CaptureSecurity" or "AccessSecurity" => 1,
         "RemotePower" => 2,
         "Video" => 3,
         "AudioInput" => 4,
@@ -1028,16 +1046,32 @@ public sealed partial class SettingsPage : Page
     private void FixedCodeSetting_Toggled(object sender, RoutedEventArgs e)
     {
         if (_loading || App.Engine.Coordinator.IsHostSettingsLocked) return;
+        FixedCodeError.Visibility = Visibility.Collapsed;
+        var settings = App.Engine.SettingsService;
         FixedCodeBox.IsEnabled = UseFixedCodeSwitch.IsOn;
-        App.Engine.SettingsService.Identity.UseFixedAccessCode = UseFixedCodeSwitch.IsOn;
-        App.Engine.SettingsService.SaveIdentity();
+        if (!UseFixedCodeSwitch.IsOn)
+        {
+            if (settings.AccessMode == HostAccessMode.Fixed) settings.SetAccessMode(HostAccessMode.Temporary);
+            return;
+        }
+        if (!settings.SetAccessMode(HostAccessMode.Fixed)) FixedCodeBox.Focus(FocusState.Programmatic);
     }
 
     private void FixedCodeBox_LostFocus(object sender, RoutedEventArgs e)
     {
-        if (_loading || App.Engine.Coordinator.IsHostSettingsLocked) return;
-        App.Engine.SettingsService.Identity.FixedAccessCode = FixedCodeBox.Password.Trim();
-        App.Engine.SettingsService.SaveIdentity();
+        if (_loading || App.Engine.Coordinator.IsHostSettingsLocked || !UseFixedCodeSwitch.IsOn) return;
+        var settings = App.Engine.SettingsService;
+        FixedCodeError.Visibility = Visibility.Collapsed;
+        if (settings.SetAccessMode(HostAccessMode.Fixed, FixedCodeBox.Password)) return;
+        FixedCodeBox.Password = settings.Identity.FixedAccessCode;
+        UseFixedCodeSwitch.IsOn = settings.AccessMode == HostAccessMode.Fixed;
+        ShowFixedCodeError();
+    }
+
+    private void ShowFixedCodeError()
+    {
+        FixedCodeError.Text = LocalizationService.GetString("Host_FixedPlaceholder");
+        FixedCodeError.Visibility = Visibility.Visible;
     }
 
     private async void StandaloneFileTransfer_Toggled(object sender, RoutedEventArgs e)

@@ -173,25 +173,13 @@
                             FontSize="15"
                             FontWeight="SemiBold" />
 
-                        <StackPanel
-                            x:Name="PartnerLoginHintPanel"
+                        <TextBlock
+                            x:Name="PartnerLoginHintText"
                             Grid.Column="1"
                             VerticalAlignment="Center"
-                            Orientation="Horizontal"
-                            Spacing="6"
-                            Visibility="Collapsed">
-                            <TextBlock
-                                x:Name="PartnerLoginHintText"
-                                VerticalAlignment="Center"
-                                FontSize="12"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            <HyperlinkButton
-                                x:Name="PartnerGoLoginBtn"
-                                Padding="4,2"
-                                VerticalAlignment="Center"
-                                Click="PartnerGoLoginBtn_Click"
-                                FontSize="12" />
-                        </StackPanel>
+                            FontSize="12"
+                            Visibility="Collapsed"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     </Grid>
 
                     <Grid ColumnSpacing="12" RowSpacing="6">

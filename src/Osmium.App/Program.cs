@@ -41,6 +41,12 @@ public static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (string.Equals(Path.GetFileName(Environment.ProcessPath), "Osmium-cli.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            Environment.ExitCode = DeploymentCli.Run(args);
+            return;
+        }
+
         bool interactive = false;
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
         {

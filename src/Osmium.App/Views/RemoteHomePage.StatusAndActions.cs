@@ -113,6 +113,7 @@ public sealed partial class RemoteHomePage : Page
         DockAudioBtn.IsEnabled = !securityLocked;
         DockHostPolicyBtn.IsEnabled = SettingsPage.CanEditHostVideo;
         FlyoutToggleApproval.IsEnabled = !securityLocked;
+        FlyoutToggleApproval.IsChecked = App.Engine.SettingsService.AccessMode == HostAccessMode.Approval;
         EnableSystemServiceBtn.IsEnabled = !securityLocked;
 
         UpdateHeroWallpaper();
@@ -253,9 +254,9 @@ public sealed partial class RemoteHomePage : Page
     private void DockToggleApproval_Click(object sender, RoutedEventArgs e)
     {
         if (App.Engine.Coordinator.IsHostSettingsLocked) return;
-        var s = App.Engine.SettingsService.Settings;
-        s.RequireApprovalDialog = !s.RequireApprovalDialog;
-        App.Engine.SettingsService.SaveSettings();
+        App.Engine.SettingsService.SetAccessMode(FlyoutToggleApproval.IsChecked
+            ? HostAccessMode.Approval : HostAccessMode.Temporary);
+        UpdateDockActionLabels();
     }
 
     private void ReconnectDevice_Click(object sender, RoutedEventArgs e)

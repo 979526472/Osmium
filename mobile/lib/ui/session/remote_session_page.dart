@@ -18,6 +18,8 @@ import 'package:osmium_mobile/services/session/lock_pin.dart';
 import 'package:osmium_mobile/services/session/remote_session_controller.dart';
 import 'package:osmium_mobile/services/storage/touch_layout_store.dart';
 import 'package:osmium_mobile/state/app_controller.dart';
+import 'package:osmium_mobile/ui/layouts/layout_exchange_page.dart';
+import 'package:osmium_mobile/ui/layouts/layout_submission_form.dart';
 import 'package:osmium_mobile/ui/session/widgets/touch_layout_editor.dart';
 import 'package:osmium_mobile/ui/session/widgets/touch_scheme_picker_overlay.dart';
 import 'package:osmium_mobile/ui/auth/captcha_webview_page.dart';
@@ -427,7 +429,35 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     }
   }
 
-  Future<bool> _refreshTouchCloud({String? cursor}) async {
+  Future<void> _importCloudPreset(bool marketplace) async {
+    final scope = _touchAccountScope;
+    if (scope == null || _touchBusy || _touchEditing) return;
+    setState(() => _touchBusy = true);
+    String? id;
+    try {
+      id = marketplace
+          ? await Navigator.of(context).push<String>(
+              MaterialPageRoute(builder: (_) => TouchLayoutExchangePage(
+                account: _touchAccountService, scope: scope, inSession: true,
+              )),
+            )
+          : await importPrivateLayout(context, _touchAccountService, scope);
+      if (!mounted || _touchAccountService.requestScope != scope) return;
+      if (marketplace || id != null) {
+        _touchPageCursors..clear()..add(null);
+        if (!await _refreshTouchCloud(include: id)) return;
+      }
+    } finally {
+      if (mounted) setState(() => _touchBusy = false);
+    }
+    if (!mounted || id == null || !_touchPresets.any((preset) => preset.id == id)) return;
+    if (await _saveTouchLayouts(_touchPresets, id, enabled: true) && mounted) {
+      _closeTouchSchemePicker();
+      _showTouchNotice(context.l10n.layoutExchangeImported);
+    }
+  }
+
+  Future<bool> _refreshTouchCloud({String? cursor, String? include}) async {
     final scope = _touchAccountScope;
     if (scope == null) return false;
     final response = await _touchAccountService.fetchTouchLayouts(scope, cursor: cursor);
@@ -445,6 +475,15 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       final active = await _touchAccountService.fetchTouchLayout(scope, _touchActiveId);
       if (!mounted) return false;
       if (active.ok && active.data != null) cloud.add(active.data!);
+    }
+    if (include != null && !cloud.any((preset) => preset.id == include)) {
+      final imported = await _touchAccountService.fetchTouchLayout(scope, include);
+      if (!mounted) return false;
+      if (!imported.ok || imported.data == null) {
+        _showTouchNotice(context.l10n.touchLayoutsOffline);
+        return false;
+      }
+      cloud.add(imported.data!);
     }
     setState(() {
       _touchRevision = snapshot.revision;
@@ -972,6 +1011,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
               onOpenEditor: _toggleTouchEditor,
               onStartEditing: () => _setTouchEditing(true),
               onEditNewPreset: _editNewTouchLayout,
+              onImportCloud: _touchAccountScope == null ? null : _importCloudPreset,
               onImportLocal: _unimportedLocalTouchPresets.isEmpty
                   ? null
                   : _importLocalTouchPresets,

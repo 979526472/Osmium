@@ -2688,6 +2688,9 @@ namespace osmium
                 {
                     std::wstring svcExe = ExtractExePathFromServiceBinPath(cfg->lpBinaryPathName);
                     std::wstring myExe = GetCurrentExePath();
+                    const auto name = myExe.find_last_of(L"\\/");
+                    if (name != std::wstring::npos && _wcsicmp(myExe.c_str() + name + 1, L"Osmium-cli.exe") == 0)
+                        myExe.replace(name + 1, std::wstring::npos, L"Osmium.exe");
                     if (!svcExe.empty() && !myExe.empty() && !AreSameFile(svcExe, myExe))
                     {
                         running = false;

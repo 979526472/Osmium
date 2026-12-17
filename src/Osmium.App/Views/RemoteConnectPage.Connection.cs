@@ -141,38 +141,15 @@ public sealed partial class RemoteConnectPage : Page
 
     private async Task StartConnectAsync()
     {
-        if (_isConnecting || App.Engine.Coordinator.RemainingConnectCooldownMs > 0)
+        if (!CanInitiateRemote || App.Engine.AccountService.IsLocked)
         {
-            UpdateConnectButtonState();
+            App.MainWindowInstance?.NavigateToAccount();
             return;
         }
 
-        if (!CanInitiateRemote || App.Engine.AccountService.IsLocked)
+        if (_isConnecting || App.Engine.Coordinator.RemainingConnectCooldownMs > 0)
         {
-            if (XamlRoot != null)
-            {
-                var authDlg = new ContentDialog
-                {
-                    XamlRoot = XamlRoot,
-                    RequestedTheme = ActualTheme,
-                    Title = LocalizationService.GetString("Assist_ErrorTitle"),
-                    Content = new TextBlock
-                    {
-                        Text = LocalizationService.GetString("Conn_AccountRequired"),
-                        FontSize = 13,
-                        TextWrapping = TextWrapping.Wrap,
-                        MaxWidth = 420
-                    },
-                    PrimaryButtonText = LocalizationService.GetString("Nav_Account"),
-                    CloseButtonText = LocalizationService.GetString("Dialog_Cancel"),
-                    DefaultButton = ContentDialogButton.Primary
-                };
-                if (await authDlg.ShowAsync() == ContentDialogResult.Primary)
-                {
-                    App.MainWindowInstance?.NavigateToAccount();
-                }
-            }
-
+            UpdateConnectButtonState();
             return;
         }
 

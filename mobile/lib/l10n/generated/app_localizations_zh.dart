@@ -10,6 +10,33 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
+  String get touchRipples => '点击波纹';
+
+  @override
+  String get switchMapping => '切换方案';
+
+  @override
+  String get inputModeHelp => '日常操作推荐标准模式，无需额外驱动。部分应用不响应时，可尝试HID驱动模式（HIDMaestro）或USB兼容模式（USBIP-WIN2）。驱动模式需电脑端允许并安装对应驱动。';
+
+  @override
+  String get layoutShareEmail => '邮件分享';
+
+  @override
+  String get layoutCopyCode => '复制方案码';
+
+  @override
+  String get layoutCodeInfo => '上传一份私有副本，不在商城公开。方案码7天有效，仅限一个其他账号领取。';
+
+  @override
+  String get layoutCodeCopied => '已复制方案码，7天内有效。';
+
+  @override
+  String get layoutCodeImport => '输入方案码';
+
+  @override
+  String get layoutCodeInvalid => '方案码无效、已过期或已被领取';
+
+  @override
   String get superScreen => '超级屏';
 
   @override
@@ -697,10 +724,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get pointerSizeSource => '大小来源';
 
   @override
-  String get pointerSizeHost => '被控端大小';
+  String get pointerSizeHost => '被控大小';
 
   @override
-  String get pointerSizeController => '主控端大小';
+  String get pointerSizeController => '本机大小';
 
   @override
   String get magnifier => '放大镜';
@@ -837,16 +864,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get virtualAudioDevice => '虚拟声卡';
 
   @override
-  String get inputBackend => '键鼠输入';
+  String get inputBackend => '键鼠模式';
 
   @override
-  String get inputSystem => '用户态';
+  String get inputSystem => '标准模式';
 
   @override
-  String get inputDriver => 'USBIP-WIN2';
+  String get inputDriver => 'USB兼容模式';
 
   @override
-  String get inputHidMaestro => 'HIDMaestro';
+  String get inputHidMaestro => 'HID驱动模式';
 
   @override
   String get inputHidMaestroDisabled => '请在Windows被控端以管理员身份启用HIDMaestro后重新连接。';
@@ -2873,7 +2900,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get layoutExchangeMine => '发布记录';
 
   @override
-  String get layoutExchangeShare => '邮件分享';
+  String get layoutExchangeShare => '分享方案';
 
   @override
   String get layoutExchangePublish => '发布到商城';
@@ -2927,10 +2954,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get layoutExchangeDeleted => '公共方案已删除。';
 
   @override
-  String get layoutExchangeShareSubmitted => '分享请求已提交。';
+  String get layoutExchangeShareSubmitted => '已提交分享请求。收件人可在键位工坊的收件箱查看，无需等待邮件。';
 
   @override
-  String get layoutExchangeShareLimit => '今日已达1000次分享上限。';
+  String get layoutExchangeShareLimit => '今日分享次数已用完，请明天再试。';
 
   @override
   String get layoutExchangeMarketLimit => '今日已达5个商城模板的提交上限。';
@@ -3227,7 +3254,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get layoutShareMissingEmail => '未绑定邮箱';
 
   @override
-  String get layoutShareDisclosure => '收件人可以在消息详情中看到你的用户名、头像和账户邮箱。';
+  String get layoutShareDisclosure => '请填写对方已绑定的邮箱。收件人可看到你的用户名、头像和账号邮箱。';
 
   @override
   String get messageCenterDelete => '删除消息';

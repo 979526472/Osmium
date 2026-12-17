@@ -193,8 +193,8 @@ public sealed partial class P2PCoordinator : IDisposable
                 return;
             }
 
-            if (!args.SameAccountVerified && _settings.Settings.RequireApprovalDialog &&
-                ConfirmIncomingConnectionAsync is { } confirmIncoming)
+            var (access, accessCode) = _settings.GetHostAccess();
+            if (!args.SameAccountVerified && access == HostAccessMode.Approval)
             {
                 using var approvalTimeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
                 approvalTimeout.CancelAfter(TimeSpan.FromSeconds(20));
@@ -202,7 +202,8 @@ public sealed partial class P2PCoordinator : IDisposable
                 try
                 {
                     requestedViewOnly |= !EffectiveAllowInputControl;
-                    allowed = await confirmIncoming(args, requestedViewOnly, approvalTimeout.Token).WaitAsync(approvalTimeout.Token);
+                    if (ConfirmIncomingConnectionAsync is { } confirmIncoming)
+                        allowed = await confirmIncoming(args, requestedViewOnly, approvalTimeout.Token).WaitAsync(approvalTimeout.Token);
                 }
                 catch (OperationCanceledException) when (approvalTimeout.IsCancellationRequested)
                 {
@@ -243,17 +244,13 @@ public sealed partial class P2PCoordinator : IDisposable
             byte[] challengeNonce = RandomNumberGenerator.GetBytes(16);
             byte[] clientPubBytes = Convert.FromBase64String(args.ClientPublicKeyBase64);
 
-            var id = _settings.Identity;
             string primaryCode = args.SameAccountVerified && !string.IsNullOrWhiteSpace(args.SameAccountAuthSecret)
                 ? args.SameAccountAuthSecret
-                : id.TemporaryAccessCode;
+                : accessCode;
             if (args.FileTransferOnly) primaryCode = FileWorkspaceSignaling.AccessCode(primaryCode);
             byte[] tempTag =
                 ComputeAccessAuthTag(primaryCode, sessionToken, challengeNonce, clientPubBytes, hostPubBytes);
-            bool hasFixed = !args.FileTransferOnly && id.UseFixedAccessCode && !string.IsNullOrWhiteSpace(id.FixedAccessCode);
-            byte[] fixedTag = hasFixed
-                ? ComputeAccessAuthTag(id.FixedAccessCode, sessionToken, challengeNonce, clientPubBytes, hostPubBytes)
-                : new byte[32];
+            byte[] fixedTag = new byte[32];
             byte[] audioSessionToken = DeriveAudioSessionToken(sessionToken);
             byte[]? aesKey = null;
             IntPtr transport = IntPtr.Zero;
@@ -397,16 +394,13 @@ public sealed partial class P2PCoordinator : IDisposable
                 }
 
                 byte[] expectedTemp = tempTag;
-                byte[] expectedFixed = fixedTag;
                 if (authMsg.BoundAuth || args.FileTransferOnly)
                 {
                     aesKey = DeriveSessionAesKey(hostEcdh, clientPubBytes, sessionToken);
                     expectedTemp = BindSignalingAuthTag(aesKey, tempTag);
-                    if (hasFixed) expectedFixed = BindSignalingAuthTag(aesKey, fixedTag);
                 }
                 bool tagMatched = receivedTag.Length == 32 &&
-                                  (CryptographicOperations.FixedTimeEquals(receivedTag, expectedTemp) ||
-                                   (hasFixed && CryptographicOperations.FixedTimeEquals(receivedTag, expectedFixed)));
+                                  CryptographicOperations.FixedTimeEquals(receivedTag, expectedTemp);
                 if (!tagMatched)
                 {
                     _log.Warn($"Rejected incoming connection from {args.ClientDeviceId}: invalid access code");
@@ -602,7 +596,7 @@ public sealed partial class P2PCoordinator : IDisposable
                         transport,
                         tempTag,
                         fixedTag,
-                        hasFixed ? 1 : 0,
+                        0,
                         12000,
                         out negotiatedProfile);
 
@@ -1052,7 +1046,7 @@ public sealed partial class P2PCoordinator : IDisposable
                         transport,
                         tempTag,
                         fixedTag,
-                        hasFixed ? 1 : 0,
+                        0,
                         hostAuthTimeoutMs,
                         out negotiatedProfile);
 
@@ -1068,7 +1062,7 @@ public sealed partial class P2PCoordinator : IDisposable
                                 transport,
                                 tempTag,
                                 fixedTag,
-                                hasFixed ? 1 : 0,
+                                0,
                                 12000,
                                 out negotiatedProfile);
                         }

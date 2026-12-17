@@ -99,6 +99,24 @@ abstract class AppLocalizations {
   ];
 
   String get superScreen;
+
+  String get layoutShareEmail;
+
+  String get layoutCopyCode;
+
+  String get layoutCodeInfo;
+
+  String get layoutCodeCopied;
+
+  String get layoutCodeImport;
+
+  String get layoutCodeInvalid;
+
+  String get touchRipples;
+
+  String get switchMapping;
+
+  String get inputModeHelp;
   String get superScreenStart;
   String get superScreenAdjust;
   String get superScreenExit;

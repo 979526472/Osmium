@@ -1751,4 +1751,11 @@
   <data name="MessageCenter_DeleteFailed" xml:space="preserve"><value>Could not delete the message. Refresh and try again.</value></data>
   <data name="MessageCenter_DeleteSignIn" xml:space="preserve"><value>Sign in to delete messages.</value></data>
   <data name="MessageCenter_MarkAllRead" xml:space="preserve"><value>Mark all as read</value></data>
+  <data name="Cli_Help" xml:space="preserve"><value>Use --status to check the device. Close the desktop app and run as administrator to make changes. --install installs the startup service and returns a new fixed code once for a fresh profile. --auth temporary|approval|fixed selects verification, --fixed-stdin reads a fixed code from redirected input, --rotate replaces the current code, and --bitrate-kbps sets a limit from 2000 to 500000 or 0 to disable.</value></data>
+  <data name="Cli_Elevation" xml:space="preserve"><value>Run from an elevated terminal.</value></data>
+  <data name="Cli_Busy" xml:space="preserve"><value>Exit the desktop app and end remote sessions before applying changes.</value></data>
+  <data name="Cli_Input" xml:space="preserve"><value>Invalid arguments. Use --help for usage.</value></data>
+  <data name="Cli_Failed" xml:space="preserve"><value>Operation failed. Check profile permissions and service status.</value></data>
+  <data name="Cli_Conflict" xml:space="preserve"><value>The service is bound to a different device profile.</value></data>
+  <data name="Cli_NoCode" xml:space="preserve"><value>Set a code using --fixed-stdin or generate one with --rotate.</value></data>
 </root>

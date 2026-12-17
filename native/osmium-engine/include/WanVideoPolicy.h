@@ -42,6 +42,42 @@ namespace osmium::video
 
     enum class BitrateProbePath { Wan, Lan, Relay };
 
+    class RelayRateGuard
+    {
+    public:
+        int Observe(uint64_t now, uint32_t rtt, uint32_t baseline, uint32_t loss, bool pressure, bool loaded)
+        {
+            if (now - lastSample > 1300) noisy = 0;
+            lastSample = now;
+            const bool delayed = loaded && baseline && rtt > baseline + (std::max)(35U, baseline / 3);
+            const bool stalled = loaded && rtt >= 750;
+            noisy = pressure || loss >= 6 || delayed ? (std::min)(noisy + 1, 4) : 0;
+            if (loss >= 100 || stalled || (pressure && delayed && rtt >= baseline + 100)) return 3;
+            if (loss >= 25 || (pressure && delayed) || (noisy >= 2 && (pressure || (delayed && rtt >= baseline + 100)))) return 2;
+            return noisy >= 2 || loss >= 15 ? 1 : 0;
+        }
+
+        int Cut(uint64_t now, int current, int floor, int severity)
+        {
+            const int percent = severity == 3 ? 45 : (severity == 2 ? 65 : 85);
+            const int next = (std::max)(floor, current * percent / 100);
+            holdUntil = now + 20000;
+            safeLimit = (std::max)(next, current * 82 / 100);
+            return next;
+        }
+
+        int Ceiling(uint64_t now, int configured) const
+        {
+            return now < holdUntil ? (std::min)(configured, safeLimit) : configured;
+        }
+
+    private:
+        int noisy = 0;
+        int safeLimit = 0;
+        uint64_t lastSample = 0;
+        uint64_t holdUntil = 0;
+    };
+
     class VideoBitrateProbe
     {
     public:
@@ -128,7 +164,8 @@ namespace osmium::video
             }
             if (previousKbps && now - lastChangeMs < (std::max)(200U, probeRttMs)) return current;
             cleanSamples = (std::min)(cleanSamples + 1U, 3U);
-            const uint64_t settleMs = std::clamp<uint64_t>(rttMs * 2ULL + 200,
+            const bool sustainedRelay = relay && current >= kRelayRecoveryCeilingKbps;
+            const uint64_t settleMs = sustainedRelay ? (disruptiveEncoder ? 3200ULL : 2000ULL) : std::clamp<uint64_t>(rttMs * 2ULL + 200,
                 disruptiveEncoder ? 850 : 450, disruptiveEncoder ? 2000 : 1600);
             if (previousKbps) {
                 if (now - lastChangeMs < settleMs || cleanSamples < 2) return current;
@@ -147,7 +184,8 @@ namespace osmium::video
                 (!fastRelayStart && now - lastChangeMs < settleMs)) return current;
 
             const bool rapid = !gentleProbe && !cautious && failures == 0 && (!retryAtMs || now - cleanSinceMs >= 1400);
-            const int step = rapid ? std::clamp(current * 65 / 100,
+            const int step = sustainedRelay ? std::clamp(current / (disruptiveEncoder ? 8 : 14), 400, 1200) :
+                             rapid ? std::clamp(current * 65 / 100,
                                                recovering ? 1200 : 500, recovering ? 3500 : 12000)
                                    : std::clamp(current / 5, 120, 3500);
             previousKbps = current;

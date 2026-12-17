@@ -111,7 +111,8 @@ class OsmiumSettings {
     this.enableIpv6Direct = false,
     this.conservativeNatPunch = false,
     this.signalingServerOverride = '',
-    this.osdLevel = OsdLevel.compact,
+    this.osdLevel = OsdLevel.off,
+    this.touchRipples = true,
     this.showNetworkOsd = false,
     this.osdPositionLocked = false,
     this.networkOsdSize = NetworkOsdSize.medium,
@@ -243,6 +244,7 @@ class OsmiumSettings {
   final bool conservativeNatPunch;
   final String signalingServerOverride;
   final OsdLevel osdLevel;
+  final bool touchRipples;
   final bool showNetworkOsd;
   final bool osdPositionLocked;
   final NetworkOsdSize networkOsdSize;
@@ -304,6 +306,7 @@ class OsmiumSettings {
     bool? conservativeNatPunch,
     String? signalingServerOverride,
     OsdLevel? osdLevel,
+    bool? touchRipples,
     bool? showNetworkOsd,
     bool? osdPositionLocked,
     NetworkOsdSize? networkOsdSize,
@@ -362,6 +365,7 @@ class OsmiumSettings {
       signalingServerOverride:
           signalingServerOverride ?? this.signalingServerOverride,
       osdLevel: osdLevel ?? this.osdLevel,
+      touchRipples: touchRipples ?? this.touchRipples,
       showNetworkOsd: showNetworkOsd ?? this.showNetworkOsd,
       osdPositionLocked: osdPositionLocked ?? this.osdPositionLocked,
       networkOsdSize: networkOsdSize ?? this.networkOsdSize,
@@ -419,6 +423,7 @@ class OsmiumSettings {
     'conservativeNatPunch': conservativeNatPunch,
     'signalingServerOverride': signalingServerOverride,
     'osdLevel': osdLevel.index,
+    'touchRipples': touchRipples,
     'showNetworkOsd': showNetworkOsd,
     'osdPositionLocked': osdPositionLocked,
     'networkOsdSize': networkOsdSize.index,
@@ -556,7 +561,8 @@ class OsmiumSettings {
       conservativeNatPunch: json['conservativeNatPunch'] == true,
       signalingServerOverride:
           (json['signalingServerOverride'] ?? '').toString().trim(),
-      osdLevel: enumAt(OsdLevel.values, json['osdLevel'], OsdLevel.compact),
+      osdLevel: enumAt(OsdLevel.values, json['osdLevel'], OsdLevel.off),
+      touchRipples: json['touchRipples'] != false,
       showNetworkOsd: json['showNetworkOsd'] == true,
       osdPositionLocked: json['osdPositionLocked'] == true,
       networkOsdSize: enumAt(

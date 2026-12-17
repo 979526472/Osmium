@@ -605,85 +605,45 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
   /// Tapping opens the hot-switch Control Scheme overlay.
   Widget _buildKeyMappingCard(bool isZh) {
     final presetName = widget.activeTouchPresetName?.trim() ?? '';
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () {
-        OsmiumHaptics.selection();
-        widget.onClose();
-        if (widget.onOpenTouchSchemePicker != null) {
-          widget.onOpenTouchSchemePicker!();
-        } else {
-          widget.onOpenTouchEditor?.call();
-        }
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
-        decoration: BoxDecoration(
-          color: OsmiumColors.sessionCardFill.withValues(alpha: 0.78),
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 26,
-              height: 26,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.88),
-                  width: 1.6,
-                ),
-              ),
-              alignment: Alignment.center,
-              child: const Text(
-                'A',
-                style: TextStyle(
-                  fontFamily: OsmiumTheme.fontFamily,
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
-                  height: 1.0,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    isZh ? '启用按键映射' : context.l10n.touchLayoutTitle,
-                    style: const TextStyle(
-                      fontFamily: OsmiumTheme.fontFamily,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.white,
-                    ),
-                  ),
-                  if (presetName.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      isZh ? '操控方案：$presetName >' : 'Scheme: $presetName >',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontFamily: OsmiumTheme.fontFamily,
-                        fontSize: 11.5,
-                        color: Colors.white.withValues(alpha: 0.62),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            MobileSwitch(
+    final change = widget.onTouchEnabledChanged;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      decoration: BoxDecoration(
+        color: OsmiumColors.sessionCardFill.withValues(alpha: 0.78),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: change == null ? null : () => change(!widget.touchEnabled),
+            child: SessionToggleRow(
+              label: isZh ? '启用按键映射' : context.l10n.touchLayoutTitle,
               value: widget.touchEnabled,
-              darkSurface: true,
-              onChanged: widget.onTouchEnabledChanged,
+              onChanged: change ?? (_) {},
             ),
-          ],
-        ),
+          ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 190),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: widget.touchEnabled
+                ? Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: SessionGroupButton(
+                      icon: Icons.swap_horiz,
+                      label: [context.l10n.switchMapping, if (presetName.isNotEmpty) presetName].join(' - '),
+                      onTap: () {
+                        OsmiumHaptics.selection();
+                        widget.onClose();
+                        (widget.onOpenTouchSchemePicker ?? widget.onOpenTouchEditor)?.call();
+                      },
+                    ),
+                  )
+                : const SizedBox.shrink(),
+          ),
+        ],
       ),
     );
   }
@@ -721,7 +681,8 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
           children: [
             _LabeledRow(
               label: text.inputBackend,
-              labelWidth: 88,
+              labelWidth: 72,
+              help: text.inputModeHelp,
               child: MobileOptionDropdown<RemoteInputBackend>(
                 options: [
                   RemoteInputBackend.user,
@@ -829,6 +790,11 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                SessionToggleRow(
+                  label: context.l10n.touchRipples,
+                  value: s.touchRipples,
+                  onChanged: (value) => widget.onSettingsChanged(s.copyWith(touchRipples: value)),
+                ),
                 if (ctrl.supportsInputBackendSelection) _inputBackendSelector(ctrl),
                 if (isDirect) ...[
                   SessionToggleRow(
@@ -1145,6 +1111,19 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
             );
           },
         ),
+        if (!s.autoBitrate && ctrl.relayToggleIsOn)
+          Wrap(
+            spacing: 6,
+            children: [
+              for (final mbps in const [4, 8, 12, 16])
+                ChoiceChip(
+                  label: Text('$mbps Mbps'),
+                  showCheckmark: false,
+                  selected: s.desiredBitrateKbps == mbps * 1000,
+                  onSelected: (_) => applyVideo(s.copyWith(desiredBitrateKbps: mbps * 1000)),
+                ),
+            ],
+          ),
         if (!s.autoBitrate)
           SessionSliderRow(
             label: context.l10n.bitrate,
@@ -1930,33 +1909,55 @@ class _LabeledRow extends StatelessWidget {
   const _LabeledRow({
     required this.label,
     required this.child,
-    this.labelWidth = 54,
+    this.labelWidth = 76,
+    this.help,
   });
 
   final String label;
   final Widget child;
   final double labelWidth;
+  final String? help;
 
   @override
   Widget build(BuildContext context) {
+    final style = TextStyle(
+      fontFamily: OsmiumTheme.fontFamily,
+      fontSize: 13,
+      color: Colors.white.withValues(alpha: 0.86),
+    );
+    final title = Text(label, style: style);
+    final control = help == null ? child : Row(
+      children: [
+        Expanded(child: child),
+        IconButton(
+          tooltip: label,
+          icon: const Icon(Icons.help_outline, size: 19, color: Colors.white70),
+          onPressed: () => showMiuixAlertDialog(context: context, title: label, message: help),
+        ),
+      ],
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 7),
-      child: Row(
-        children: [
-          SizedBox(
-            width: labelWidth,
-            child: Text(
-              label,
-              style: TextStyle(
-                fontFamily: OsmiumTheme.fontFamily,
-                fontSize: 13,
-                color: Colors.white.withValues(alpha: 0.86),
-              ),
-            ),
-          ),
-          Expanded(child: child),
-        ],
-      ),
+      child: LayoutBuilder(builder: (context, constraints) {
+        final measure = TextPainter(
+          text: TextSpan(text: label, style: style),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout();
+        final width = math.max(labelWidth, measure.width.ceilToDouble());
+        measure.dispose();
+        if (constraints.maxWidth - width < (help == null ? 178 : 204)) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [title, const SizedBox(height: 8), control],
+          );
+        }
+        return Row(children: [
+          SizedBox(width: width, child: title),
+          const SizedBox(width: 12),
+          Expanded(child: control),
+        ]);
+      }),
     );
   }
 }

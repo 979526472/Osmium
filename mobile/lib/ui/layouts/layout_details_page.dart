@@ -23,6 +23,7 @@ class LayoutDetailsPage extends StatefulWidget {
     required this.view,
     required this.summary,
     required this.onChanged,
+    this.onImported,
     required this.onEditCopy,
   });
 
@@ -31,6 +32,7 @@ class LayoutDetailsPage extends StatefulWidget {
   final LayoutExchangeView view;
   final LayoutExchangeItem summary;
   final VoidCallback onChanged;
+  final ValueChanged<String>? onImported;
   final Future<void> Function(TouchLayoutPreset) onEditCopy;
 
   @override
@@ -150,6 +152,11 @@ class _LayoutDetailsPageState extends State<LayoutDetailsPage> {
     );
     if (!mounted || saved == null) return;
     widget.onChanged();
+    if (widget.onImported case final callback?) {
+      callback(saved.id);
+      Navigator.of(context).pop();
+      return;
+    }
     showMiuixToast(context, context.l10n.layoutExchangeImported);
     if (!_market) {
       Navigator.of(context).pop();

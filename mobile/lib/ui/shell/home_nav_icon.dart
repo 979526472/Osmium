@@ -2,8 +2,8 @@ part of 'home_shell.dart';
 
 enum _NavIconKind { devices, lan, launch, assist, me }
 
-class _RoundedNavIcon extends StatefulWidget {
-  const _RoundedNavIcon({
+class _HomeNavIcon extends StatefulWidget {
+  const _HomeNavIcon({
     super.key,
     required this.kind,
     required this.selected,
@@ -17,10 +17,10 @@ class _RoundedNavIcon extends StatefulWidget {
   final Color unselectedColor;
 
   @override
-  State<_RoundedNavIcon> createState() => _RoundedNavIconState();
+  State<_HomeNavIcon> createState() => _HomeNavIconState();
 }
 
-class _RoundedNavIconState extends State<_RoundedNavIcon>
+class _HomeNavIconState extends State<_HomeNavIcon>
     with SingleTickerProviderStateMixin {
   late final _selection = AnimationController(
     vsync: this,
@@ -37,7 +37,7 @@ class _RoundedNavIconState extends State<_RoundedNavIcon>
   }
 
   @override
-  void didUpdateWidget(_RoundedNavIcon oldWidget) {
+  void didUpdateWidget(_HomeNavIcon oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.selected == widget.selected) return;
     if (widget.selected) {
@@ -57,7 +57,7 @@ class _RoundedNavIconState extends State<_RoundedNavIcon>
   Widget build(BuildContext context) => RepaintBoundary(
     child: CustomPaint(
       size: const Size.square(22),
-      painter: _RoundedNavIconPainter(
+      painter: _HomeNavIconPainter(
         kind: widget.kind,
         selection: _selection,
         selectedColor: widget.selectedColor,
@@ -67,8 +67,8 @@ class _RoundedNavIconState extends State<_RoundedNavIcon>
   );
 }
 
-class _RoundedNavIconPainter extends CustomPainter {
-  const _RoundedNavIconPainter({
+class _HomeNavIconPainter extends CustomPainter {
+  const _HomeNavIconPainter({
     required this.kind,
     required this.selection,
     required this.selectedColor,
@@ -80,8 +80,8 @@ class _RoundedNavIconPainter extends CustomPainter {
   final Color selectedColor;
   final Color unselectedColor;
 
-  static const _lineWidth = 1.6;
-  static const _phone = RRect.fromLTRBXY(13.9, 8.1, 22.6, 21.2, 3.1, 3.1);
+  static const _lineWidth = 1.95;
+  static const _phone = RRect.fromLTRBXY(13.9, 8.1, 22.6, 21.2, 1.25, 1.25);
   static final _monitorClip = Path()
     ..fillType = PathFillType.evenOdd
     ..addRect(const Rect.fromLTWH(0, 0, 24, 24))
@@ -136,27 +136,27 @@ class _RoundedNavIconPainter extends CustomPainter {
     canvas.scale(side / 24);
     switch (kind) {
       case _NavIconKind.devices:
-        addNode(const RRect.fromLTRBXY(1.4, 2.8, 18.2, 16, 4.5, 4.5));
+        addNode(const RRect.fromLTRBXY(1.4, 2.8, 18.2, 16, 1.25, 1.25));
         canvas.save();
         canvas.clipPath(_monitorClip);
         canvas.drawPath(shape, ink);
         canvas.restore();
         shape.reset();
         shape.fillType = PathFillType.evenOdd;
-        shape.addRRect(const RRect.fromLTRBXY(5.5, 18.2, 12.3, 20, 0.9, 0.9));
+        shape.addRRect(const RRect.fromLTRBXY(5.5, 18.2, 12.3, 20, 0.45, 0.45));
         addNode(
           _phone,
           window: const RRect.fromLTRBXY(16.4, 11.2, 20.1, 18.1, 1.2, 1.2),
         );
       case _NavIconKind.lan:
         shape.addPath(_lanBranch, Offset.zero);
-        addNode(const RRect.fromLTRBXY(7.2, 1.8, 16.8, 9.2, 3, 3));
-        addNode(const RRect.fromLTRBXY(1.6, 14.8, 10.4, 22.2, 2.9, 2.9));
-        addNode(const RRect.fromLTRBXY(13.6, 14.8, 22.4, 22.2, 2.9, 2.9));
+        addNode(const RRect.fromLTRBXY(7.2, 1.8, 16.8, 9.2, 1.25, 1.25));
+        addNode(const RRect.fromLTRBXY(1.6, 14.8, 10.4, 22.2, 1.25, 1.25));
+        addNode(const RRect.fromLTRBXY(13.6, 14.8, 22.4, 22.2, 1.25, 1.25));
       case _NavIconKind.launch:
-        const tile = RRect.fromLTRBXY(2.2, 2.2, 11.2, 11.2, 4.1, 4.1);
+        const tile = RRect.fromLTRBXY(2.2, 2.2, 11.2, 11.2, 1.25, 1.25);
         addNode(tile);
-        addNode(const RRect.fromLTRBXY(12.8, 2.2, 21.8, 11.2, 4.5, 4.5));
+        addNode(const RRect.fromLTRBXY(12.8, 2.2, 21.8, 11.2, 1.25, 1.25));
         addNode(tile.shift(const Offset(0, 10.6)));
         addNode(tile.shift(const Offset(10.6, 10.6)));
       case _NavIconKind.assist:
@@ -168,8 +168,8 @@ class _RoundedNavIconPainter extends CustomPainter {
           ..strokeCap = StrokeCap.round;
         canvas.drawArc(arc, math.pi * 1.06, math.pi * 0.42, false, link);
         canvas.drawArc(arc, math.pi * 0.06, math.pi * 0.42, false, link);
-        addNode(const RRect.fromLTRBXY(12.6, 2.5, 21.5, 11.4, 3.8, 3.8));
-        addNode(const RRect.fromLTRBXY(2.5, 12.6, 11.4, 21.5, 3.8, 3.8));
+        addNode(const RRect.fromLTRBXY(12.6, 2.5, 21.5, 11.4, 1.25, 1.25));
+        addNode(const RRect.fromLTRBXY(2.5, 12.6, 11.4, 21.5, 1.25, 1.25));
       case _NavIconKind.me:
         addNode(const RRect.fromLTRBXY(7.3, 2.3, 16.7, 11.7, 4.7, 4.7));
         addNode(
@@ -177,8 +177,8 @@ class _RoundedNavIconPainter extends CustomPainter {
             const Rect.fromLTRB(4.3, 12.8, 19.7, 21.6),
             topLeft: const Radius.elliptical(7.7, 6.4),
             topRight: const Radius.elliptical(7.7, 6.4),
-            bottomLeft: const Radius.circular(2.4),
-            bottomRight: const Radius.circular(2.4),
+            bottomLeft: const Radius.circular(0.9),
+            bottomRight: const Radius.circular(0.9),
           ),
         );
     }
@@ -187,7 +187,7 @@ class _RoundedNavIconPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _RoundedNavIconPainter oldDelegate) =>
+  bool shouldRepaint(covariant _HomeNavIconPainter oldDelegate) =>
       oldDelegate.kind != kind ||
       oldDelegate.selection != selection ||
       oldDelegate.selectedColor != selectedColor ||

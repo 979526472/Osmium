@@ -1074,6 +1074,17 @@ class AccountService {
     solveWriteCaptcha: true,
   );
 
+  Future<AccountApiResult<String>> importLayoutCode(
+    AccountRequestScope scope,
+    String code,
+  ) => _requestScoped(
+    'POST',
+    '$_exchangePath/import',
+    scope,
+    (data) => data['id'] as String,
+    body: {'view': 'code', 'id': code},
+  );
+
   Future<AccountApiResult<({String id, int? uses})>> importExchangedLayout(
     AccountRequestScope scope,
     LayoutExchangeView view,

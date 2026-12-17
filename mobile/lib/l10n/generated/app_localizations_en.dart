@@ -10,6 +10,33 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get touchRipples => 'Tap feedback';
+
+  @override
+  String get switchMapping => 'Switch layout';
+
+  @override
+  String get inputModeHelp => 'Standard works without a driver. If an app ignores input, try the HID driver (HIDMaestro) or USB compatibility (USBIP-WIN2). Both require permission and the corresponding driver on the remote PC.';
+
+  @override
+  String get layoutShareEmail => 'Send by email';
+
+  @override
+  String get layoutCopyCode => 'Copy layout code';
+
+  @override
+  String get layoutCodeInfo => 'Upload a private copy outside the marketplace. One other account can claim the code within 7 days.';
+
+  @override
+  String get layoutCodeCopied => 'Layout code copied. Valid for 7 days.';
+
+  @override
+  String get layoutCodeImport => 'Enter layout code';
+
+  @override
+  String get layoutCodeInvalid => 'Code invalid, expired or already claimed';
+
+  @override
   String get superScreen => 'Super Screen';
 
   @override
@@ -707,10 +734,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pointerSizeSource => 'Size source';
 
   @override
-  String get pointerSizeHost => 'Host size';
+  String get pointerSizeHost => 'Remote';
 
   @override
-  String get pointerSizeController => 'Controller size';
+  String get pointerSizeController => 'Local';
 
   @override
   String get magnifier => 'Magnifier';
@@ -854,13 +881,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get inputBackend => 'Input mode';
 
   @override
-  String get inputSystem => 'User mode';
+  String get inputSystem => 'Standard';
 
   @override
-  String get inputDriver => 'USBIP-WIN2';
+  String get inputDriver => 'USB compatibility';
 
   @override
-  String get inputHidMaestro => 'HIDMaestro';
+  String get inputHidMaestro => 'HID driver';
 
   @override
   String get inputHidMaestroDisabled => 'Enable HIDMaestro on the Windows host as administrator, then reconnect.';
@@ -2995,7 +3022,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get layoutExchangeMine => 'Submissions';
 
   @override
-  String get layoutExchangeShare => 'Share by email';
+  String get layoutExchangeShare => 'Share layout';
 
   @override
   String get layoutExchangePublish => 'Publish to marketplace';
@@ -3051,11 +3078,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get layoutExchangeDeleted => 'Listing deleted.';
 
   @override
-  String get layoutExchangeShareSubmitted => 'Share request submitted.';
+  String get layoutExchangeShareSubmitted => 'Request submitted. Recipients can check the workshop inbox without waiting for email.';
 
   @override
-  String get layoutExchangeShareLimit =>
-      'You have reached the daily limit of 1,000 shares.';
+  String get layoutExchangeShareLimit => 'Daily sharing limit reached. Try again tomorrow.';
 
   @override
   String get layoutExchangeMarketLimit =>
@@ -3358,7 +3384,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get layoutShareMissingEmail => 'No email linked';
 
   @override
-  String get layoutShareDisclosure => 'The recipient can see your username, avatar and account email in the message details.';
+  String get layoutShareDisclosure => 'Use the address linked to the recipient account. They can see your username, avatar and email.';
 
   @override
   String get messageCenterDelete => 'Delete message';

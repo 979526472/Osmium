@@ -2158,8 +2158,10 @@ namespace
 
                 const video::InitialLanFramePacer startup(isLanRoute, frameId, ep.isKeyFrame,
                     payload.size(), totalChunks + parityTotal);
-                const bool paceWan = (!isRelayRoute && !isLanRoute);
-                const uint64_t wanRateKbps = paceWan
+                const bool paceWan = !isLanRoute && (!isRelayRoute || (totalChunks > 1 && job.bitrateKbps >= 3000));
+                const uint64_t wanRateKbps = isRelayRoute
+                                                 ? (std::max)(uint64_t{6000}, static_cast<uint64_t>(job.bitrateKbps) * 2)
+                                                 : paceWan
                                                  ? video::WanPacingRateKbps(job.bitrateKbps, congLevel)
                                                  : 0ULL;
                 const bool sendKeyRedundantPass = (!useFec && !isRelayRoute && ep.isKeyFrame &&
@@ -2626,6 +2628,8 @@ namespace
         bool ipv6LossRecovery = false;
         uint64_t cleanSinceMs = 0;
         video::VideoBitrateProbe bitrateProbe;
+        video::RelayRateGuard relayGuard;
+        uint64_t lastRelayPressureMs = 0;
         uint64_t lastBitrateReopenMs = 0;
         uint64_t lastDrainSkipMs = 0;
         uint64_t lastIdleEncodeMs = 0;
@@ -3356,6 +3360,9 @@ namespace
                 ipv6LossRecovery = false;
                 lastFeedbackSeq = ctx->clientFeedbackSeq.load(std::memory_order_acquire);
                 lastFeedbackMs = 0;
+                relayGuard = {};
+                lastRelayPressureMs = 0;
+                ctx->transport->ConsumeRelayQueuePressure();
                 currentLossPermille = 0;
                 feedbackReadyMs = nowMs + (relayRoute ? relayFeedbackWarmupMs : directFeedbackWarmupMs);
                 cleanSinceMs = 0;
@@ -3491,8 +3498,10 @@ namespace
 
 
             const auto lastVideoSendFailureMs = pipeline.sender.lastFailureMs.load(std::memory_order_relaxed);
-            const bool sendPressure = lastVideoSendFailureMs != 0 && nowMs >= lastVideoSendFailureMs &&
-                nowMs - lastVideoSendFailureMs < 600;
+            if (relayRoute && ctx->transport->ConsumeRelayQueuePressure()) lastRelayPressureMs = nowMs;
+            const bool sendPressure = (lastVideoSendFailureMs != 0 && nowMs >= lastVideoSendFailureMs &&
+                nowMs - lastVideoSendFailureMs < 600) ||
+                (relayRoute && lastRelayPressureMs && nowMs - lastRelayPressureMs < 400);
             const bool recentHeavyLoss = lastFeedbackMs != 0 && nowMs - lastFeedbackMs < 1300 &&
                 currentLossPermille >= (relayRoute ? 30U : 100U);
             if (ctx->emergencyIdrShrinkPending.exchange(false, std::memory_order_acq_rel) && !feedbackWarming &&
@@ -3518,6 +3527,16 @@ namespace
             bitrateProbe.CheckTimeout(nowMs);
             const uint64_t fbSeq = ctx->clientFeedbackSeq.load(std::memory_order_acquire);
             if (feedbackWarming) lastFeedbackSeq = fbSeq;
+            if (relayRoute && !feedbackWarming && sendPressure && fbSeq == lastFeedbackSeq &&
+                nowMs - lastFeedbackMs >= 900 && nowMs - lastCongestionCutMs >= 1400)
+            {
+                lastCongestionCutMs = nowMs;
+                cleanSinceMs = 0;
+                bitrateProbe.Cut(nowMs);
+                ctx->congestionLevel.store(2, std::memory_order_relaxed);
+                effectiveBitrateKbps = relayGuard.Cut(nowMs, effectiveBitrateKbps, floorKbps, 2);
+                pipeline.UpdateBitrate(effectiveBitrateKbps);
+            }
             if (fbSeq != lastFeedbackSeq)
             {
                 lastFeedbackSeq = fbSeq;
@@ -3611,7 +3630,9 @@ namespace
                 const bool fecOn = !relayRoute &&
                     ctx->clientSupportsFec.load(std::memory_order_relaxed) &&
                     GetAdvancedTuning().hostFecMode.load(std::memory_order_relaxed) != 1;
-                const bool severeCongestion = wanP2pRoute
+                const int relaySeverity = relayRoute ? relayGuard.Observe(nowMs, rttMs, baselineRttMs,
+                    lossPermille, sendPressure, delayCanIndicateCongestion) : 0;
+                const bool severeCongestion = relayRoute ? relaySeverity >= 2 : wanP2pRoute
                     ? (wanDelaySevere || wanLossPermille > 100U)
                     : (fecOn
                            ? ((lossPermille >= 100U) ||
@@ -3621,7 +3642,7 @@ namespace
                                (highRttSevereStreak >= 3U)));
                 const bool mildCongestion =
                     !severeCongestion &&
-                    (wanP2pRoute
+                    (relayRoute ? (relaySeverity == 1 || lossPermille >= 6U || sendPressure) : wanP2pRoute
                          ? (wanDelayMild || wanLossPermille >= 20U)
                          : (fecOn
                                 ? ((lossPermille >= 50U) ||
@@ -3636,7 +3657,7 @@ namespace
                     cleanSinceMs = 0;
                     ctx->congestionLevel.store(2, std::memory_order_relaxed);
                     const bool wanLossCut = wanP2pRoute && !wanDelaySevere;
-                    const uint64_t severeCutGapMs = wanLossCut
+                    const uint64_t severeCutGapMs = relayRoute && relaySeverity == 3 ? 1000ULL : wanLossCut
                         ? (bitrateChangeForcesIdr ? 2000ULL : 1000ULL)
                         : (bitrateChangeForcesIdr ? 1400ULL : 800ULL);
                     if (lastCongestionCutMs == 0 || (nowMs - lastCongestionCutMs) >= severeCutGapMs)
@@ -3645,7 +3666,9 @@ namespace
                         // Encoders that restart on every bitrate change cut half as often, so twice as deep.
                         const int32_t lossCutPermille =
                             static_cast<int32_t>(wanLossPermille / 2U) * (bitrateChangeForcesIdr ? 2 : 1);
-                        const int32_t cutKbps = !wanP2pRoute
+                        const int32_t cutKbps = relayRoute
+                            ? relayGuard.Cut(nowMs, effectiveBitrateKbps, floorKbps, relaySeverity)
+                            : !wanP2pRoute
                             ? std::max(floorKbps, (effectiveBitrateKbps * 65) / 100)
                             : (wanLossCut
                                    ? std::max(video::kWanMinBitrateKbps,
@@ -3681,12 +3704,14 @@ namespace
                     cleanSinceMs = 0;
                     ctx->congestionLevel.store(1, std::memory_order_relaxed);
                     // On WAN, 2-10% loss without queue growth only holds the bitrate.
-                    const bool mildCuts = wanDelayMild || (!wanP2pRoute && (lossPermille >= 20U || sendPressure));
+                    const bool mildCuts = relayRoute ? relaySeverity > 0 : wanDelayMild || (!wanP2pRoute && (lossPermille >= 20U || sendPressure));
                     const uint64_t mildCutGapMs = bitrateChangeForcesIdr ? 2500ULL : 1200ULL;
                     if (mildCuts && (lastCongestionCutMs == 0 || (nowMs - lastCongestionCutMs) >= mildCutGapMs))
                     {
                         lastCongestionCutMs = nowMs;
-                        const int32_t cutKbps = wanP2pRoute
+                        const int32_t cutKbps = relayRoute
+                            ? relayGuard.Cut(nowMs, effectiveBitrateKbps, floorKbps, 1)
+                            : wanP2pRoute
                             ? std::max(video::kWanMinBitrateKbps, (effectiveBitrateKbps * 85) / 100)
                             : std::max(floorKbps, (effectiveBitrateKbps * 82) / 100);
                         const int32_t nextKbps = std::min(rollback, cutKbps);
@@ -3730,7 +3755,8 @@ namespace
                         const auto probePath = relayRoute ? video::BitrateProbePath::Relay :
                             (lanRoute ? video::BitrateProbePath::Lan : video::BitrateProbePath::Wan);
                         const int32_t nextKbps = bitrateProbe.Observe(nowMs, rttMs, probeLoss, offeredVideoKbps,
-                            effectiveBitrateKbps, ctx->encoder.GetActiveBitrateKbps(), configuredBitrateKbps,
+                            effectiveBitrateKbps, ctx->encoder.GetActiveBitrateKbps(),
+                            relayRoute ? relayGuard.Ceiling(nowMs, configuredBitrateKbps) : configuredBitrateKbps,
                             bitrateChangeForcesIdr, sendPressure, probePath, requestedFps > 60 && hadUpdates);
                         if (nextKbps != effectiveBitrateKbps)
                         {
@@ -7773,9 +7799,9 @@ OSMIUM_API int32_t Osmium_EnableTransportRelay(
     return t->EnableRelay(
                sessionToken16,
                role,
-               [onSendRelay](const uint8_t* data, size_t len, int32_t dropGroupId) -> bool
+               [onSendRelay](const uint8_t* data, size_t len, int32_t dropGroupId) -> int
                {
-                   return onSendRelay(data, static_cast<int32_t>(len), dropGroupId) != 0;
+                   return onSendRelay(data, static_cast<int32_t>(len), dropGroupId);
                },
                relayEndpointLabel)
                ? 1

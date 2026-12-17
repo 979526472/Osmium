@@ -6,6 +6,7 @@ import 'package:osmium_network/session_hint.dart';
 import 'package:flutter_miuix/miuix.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:osmium_mobile/ui/auth/login_page.dart';
 import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 import 'package:osmium_mobile/core/models/device_identity.dart';
 import 'package:osmium_mobile/core/models/osmium_settings.dart';
@@ -117,8 +118,17 @@ class _ConnectTabState extends ConsumerState<ConnectTab> {
     }
   }
 
+  bool _requiresLogin(AppController app) =>
+      !app.isLoggedIn && !app.signaling.guestControllerEnabled;
+
+  bool _openLoginIfNeeded() {
+    if (!_requiresLogin(ref.read(appControllerProvider))) return false;
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LoginPage()));
+    return true;
+  }
+
   void _connectNow() {
-    if (_launching) return;
+    if (_launching || _openLoginIfNeeded()) return;
     final digits = DeviceIdentity.normalizeDeviceId(_deviceIdCtrl.text);
     if (digits.length != 9) {
       HapticFeedback.mediumImpact();
@@ -175,7 +185,7 @@ class _ConnectTabState extends ConsumerState<ConnectTab> {
   }
 
   void _connectHistory(ConnectionHistoryEntry entry) {
-    if (_launching) return;
+    if (_launching || _openLoginIfNeeded()) return;
     _deviceIdCtrl.text = DeviceIdentity.formatDeviceId(entry.deviceId);
     _accessCodeCtrl.text = entry.savedAccessCode;
     final matched = ref
@@ -194,9 +204,8 @@ class _ConnectTabState extends ConsumerState<ConnectTab> {
   }
 
   void _launch(SessionConnectRequest request, {GlobalKey? sourceKey}) {
-    final device = ref
-        .read(appControllerProvider)
-        .findAccountDevice(request.targetDeviceId);
+    if (request.lanPeer == null && _openLoginIfNeeded()) return;
+    final device = request.lanPeer != null ? null : ref.read(appControllerProvider).findAccountDevice(request.targetDeviceId);
     if (device != null && !device.canViewDesktop) {
       showMiuixToast(
         context,
@@ -286,7 +295,8 @@ class _ConnectTabState extends ConsumerState<ConnectTab> {
     final scrollBottom = keyboardInset > 0 ? 20.0 : widget.bottomInset + 24;
 
     final digits = DeviceIdentity.normalizeDeviceId(_deviceIdCtrl.text);
-    final ready = digits.length == 9;
+    final requiresLogin = _requiresLogin(app);
+    final ready = !requiresLogin && digits.length == 9;
     final matched = ready ? app.findAccountDevice(digits) : null;
     final viewOnlyRequired =
         matched != null && matched.canViewDesktop && !matched.allowInput;
@@ -570,7 +580,7 @@ class _ConnectTabState extends ConsumerState<ConnectTab> {
                                     ),
                                   )
                                 : Text(
-                                    viewOnlyRequired
+                                    requiresLogin ? context.l10n.signIn : viewOnlyRequired
                                         ? context.l10n.startViewing
                                         : context.l10n.connectNow,
                                     style: TextStyle(

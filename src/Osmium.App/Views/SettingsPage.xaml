@@ -450,6 +450,8 @@
                                                                     Style="{StaticResource OsmiumRowPasswordBoxStyle}"
                                                                     LostFocus="FixedCodeBox_LostFocus" />
                                     </controls:SettingsRowCard>
+                                    <TextBlock x:Name="FixedCodeError" Visibility="Collapsed" TextWrapping="Wrap"
+                                               Margin="16,0,16,8" Foreground="{ThemeResource SystemFillColorCriticalBrush}" />
                                 </StackPanel>
                             </Border>
                         </StackPanel>

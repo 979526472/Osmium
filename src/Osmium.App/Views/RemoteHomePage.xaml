@@ -226,7 +226,7 @@
                                 <FontIcon Style="{StaticResource OsmiumDockActionIconStyle}" Glyph="&#xF134;" />
                                 <Button.Flyout>
                                     <MenuFlyout x:Name="DockMoreFlyout" Placement="BottomEdgeAlignedRight">
-                                        <MenuFlyoutItem x:Name="FlyoutToggleApproval" Click="DockToggleApproval_Click" />
+                                        <ToggleMenuFlyoutItem x:Name="FlyoutToggleApproval" Click="DockToggleApproval_Click" />
                                         <MenuFlyoutItem x:Name="FlyoutOpenGamepad" Click="GoToGamepad_Click" />
                                         <MenuFlyoutSeparator />
                                         <MenuFlyoutItem x:Name="FlyoutOpenSettings" Click="GoToSettings_Click" />

@@ -1751,4 +1751,11 @@
   <data name="MessageCenter_DeleteFailed" xml:space="preserve"><value>未能删除消息，请刷新后重试。</value></data>
   <data name="MessageCenter_DeleteSignIn" xml:space="preserve"><value>请先登录再删除消息。</value></data>
   <data name="MessageCenter_MarkAllRead" xml:space="preserve"><value>一键已读</value></data>
+  <data name="Cli_Help" xml:space="preserve"><value>使用--status查询状态。修改配置前请关闭桌面客户端并以管理员身份运行。--install安装开机服务，首次创建配置时生成并仅显示一次固定安全码。--auth temporary|approval|fixed选择验证方式，--fixed-stdin从重定向的标准输入读取固定安全码，--rotate更换当前安全码，--bitrate-kbps设置2000到500000的码率上限，0关闭限速。</value></data>
+  <data name="Cli_Elevation" xml:space="preserve"><value>请使用管理员终端。</value></data>
+  <data name="Cli_Busy" xml:space="preserve"><value>请先退出桌面客户端并结束远控，再修改配置。</value></data>
+  <data name="Cli_Input" xml:space="preserve"><value>参数无效。使用--help查看用法。</value></data>
+  <data name="Cli_Failed" xml:space="preserve"><value>操作失败，请检查配置文件权限和服务状态。</value></data>
+  <data name="Cli_Conflict" xml:space="preserve"><value>本机服务已绑定其他设备配置。</value></data>
+  <data name="Cli_NoCode" xml:space="preserve"><value>请先通过--fixed-stdin设置安全码或使用--rotate生成新码。</value></data>
 </root>

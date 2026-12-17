@@ -443,6 +443,7 @@ class _SessionViewState extends State<SessionView>
                   ),
                   precisionDockBoundsKey: _precisionDockBoundsKey,
                   pinchZoomEnabled: settings.pinchZoomEnabled,
+                  touchRipples: settings.touchRipples,
                   enableHaptics: settings.enableHaptics,
                   onUserInteraction: () {},
                   keyboardCover: _keyboardCover,
@@ -452,11 +453,12 @@ class _SessionViewState extends State<SessionView>
                       !widget.touchEditing,
                   inputOverlayBuilder: phoneIme || viewOnlyLocked
                       ? null
-                      : (input, placeCursor) => TouchKeyOverlay(
+                      : (input, placeCursor, moveCursor) => TouchKeyOverlay(
                           key: ValueKey(settings.controlMode),
                           controller: widget.controller,
                           input: input,
                           placeCursor: placeCursor,
+                          moveCursor: moveCursor,
                           buttons: widget.touchButtons,
                           enabled: widget.touchEnabled,
                           inputEnabled:
