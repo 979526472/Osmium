@@ -2,13 +2,18 @@ name: Build iOS
 
 on:
   workflow_dispatch:
+    inputs:
+      use_intel_runner:
+        description: Use an Intel Mac to build the IPA (uncheck for Apple silicon)
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: ${{ inputs.use_intel_runner && 'macos-15-intel' || 'macos-15' }}
     timeout-minutes: 30
     defaults:
       run:
