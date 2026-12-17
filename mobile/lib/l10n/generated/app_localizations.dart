@@ -353,30 +353,70 @@ abstract class AppLocalizations {
   /// **'Import layout'**
   String get importConfig;
 
+  /// No description provided for @sessionDebugMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Debug mode'**
+  String get sessionDebugMode;
+
+  /// No description provided for @sessionDebugModeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatically record remote session diagnostics and save them on this device.'**
+  String get sessionDebugModeHint;
+
+  /// No description provided for @sessionDebugLogs.
+  ///
+  /// In en, this message translates to:
+  /// **'Remote session logs'**
+  String get sessionDebugLogs;
+
+  /// No description provided for @sessionDebugLogsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'View and share saved session logs'**
+  String get sessionDebugLogsHint;
+
+  /// No description provided for @sessionDebugLogsEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No remote session logs yet'**
+  String get sessionDebugLogsEmpty;
+
+  /// No description provided for @sessionDebugLogsLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t read the remote session logs'**
+  String get sessionDebugLogsLoadFailed;
+
+  /// No description provided for @sessionDebugLogShare.
+  ///
+  /// In en, this message translates to:
+  /// **'Share log'**
+  String get sessionDebugLogShare;
+
+  /// No description provided for @sessionDebugLogShareFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t open the system share sheet'**
+  String get sessionDebugLogShareFailed;
+
   /// No description provided for @exportDialogTitle.
   ///
   /// In en, this message translates to:
   /// **'Save key layout'**
   String get exportDialogTitle;
 
-  String get sessionDebugMode;
-
-  String get sessionDebugModeHint;
-
-  String get sessionDebugLogs;
-
-  String get sessionDebugLogsHint;
-
-  String get sessionDebugLogsEmpty;
-
-  String get sessionDebugLogsLoadFailed;
-
-  String get sessionDebugLogShare;
-
-  String get sessionDebugLogShareFailed;
-
+  /// No description provided for @sessionDebugLogDelete.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete log'**
   String get sessionDebugLogDelete;
 
+  /// No description provided for @sessionDebugLogDeleteFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t delete this log'**
   String get sessionDebugLogDeleteFailed;
 
   /// No description provided for @importDialogTitle.
@@ -1076,6 +1116,113 @@ abstract class AppLocalizations {
     Object width,
   );
 
+  /// No description provided for @extDisplayPresetNative.
+  ///
+  /// In en, this message translates to:
+  /// **'Native'**
+  String get extDisplayPresetNative;
+
+  /// No description provided for @extDisplayPresetComfortable.
+  ///
+  /// In en, this message translates to:
+  /// **'Scaled'**
+  String get extDisplayPresetComfortable;
+
+  /// No description provided for @extDisplayPreset1080p.
+  ///
+  /// In en, this message translates to:
+  /// **'1080P'**
+  String get extDisplayPreset1080p;
+
+  /// No description provided for @extDisplayPreset1440p.
+  ///
+  /// In en, this message translates to:
+  /// **'2K'**
+  String get extDisplayPreset1440p;
+
+  /// No description provided for @extDisplayScaleLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Clarity'**
+  String get extDisplayScaleLabel;
+
+  /// No description provided for @extDisplayRefreshCapLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Refresh cap'**
+  String get extDisplayRefreshCapLabel;
+
+  /// No description provided for @extDisplayRefreshAuto.
+  ///
+  /// In en, this message translates to:
+  /// **'Native'**
+  String get extDisplayRefreshAuto;
+
+  /// No description provided for @extDisplayOrientationLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Orientation'**
+  String get extDisplayOrientationLabel;
+
+  /// No description provided for @extDisplayOrientationFollow.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto'**
+  String get extDisplayOrientationFollow;
+
+  /// No description provided for @extDisplayPureDisplayMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Pure display (prevent accidental touch)'**
+  String get extDisplayPureDisplayMode;
+
+  /// No description provided for @extDisplayPureDisplayShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Lock touch'**
+  String get extDisplayPureDisplayShort;
+
+  /// No description provided for @extDisplayRotate.
+  ///
+  /// In en, this message translates to:
+  /// **'Rotate'**
+  String get extDisplayRotate;
+
+  /// No description provided for @extDisplayReconnecting.
+  ///
+  /// In en, this message translates to:
+  /// **'Applying display settings...'**
+  String get extDisplayReconnecting;
+
+  /// No description provided for @extDisplayLaunchTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Wireless extended display'**
+  String get extDisplayLaunchTitle;
+
+  /// No description provided for @extDisplayLaunchBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect this device as a wireless extended display for {device}.\n\nOutput: {width} × {height} @ {refreshRate}Hz'**
+  String extDisplayLaunchBody(
+    String device,
+    int width,
+    int height,
+    int refreshRate,
+  );
+
+  /// No description provided for @extDisplayConnectNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect'**
+  String get extDisplayConnectNow;
+
+  /// No description provided for @extDisplaySpecSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'Virtual display'**
+  String get extDisplaySpecSummary;
+
   /// No description provided for @restart.
   ///
   /// In en, this message translates to:
@@ -1263,12 +1410,46 @@ abstract class AppLocalizations {
   /// **'IME'**
   String get ime;
 
+  /// No description provided for @phoneIme.
+  ///
+  /// In en, this message translates to:
+  /// **'Phone keyboard'**
   String get phoneIme;
+
+  /// No description provided for @floatingKeyboard.
+  ///
+  /// In en, this message translates to:
+  /// **'Floating keyboard'**
   String get floatingKeyboard;
+
+  /// No description provided for @keyboardShortcuts.
+  ///
+  /// In en, this message translates to:
+  /// **'Shortcuts'**
   String get keyboardShortcuts;
+
+  /// No description provided for @expandFloatingKeyboard.
+  ///
+  /// In en, this message translates to:
+  /// **'Expand floating keyboard'**
   String get expandFloatingKeyboard;
+
+  /// No description provided for @collapseFloatingKeyboard.
+  ///
+  /// In en, this message translates to:
+  /// **'Collapse floating keyboard'**
   String get collapseFloatingKeyboard;
+
+  /// No description provided for @closeKeyboard.
+  ///
+  /// In en, this message translates to:
+  /// **'Close keyboard'**
   String get closeKeyboard;
+
+  /// No description provided for @sendDraftText.
+  ///
+  /// In en, this message translates to:
+  /// **'Send text'**
   String get sendDraftText;
 
   /// No description provided for @pcKeyboard.
@@ -1295,7 +1476,16 @@ abstract class AppLocalizations {
   /// **'Stream resolution'**
   String get streamResolution;
 
+  /// No description provided for @followHostDisplay.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow host'**
   String get followHostDisplay;
+
+  /// No description provided for @followControllerDisplay.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow controller'**
   String get followControllerDisplay;
 
   /// No description provided for @frameRate.
@@ -2718,8 +2908,16 @@ abstract class AppLocalizations {
   /// **'Relay only'**
   String get relayOnly;
 
+  /// No description provided for @sessionUseRelay.
+  ///
+  /// In en, this message translates to:
+  /// **'Use relay'**
   String get sessionUseRelay;
 
+  /// No description provided for @sessionUseRelayHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch the current session to a relay.'**
   String get sessionUseRelayHint;
 
   String get sessionAutomaticRelayFallback;
@@ -2728,10 +2926,22 @@ abstract class AppLocalizations {
 
   String get sessionLanDirectOnlyHint;
 
+  /// No description provided for @sessionRelaySwitching.
+  ///
+  /// In en, this message translates to:
+  /// **'Connecting to a relay'**
   String get sessionRelaySwitching;
 
+  /// No description provided for @sessionRelaySwitched.
+  ///
+  /// In en, this message translates to:
+  /// **'Using relay'**
   String get sessionRelaySwitched;
 
+  /// No description provided for @sessionRelaySwitchFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not switch to a relay. Continuing on the current connection.'**
   String get sessionRelaySwitchFailed;
 
   String get sessionDirectSwitching;
@@ -2796,22 +3006,58 @@ abstract class AppLocalizations {
   /// **'Performance overlay'**
   String get performanceOverlay;
 
+  /// No description provided for @lockOsdPosition.
+  ///
+  /// In en, this message translates to:
+  /// **'Lock OSD position'**
   String get lockOsdPosition;
 
+  /// No description provided for @networkOsd.
+  ///
+  /// In en, this message translates to:
+  /// **'Network status OSD'**
   String get networkOsd;
 
+  /// No description provided for @networkOsdTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Network status'**
   String get networkOsdTitle;
 
+  /// No description provided for @networkOsdSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Network OSD size'**
   String get networkOsdSize;
 
+  /// No description provided for @networkOsdSmall.
+  ///
+  /// In en, this message translates to:
+  /// **'Small'**
   String get networkOsdSmall;
 
+  /// No description provided for @networkOsdMedium.
+  ///
+  /// In en, this message translates to:
+  /// **'Medium'**
   String get networkOsdMedium;
 
+  /// No description provided for @networkOsdLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Large'**
   String get networkOsdLarge;
 
+  /// No description provided for @networkOsdBitrate.
+  ///
+  /// In en, this message translates to:
+  /// **'Bitrate {value} Mbps'**
   String networkOsdBitrate(String value);
 
+  /// No description provided for @networkOsdLoss.
+  ///
+  /// In en, this message translates to:
+  /// **'Loss {value}%'**
   String networkOsdLoss(String value);
 
   /// No description provided for @compact2.
@@ -4628,8 +4874,16 @@ abstract class AppLocalizations {
   /// **'Delete this layout?'**
   String get touchLayoutConfirmDelete;
 
+  /// No description provided for @touchLayoutSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Layout saved.'**
   String get touchLayoutSaved;
 
+  /// No description provided for @touchLayoutDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Layout deleted.'**
   String get touchLayoutDeleted;
 
   /// No description provided for @touchEditorBlank.
@@ -4818,10 +5072,22 @@ abstract class AppLocalizations {
   /// **'Rejected in review'**
   String get layoutExchangeRejected;
 
+  /// No description provided for @layoutExchangeDelete.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete listing'**
   String get layoutExchangeDelete;
 
+  /// No description provided for @layoutExchangeDeleteConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete this public submission?'**
   String get layoutExchangeDeleteConfirm;
 
+  /// No description provided for @layoutExchangeDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Listing deleted.'**
   String get layoutExchangeDeleted;
 
   /// No description provided for @layoutExchangeShareSubmitted.
@@ -4896,40 +5162,112 @@ abstract class AppLocalizations {
   /// **'{uses} users - {shares} accepted shares'**
   String layoutExchangeEngagement(int uses, int shares);
 
+  /// No description provided for @extendedDisplayResolution.
+  ///
+  /// In en, this message translates to:
+  /// **'Extended display resolution'**
   String get extendedDisplayResolution;
 
+  /// No description provided for @extendedDisplayCustomResolution.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom resolution'**
   String get extendedDisplayCustomResolution;
 
+  /// No description provided for @extendedDisplayConfigureInvite.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} wants to use this phone as a Windows extended display.'**
   String extendedDisplayConfigureInvite(String device);
 
+  /// No description provided for @extendedDisplayNativeResolution.
+  ///
+  /// In en, this message translates to:
+  /// **'Phone resolution {width}×{height}'**
   String extendedDisplayNativeResolution(int width, int height);
 
+  /// No description provided for @extendedDisplayInvalidResolution.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter even pixel values. Width 320–8192, height 320–4320.'**
   String get extendedDisplayInvalidResolution;
 
+  /// No description provided for @extendedDisplayWidth.
+  ///
+  /// In en, this message translates to:
+  /// **'Width (px)'**
   String get extendedDisplayWidth;
 
+  /// No description provided for @extendedDisplayHeight.
+  ///
+  /// In en, this message translates to:
+  /// **'Height (px)'**
   String get extendedDisplayHeight;
 
+  /// No description provided for @extendedDisplayApplyAndReconnect.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply and reconnect'**
   String get extendedDisplayApplyAndReconnect;
 
+  /// No description provided for @extendedDisplayChange.
+  ///
+  /// In en, this message translates to:
+  /// **'Change'**
   String get extendedDisplayChange;
 
+  /// No description provided for @layoutWorkshopCloudQuota.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloud quota'**
   String get layoutWorkshopCloudQuota;
 
+  /// No description provided for @layoutWorkshopCloudUsage.
+  ///
+  /// In en, this message translates to:
+  /// **'{used}/{limit} used - {remaining} remaining'**
   String layoutWorkshopCloudUsage(int used, int limit, int remaining);
 
+  /// No description provided for @layoutWorkshopQuotaSignIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to see your cloud quota'**
   String get layoutWorkshopQuotaSignIn;
 
+  /// No description provided for @layoutWorkshopQuotaLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking cloud quota…'**
   String get layoutWorkshopQuotaLoading;
 
+  /// No description provided for @layoutWorkshopQuotaUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloud quota unavailable'**
   String get layoutWorkshopQuotaUnavailable;
 
+  /// No description provided for @layoutWorkshopBuiltIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Built-in layout'**
   String get layoutWorkshopBuiltIn;
 
+  /// No description provided for @layoutWorkshopOnCloud.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved to cloud'**
   String get layoutWorkshopOnCloud;
 
+  /// No description provided for @layoutWorkshopLocalOnly.
+  ///
+  /// In en, this message translates to:
+  /// **'Local only'**
   String get layoutWorkshopLocalOnly;
 
+  /// No description provided for @layoutWorkshopCloudStatusUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'Cloud status unconfirmed'**
   String get layoutWorkshopCloudStatusUnknown;
   String get layoutWorkshopUploadToCloud;
   String get layoutWorkshopRemoveFromCloud;

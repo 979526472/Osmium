@@ -29,6 +29,12 @@ enum DisplayMode {
   original,
 }
 
+/// Resolution preset for the virtual extended display hosted by a PC.
+enum ExtendedDisplayScalePreset { native, comfortable, fhd1080p, qhd1440p }
+
+/// Desired orientation of the virtual extended display.
+enum ExtendedDisplayOrientation { landscape, portrait, followDevice }
+
 enum ThemePreference { system, light, dark, monetSystem }
 
 /// UI language. [system] follows the OS locale (English fallback).
@@ -124,6 +130,10 @@ class OsmiumSettings {
     this.fileTransferEnabled = true,
     this.keyboardOpacity = 0.78,
     this.displayMode = DisplayMode.fit,
+    this.extendedDisplayScalePreset = ExtendedDisplayScalePreset.native,
+    this.extendedDisplayOrientation = ExtendedDisplayOrientation.landscape,
+    this.extendedDisplayMaxFps = 0,
+    this.extendedDisplayViewOnly = false,
   });
 
   final ControlMode controlMode;
@@ -266,6 +276,18 @@ class OsmiumSettings {
   /// Picture placement used by the session surface (#9).
   final DisplayMode displayMode;
 
+  /// Resolution preset applied to a wireless extended display.
+  final ExtendedDisplayScalePreset extendedDisplayScalePreset;
+
+  /// Target orientation of the wireless extended display.
+  final ExtendedDisplayOrientation extendedDisplayOrientation;
+
+  /// Frame-rate cap for the extended display; 0 keeps the device refresh rate.
+  final int extendedDisplayMaxFps;
+
+  /// Starts extended-display sessions view-only so the phone stays a pure screen.
+  final bool extendedDisplayViewOnly;
+
   OsmiumSettings copyWith({
     ControlMode? controlMode,
     double? cursorSensitivity,
@@ -316,6 +338,10 @@ class OsmiumSettings {
     bool? fileTransferEnabled,
     double? keyboardOpacity,
     DisplayMode? displayMode,
+    ExtendedDisplayScalePreset? extendedDisplayScalePreset,
+    ExtendedDisplayOrientation? extendedDisplayOrientation,
+    int? extendedDisplayMaxFps,
+    bool? extendedDisplayViewOnly,
   }) {
     return OsmiumSettings(
       controlMode: controlMode ?? this.controlMode,
@@ -377,6 +403,13 @@ class OsmiumSettings {
       fileTransferEnabled: fileTransferEnabled ?? this.fileTransferEnabled,
       keyboardOpacity: keyboardOpacity ?? this.keyboardOpacity,
       displayMode: displayMode ?? this.displayMode,
+      extendedDisplayScalePreset:
+          extendedDisplayScalePreset ?? this.extendedDisplayScalePreset,
+      extendedDisplayOrientation:
+          extendedDisplayOrientation ?? this.extendedDisplayOrientation,
+      extendedDisplayMaxFps: extendedDisplayMaxFps ?? this.extendedDisplayMaxFps,
+      extendedDisplayViewOnly:
+          extendedDisplayViewOnly ?? this.extendedDisplayViewOnly,
     );
   }
 
@@ -432,6 +465,10 @@ class OsmiumSettings {
     'fileTransferEnabled': fileTransferEnabled,
     'keyboardOpacity': keyboardOpacity,
     'displayMode': displayMode.index,
+    'extendedDisplayScalePreset': extendedDisplayScalePreset.name,
+    'extendedDisplayOrientation': extendedDisplayOrientation.name,
+    'extendedDisplayMaxFps': extendedDisplayMaxFps,
+    'extendedDisplayViewOnly': extendedDisplayViewOnly,
   };
 
   /// Reads the connection method, falling back to the flag older builds wrote.
@@ -472,6 +509,28 @@ class OsmiumSettings {
       if (language.name == name) return language;
     }
     return AppLanguage.system;
+  }
+
+  /// Reads the extended display scale preset, falling back to native.
+  static ExtendedDisplayScalePreset _scalePresetFromJson(
+    Map<String, dynamic> json,
+  ) {
+    final name = json['extendedDisplayScalePreset']?.toString();
+    for (final preset in ExtendedDisplayScalePreset.values) {
+      if (preset.name == name) return preset;
+    }
+    return ExtendedDisplayScalePreset.native;
+  }
+
+  /// Reads the extended display orientation, falling back to landscape.
+  static ExtendedDisplayOrientation _extendedDisplayOrientationFromJson(
+    Map<String, dynamic> json,
+  ) {
+    final name = json['extendedDisplayOrientation']?.toString();
+    for (final orientation in ExtendedDisplayOrientation.values) {
+      if (orientation.name == name) return orientation;
+    }
+    return ExtendedDisplayOrientation.landscape;
   }
 
   factory OsmiumSettings.fromJson(Map<String, dynamic> json) {
@@ -576,6 +635,12 @@ class OsmiumSettings {
       fileTransferEnabled: json['fileTransferEnabled'] != false,
       keyboardOpacity: (json['keyboardOpacity'] as num?)?.toDouble() ?? 0.78,
       displayMode: enumAt(DisplayMode.values, json['displayMode'], DisplayMode.fit),
+      extendedDisplayScalePreset: _scalePresetFromJson(json),
+      extendedDisplayOrientation:
+          _extendedDisplayOrientationFromJson(json),
+      extendedDisplayMaxFps:
+          (json['extendedDisplayMaxFps'] as num?)?.toInt() ?? 0,
+      extendedDisplayViewOnly: json['extendedDisplayViewOnly'] == true,
     );
   }
 }

@@ -50,6 +50,7 @@ class SessionView extends StatefulWidget {
     required this.onKeyboardModeChanged,
     required this.onSettingsChanged,
     this.onChangeExtendedDisplayResolution,
+    this.onToggleExtendedDisplayOrientation,
     required this.touchButtons,
     required this.touchEnabled,
     this.onTouchEnabledChanged,
@@ -88,6 +89,7 @@ class SessionView extends StatefulWidget {
   final ValueChanged<KeyboardOverlayMode> onKeyboardModeChanged;
   final ValueChanged<OsmiumSettings> onSettingsChanged;
   final VoidCallback? onChangeExtendedDisplayResolution;
+  final VoidCallback? onToggleExtendedDisplayOrientation;
 
   /// Virtual touch buttons of the active layout (#11).
   final List<TouchButtonSpec> touchButtons;
@@ -370,6 +372,7 @@ class _SessionViewState extends State<SessionView>
   @override
   Widget build(BuildContext context) {
     final settings = widget.settings;
+    final isExtendedDisplay = widget.controller.isExtendedDisplay;
     final size = MediaQuery.sizeOf(context);
     final pad = MediaQuery.paddingOf(context);
     final isLandscape = size.width > size.height;
@@ -466,14 +469,15 @@ class _SessionViewState extends State<SessionView>
                           lookSpeed: settings.gameLookSpeed,
                           lookSensitivity: settings.gameLookSensitivity,
                           enableHaptics: settings.enableHaptics,
-                          editing: widget.touchEditing,
+                          editing: !isExtendedDisplay && widget.touchEditing,
                           onButtonsChanged: widget.onTouchButtonsChanged,
                           onEditButton: (button) =>
                               widget.onSelectTouchButton(button.id),
                           selectedButtonId: widget.touchEditing
                               ? widget.selectedTouchButtonId
                               : null,
-                          editorOpen: widget.touchEditorOpen,
+                          editorOpen:
+                              !isExtendedDisplay && widget.touchEditorOpen,
                           onCloseEditor: widget.onCloseTouchEditor,
                           tapAsTouch: widget.touchTapMode,
                           onTapModeChanged: widget.onTapModeChanged,
@@ -549,7 +553,10 @@ class _SessionViewState extends State<SessionView>
                 onOpenTouchSchemePicker: widget.onOpenTouchSchemePicker,
                 onOpenTouchEditor: widget.onOpenTouchEditor,
                 onSettingsChanged: widget.onSettingsChanged,
-                onChangeExtendedDisplayResolution: widget.onChangeExtendedDisplayResolution,
+                onChangeExtendedDisplayResolution:
+                    widget.onChangeExtendedDisplayResolution,
+                onToggleExtendedDisplayOrientation:
+                    widget.onToggleExtendedDisplayOrientation,
                 onOpenKeyboard: _setKeyboardMode,
                 onClose: widget.onClosePanel,
                 onDisconnect: widget.onDisconnect,
@@ -576,63 +583,111 @@ class _SessionViewState extends State<SessionView>
             visible: railVisible,
             folded: _railFolded,
             onFoldChanged: _setRailFolded,
-            actions: [
-              SessionRailAction(
-                icon: Icons.tune_rounded,
-                label: context.l10n.controls,
-                active:
-                    widget.panelOpen ||
-                    widget.portMappingOpen ||
-                    widget.touchEditorOpen,
-                onTap: widget.panelOpen
-                    ? widget.onClosePanel
-                    : widget.onOpenPanel,
-              ),
-              if (!viewOnlyLocked) ...[
-                SessionRailAction(
-                  icon: Icons.keyboard_alt_outlined,
-                  label: context.l10n.keyboard,
-                  active: keyboardMode != KeyboardOverlayMode.none,
-                  onTap: () => _setKeyboardMode(
-                    keyboardMode == KeyboardOverlayMode.none
-                        ? KeyboardOverlayMode.systemIme
-                        : KeyboardOverlayMode.none,
-                  ),
-                  onLongPress: () =>
-                      _setKeyboardMode(KeyboardOverlayMode.pcFull),
-                ),
-                if (widget.onOpenTouchSchemePicker != null)
-                  SessionRailAction(
-                    icon: Icons.gamepad_outlined,
-                    label: Localizations.localeOf(context).languageCode == 'zh'
-                        ? '操控方案'
-                        : 'Schemes',
-                    active: widget.touchSchemePickerOpen || widget.touchEnabled,
-                    onTap: widget.onOpenTouchSchemePicker!,
-                  ),
-                SessionRailAction(
-                  icon: Icons.desktop_windows_outlined,
-                  label: context.l10n.desktop,
-                  onTap: () => widget.controller.sendCombo([
-                    WinKeys.lWin,
-                    WinKeys.byLabel['D']!,
-                  ]),
-                ),
-                SessionRailAction(
-                  icon: Icons.grid_view_outlined,
-                  label: context.l10n.taskView,
-                  onTap: () =>
-                      widget.controller.sendCombo([WinKeys.lWin, WinKeys.tab]),
-                ),
-                if (widget.touchEditing && widget.onApplyTouchEditing != null)
-                  SessionRailAction(
-                    icon: Icons.check_rounded,
-                    label: OsmiumStrings.apply,
-                    active: true,
-                    onTap: widget.onApplyTouchEditing!,
-                  ),
-              ],
-            ],
+            actions: isExtendedDisplay
+                ? [
+                    SessionRailAction(
+                      icon: Icons.tune_rounded,
+                      label: context.l10n.controls,
+                      active: widget.panelOpen || widget.portMappingOpen,
+                      onTap: widget.panelOpen
+                          ? widget.onClosePanel
+                          : widget.onOpenPanel,
+                    ),
+                    if (!viewOnlyLocked) ...[
+                      SessionRailAction(
+                        icon: Icons.touch_app_outlined,
+                        label: context.l10n.extDisplayPureDisplayShort,
+                        active: widget.controller.viewOnly,
+                        onTap: () {
+                          widget.controller.toggleViewOnly();
+                          setState(() {});
+                        },
+                      ),
+                      if (widget.onToggleExtendedDisplayOrientation
+                          case final rotate?)
+                        SessionRailAction(
+                          icon: Icons.screen_rotation_rounded,
+                          label: context.l10n.extDisplayRotate,
+                          onTap: rotate,
+                        ),
+                      SessionRailAction(
+                        icon: Icons.near_me_rounded,
+                        label: context.l10n.mouse,
+                        active:
+                            settings.controlMode == ControlMode.precisionMouse,
+                        onTap: widget.onToggleControlMode,
+                      ),
+                    ],
+                    SessionRailAction(
+                      icon: Icons.logout_rounded,
+                      label: context.l10n.endSession,
+                      onTap: widget.onDisconnect,
+                    ),
+                  ]
+                : [
+                    SessionRailAction(
+                      icon: Icons.tune_rounded,
+                      label: context.l10n.controls,
+                      active:
+                          widget.panelOpen ||
+                          widget.portMappingOpen ||
+                          widget.touchEditorOpen,
+                      onTap: widget.panelOpen
+                          ? widget.onClosePanel
+                          : widget.onOpenPanel,
+                    ),
+                    if (!viewOnlyLocked) ...[
+                      SessionRailAction(
+                        icon: Icons.keyboard_alt_outlined,
+                        label: context.l10n.keyboard,
+                        active: keyboardMode != KeyboardOverlayMode.none,
+                        onTap: () => _setKeyboardMode(
+                          keyboardMode == KeyboardOverlayMode.none
+                              ? KeyboardOverlayMode.systemIme
+                              : KeyboardOverlayMode.none,
+                        ),
+                        onLongPress: () =>
+                            _setKeyboardMode(KeyboardOverlayMode.pcFull),
+                      ),
+                      if (widget.onOpenTouchSchemePicker != null)
+                        SessionRailAction(
+                          icon: Icons.gamepad_outlined,
+                          label:
+                              Localizations.localeOf(context).languageCode ==
+                                      'zh'
+                                  ? '操控方案'
+                                  : 'Schemes',
+                          active:
+                              widget.touchSchemePickerOpen ||
+                              widget.touchEnabled,
+                          onTap: widget.onOpenTouchSchemePicker!,
+                        ),
+                      SessionRailAction(
+                        icon: Icons.desktop_windows_outlined,
+                        label: context.l10n.desktop,
+                        onTap: () => widget.controller.sendCombo([
+                          WinKeys.lWin,
+                          WinKeys.byLabel['D']!,
+                        ]),
+                      ),
+                      SessionRailAction(
+                        icon: Icons.grid_view_outlined,
+                        label: context.l10n.taskView,
+                        onTap: () => widget.controller.sendCombo([
+                          WinKeys.lWin,
+                          WinKeys.tab,
+                        ]),
+                      ),
+                      if (widget.touchEditing &&
+                          widget.onApplyTouchEditing != null)
+                        SessionRailAction(
+                          icon: Icons.check_rounded,
+                          label: OsmiumStrings.apply,
+                          active: true,
+                          onTap: widget.onApplyTouchEditing!,
+                        ),
+                    ],
+                  ],
           ),
 
           // Keyboard overlay (sticky modifiers + system IME / full PC keyboard)

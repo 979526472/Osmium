@@ -184,9 +184,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get importConfig => '导入配置';
 
   @override
-  String get exportDialogTitle => '保存键位配置';
-
-  @override
   String get sessionDebugMode => '调试模式';
 
   @override
@@ -209,6 +206,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get sessionDebugLogShareFailed => '无法打开系统分享';
+
+  @override
+  String get exportDialogTitle => '保存键位配置';
 
   @override
   String get sessionDebugLogDelete => '删除日志';
@@ -624,6 +624,64 @@ class AppLocalizationsZh extends AppLocalizations {
   ) {
     return '$device请求将本设备作为 Windows 无线扩展显示器。\n\n屏幕规格：$width × $height @ ${refreshRate}Hz\n退出连接后，该虚拟显示器将自动从电脑移除。';
   }
+
+  @override
+  String get extDisplayPresetNative => '原生';
+
+  @override
+  String get extDisplayPresetComfortable => '舒适缩放';
+
+  @override
+  String get extDisplayPreset1080p => '1080P';
+
+  @override
+  String get extDisplayPreset1440p => '2K';
+
+  @override
+  String get extDisplayScaleLabel => '清晰度';
+
+  @override
+  String get extDisplayRefreshCapLabel => '帧率上限';
+
+  @override
+  String get extDisplayRefreshAuto => '原生';
+
+  @override
+  String get extDisplayOrientationLabel => '方向';
+
+  @override
+  String get extDisplayOrientationFollow => '跟随设备';
+
+  @override
+  String get extDisplayPureDisplayMode => '纯显示模式（防误触）';
+
+  @override
+  String get extDisplayPureDisplayShort => '防误触';
+
+  @override
+  String get extDisplayRotate => '旋转';
+
+  @override
+  String get extDisplayReconnecting => '正在切换副屏规格...';
+
+  @override
+  String get extDisplayLaunchTitle => '无线扩展显示器';
+
+  @override
+  String extDisplayLaunchBody(
+    String device,
+    int width,
+    int height,
+    int refreshRate,
+  ) {
+    return '将本设备作为 $device 的无线扩展显示器。\n\n输出规格：$width × $height @ ${refreshRate}Hz';
+  }
+
+  @override
+  String get extDisplayConnectNow => '立即连接';
+
+  @override
+  String get extDisplaySpecSummary => '虚拟副屏';
 
   @override
   String get restart => '重启';
@@ -1701,10 +1759,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get networkOsdLarge => '大';
 
   @override
-  String networkOsdBitrate(String value) => '码率${value} Mbps';
+  String networkOsdBitrate(String value) {
+    return '码率$value Mbps';
+  }
 
   @override
-  String networkOsdLoss(String value) => '丢包${value}%';
+  String networkOsdLoss(String value) {
+    return '丢包$value%';
+  }
 
   @override
   String get compact2 => '精简';
@@ -2973,14 +3035,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get extendedDisplayCustomResolution => '自定义分辨率';
 
   @override
-  String extendedDisplayConfigureInvite(String device) =>
-      '$device请求将本设备用作Windows无线扩展显示器。';
+  String extendedDisplayConfigureInvite(String device) {
+    return '$device请求将本设备用作Windows无线扩展显示器。';
+  }
 
   @override
-  String extendedDisplayNativeResolution(int width, int height) => '手机原生分辨率$width×$height';
+  String extendedDisplayNativeResolution(int width, int height) {
+    return '手机原生分辨率$width×$height';
+  }
 
   @override
-  String get extendedDisplayInvalidResolution => '请输入偶数像素值，宽度320至8192，高度320至4320。';
+  String get extendedDisplayInvalidResolution =>
+      '请输入偶数像素值，宽度320至8192，高度320至4320。';
 
   @override
   String get extendedDisplayWidth => '宽度（像素）';
@@ -2998,7 +3064,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get layoutWorkshopCloudQuota => '云端配额';
 
   @override
-  String layoutWorkshopCloudUsage(int used, int limit, int remaining) => '已用$used/$limit套 - 剩余$remaining套';
+  String layoutWorkshopCloudUsage(int used, int limit, int remaining) {
+    return '已用$used/$limit套 - 剩余$remaining套';
+  }
 
   @override
   String get layoutWorkshopQuotaSignIn => '登录后查看云端配额';

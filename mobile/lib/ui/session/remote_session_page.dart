@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:osmium_mobile/core/constants/osmium_constants.dart';
 import 'package:osmium_mobile/core/models/account_models.dart';
+import 'package:osmium_mobile/core/models/extended_display_spec.dart';
 import 'package:osmium_mobile/core/models/osmium_settings.dart';
 import 'package:osmium_mobile/core/models/remote_session_profile.dart';
 import 'package:osmium_mobile/core/models/touch_key_layout.dart';
@@ -218,6 +219,10 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
         extendedDisplayWidth: request.extendedDisplayWidth,
         extendedDisplayHeight: request.extendedDisplayHeight,
         extendedDisplayRefreshRate: request.extendedDisplayRefreshRate,
+        extendedDisplayPhysicalWidthMm: request.extendedDisplayPhysicalWidthMm,
+        extendedDisplayPhysicalHeightMm:
+            request.extendedDisplayPhysicalHeightMm,
+        extendedDisplayPortrait: request.extendedDisplayPortrait,
       );
     }
     await _session.connect(request, ltoken: ltoken);
@@ -245,6 +250,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
           _session.phase != SessionPhase.streaming) {
         return;
       }
+      _session.applySettings(_appController.settings);
       if (!_session.profile.settings.containsKey('displayMode')) {
         _session.applySettings(
           _session.settings.copyWith(
@@ -253,10 +259,87 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
         );
       }
       if (_connectRequest.extendedDisplayWidth == request.extendedDisplayWidth &&
-          _connectRequest.extendedDisplayHeight == request.extendedDisplayHeight) {
+          _connectRequest.extendedDisplayHeight ==
+              request.extendedDisplayHeight &&
+          _connectRequest.extendedDisplayRefreshRate ==
+              request.extendedDisplayRefreshRate &&
+          _connectRequest.extendedDisplayPhysicalWidthMm ==
+              request.extendedDisplayPhysicalWidthMm &&
+          _connectRequest.extendedDisplayPhysicalHeightMm ==
+              request.extendedDisplayPhysicalHeightMm &&
+          _connectRequest.extendedDisplayPortrait ==
+              request.extendedDisplayPortrait) {
         return;
       }
       _connectRequest = request;
+      _closePanel();
+      await _session.disconnect();
+      await _startConnect();
+    } finally {
+      _changingExtendedDisplayResolution = false;
+    }
+  }
+
+  Future<void> _toggleExtendedDisplayOrientation() async {
+    if (_changingExtendedDisplayResolution ||
+        _closing ||
+        _session.phase != SessionPhase.streaming) {
+      return;
+    }
+    _changingExtendedDisplayResolution = true;
+    try {
+      final currentlyPortrait =
+          _connectRequest.extendedDisplayPortrait ||
+          _session.extendedDisplayPortrait ||
+          _connectRequest.extendedDisplayHeight >
+              _connectRequest.extendedDisplayWidth;
+      final nextOrientation = currentlyPortrait
+          ? ExtendedDisplayOrientation.landscape
+          : ExtendedDisplayOrientation.portrait;
+      await _appController.updateSettings(
+        _appController.settings.copyWith(
+          extendedDisplayOrientation: nextOrientation,
+        ),
+      );
+      if (!mounted || _closing) return;
+      _session.applySettings(_appController.settings);
+
+      final metrics = await ref.read(platformBridgeProvider).getDisplayMetrics();
+      if (!mounted || _closing) return;
+      final spec = resolveExtendedDisplaySpec(
+        metrics: metrics,
+        scalePreset: _appController.settings.extendedDisplayScalePreset,
+        orientation: nextOrientation,
+        maxFps: _appController.settings.extendedDisplayMaxFps,
+      );
+      final profile = _appController.sessionProfileFor(
+        widget.request.targetDeviceId,
+      );
+      var targetWidth = spec.width;
+      var targetHeight = spec.height;
+      if (profile.extendedDisplaySize case final custom?) {
+        final swapped = (custom.height > custom.width) != spec.isPortrait;
+        final nextCustom = swapped
+            ? (width: custom.height, height: custom.width)
+            : custom;
+        profile.extendedDisplaySize = nextCustom;
+        await _appController.saveSessionProfile(
+          widget.request.targetDeviceId,
+          profile,
+        );
+        targetWidth = nextCustom.width;
+        targetHeight = nextCustom.height;
+      }
+      if (!mounted || _closing) return;
+      _connectRequest = _connectRequest.copyWith(
+        extendedDisplayWidth: targetWidth,
+        extendedDisplayHeight: targetHeight,
+        extendedDisplayRefreshRate: spec.refreshRate,
+        extendedDisplayPhysicalWidthMm: spec.physicalWidthMm,
+        extendedDisplayPhysicalHeightMm: spec.physicalHeightMm,
+        extendedDisplayPortrait: spec.isPortrait,
+        extendedDisplayInviteId: '',
+      );
       _closePanel();
       await _session.disconnect();
       await _startConnect();
@@ -923,6 +1006,9 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
               onSettingsChanged: _updateSettings,
               onChangeExtendedDisplayResolution: widget.request.extendedDisplay
                   ? _changeExtendedDisplayResolution
+                  : null,
+              onToggleExtendedDisplayOrientation: widget.request.extendedDisplay
+                  ? _toggleExtendedDisplayOrientation
                   : null,
               touchButtons: _activeTouchButtons,
               touchEnabled: _touchEnabled,
