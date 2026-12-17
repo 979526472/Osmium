@@ -33,6 +33,8 @@ import 'package:osmium_mobile/ui/widgets/osmium_container_route.dart';
 import 'package:osmium_mobile/ui/widgets/osmium_dock_scope.dart';
 import 'package:osmium_mobile/ui/widgets/osmium_tab_switcher.dart';
 
+part 'home_nav_icon.dart';
+
 const double _dockHeight = 52;
 const double _dockBottomGap = 12;
 const double _tabletNavWidth = 104;
@@ -460,6 +462,9 @@ class _HomeShellState extends ConsumerState<HomeShell>
     final selectedColor = useTiffanyPill
         ? colors.onPrimary
         : colors.onPrimaryContainer;
+    final unselectedColor = colors.onSurface.withValues(
+      alpha: tabletNavigation ? 0.60 : 0.56,
+    );
     final indicatorColor = useTiffanyPill
         ? colors.primary
         : colors.primary.withValues(alpha: 0.14);
@@ -478,8 +483,18 @@ class _HomeShellState extends ConsumerState<HomeShell>
       (kind: _NavIconKind.me, label: context.l10n.tabMe),
     ];
 
-    final navIndex = tabs.indexWhere((tab) => tab.kind.index == _tabIndex);
+    final navIndex = math.max(
+      0,
+      tabs.indexWhere((tab) => tab.kind.index == _tabIndex),
+    );
     void selectDestination(int index) => _selectTab(tabs[index].kind.index);
+    Widget navIcon(_NavIconKind kind) => _RoundedNavIcon(
+      key: ValueKey(kind),
+      kind: kind,
+      selected: tabs[navIndex].kind == kind,
+      selectedColor: selectedColor,
+      unselectedColor: unselectedColor,
+    );
 
     ref.listen(appControllerProvider.select((c) => c.signalingState), (
       _,
@@ -551,10 +566,6 @@ class _HomeShellState extends ConsumerState<HomeShell>
                       ),
                     ),
                     indicatorColor: indicatorColor,
-                    selectedIconTheme: IconThemeData(color: selectedColor),
-                    unselectedIconTheme: IconThemeData(
-                      color: colors.onSurface.withValues(alpha: 0.60),
-                    ),
                     selectedLabelTextStyle: TextStyle(
                       color: selectedColor,
                       fontWeight: FontWeight.w600,
@@ -562,19 +573,12 @@ class _HomeShellState extends ConsumerState<HomeShell>
                     unselectedLabelTextStyle: TextStyle(
                       color: colors.onSurface.withValues(alpha: 0.68),
                     ),
-                    selectedIndex: navIndex < 0 ? 0 : navIndex,
+                    selectedIndex: navIndex,
                     onDestinationSelected: selectDestination,
                     destinations: [
                       for (final tab in tabs)
                         NavigationRailDestination(
-                          icon: _RoundedNavIcon(
-                            kind: tab.kind,
-                            selected: false,
-                          ),
-                          selectedIcon: _RoundedNavIcon(
-                            kind: tab.kind,
-                            selected: true,
-                          ),
+                          icon: navIcon(tab.kind),
                           label: Text(tab.label, textAlign: TextAlign.center),
                         ),
                     ],
@@ -609,7 +613,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
                               ),
                             ),
                             child: MiuixGlassNavigationBar(
-                              selectedIndex: navIndex < 0 ? 0 : navIndex,
+                              selectedIndex: navIndex,
                               height: _dockHeight,
                               alpha: 0.54,
                               shape: const MiuixGlassShape(
@@ -621,17 +625,12 @@ class _HomeShellState extends ConsumerState<HomeShell>
                               indicatorPressedColor: useTiffanyPill
                                   ? colors.primaryVariant
                                   : colors.primary.withValues(alpha: 0.20),
-                              unselectedColor: colors.onSurface.withValues(
-                                alpha: 0.56,
-                              ),
+                              unselectedColor: unselectedColor,
                               onSelect: selectDestination,
                               items: [
-                                for (final (index, tab) in tabs.indexed)
+                                for (final tab in tabs)
                                   MiuixGlassNavigationItem(
-                                    icon: _RoundedNavIcon(
-                                      kind: tab.kind,
-                                      selected: index == navIndex,
-                                    ),
+                                    icon: navIcon(tab.kind),
                                     label: tab.label,
                                   ),
                               ],
@@ -693,225 +692,4 @@ class _HomeShellState extends ConsumerState<HomeShell>
       ),
     );
   }
-}
-
-enum _NavIconKind { devices, lan, launch, assist, me }
-
-/// Soft, plump, generously rounded custom vector icons for the floating glass
-/// bottom navigation bar — smooth rounded outline when unselected, soft filled
-/// silhouette when selected.
-class _RoundedNavIcon extends StatelessWidget {
-  const _RoundedNavIcon({required this.kind, required this.selected});
-
-  final _NavIconKind kind;
-  final bool selected;
-
-  @override
-  Widget build(BuildContext context) {
-    final color =
-        IconTheme.of(context).color ?? MiuixTheme.of(context).colors.onSurface;
-    return SizedBox(
-      width: 22,
-      height: 22,
-      child: CustomPaint(
-        painter: _RoundedNavIconPainter(
-          kind: kind,
-          selected: selected,
-          color: color,
-        ),
-      ),
-    );
-  }
-}
-
-class _RoundedNavIconPainter extends CustomPainter {
-  const _RoundedNavIconPainter({
-    required this.kind,
-    required this.selected,
-    required this.color,
-  });
-
-  final _NavIconKind kind;
-  final bool selected;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-    final stroke = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.85
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    final fill = Paint()
-      ..color = color
-      ..style = PaintingStyle.fill;
-
-    switch (kind) {
-      case _NavIconKind.devices:
-        // Soft rounded monitor + overlapping plump rounded phone (transparent cutout works on light & dark glass)
-        final monitor = RRect.fromRectAndRadius(
-          Rect.fromLTWH(w * 0.08, h * 0.14, w * 0.66, h * 0.50),
-          Radius.circular(w * 0.17),
-        );
-        final phone = RRect.fromRectAndRadius(
-          Rect.fromLTWH(w * 0.60, h * 0.36, w * 0.32, h * 0.50),
-          Radius.circular(w * 0.11),
-        );
-        final clearPaint = Paint()..blendMode = BlendMode.clear;
-        canvas.saveLayer(Offset.zero & size, Paint());
-        if (selected) {
-          canvas.drawRRect(monitor, fill);
-          canvas.drawRRect(
-            RRect.fromRectAndRadius(
-              Rect.fromLTWH(w * 0.24, h * 0.75, w * 0.28, h * 0.10),
-              Radius.circular(h * 0.05),
-            ),
-            fill,
-          );
-          canvas.drawRRect(phone.inflate(1.4), clearPaint);
-          canvas.drawRRect(phone, fill);
-          canvas.drawRRect(
-            RRect.fromRectAndRadius(
-              Rect.fromLTWH(w * 0.68, h * 0.46, w * 0.16, h * 0.28),
-              Radius.circular(w * 0.05),
-            ),
-            clearPaint,
-          );
-        } else {
-          canvas.drawRRect(monitor, stroke);
-          canvas.drawLine(
-            Offset(w * 0.26, h * 0.79),
-            Offset(w * 0.48, h * 0.79),
-            stroke,
-          );
-          canvas.drawRRect(phone.inflate(1.1), clearPaint);
-          canvas.drawRRect(phone, stroke);
-        }
-        canvas.restore();
-        break;
-
-      case _NavIconKind.lan:
-        final node = Rect.fromLTWH(w * 0.32, h * 0.05, w * 0.36, h * 0.27);
-        for (final offset in [
-          Offset.zero,
-          Offset(-w * 0.26, h * 0.62),
-          Offset(w * 0.26, h * 0.62),
-        ]) {
-          canvas.drawRRect(
-            RRect.fromRectAndRadius(node.shift(offset), const Radius.circular(2)),
-            selected ? fill : stroke,
-          );
-        }
-        canvas.drawPath(
-          Path()
-            ..moveTo(w * 0.50, h * 0.32)
-            ..lineTo(w * 0.50, h * 0.49)
-            ..moveTo(w * 0.24, h * 0.67)
-            ..lineTo(w * 0.24, h * 0.49)
-            ..lineTo(w * 0.76, h * 0.49)
-            ..lineTo(w * 0.76, h * 0.67),
-          stroke,
-        );
-        break;
-
-      case _NavIconKind.launch:
-        // Soft 2x2 plump squircles (top-right softly circular for a playful rounded touch)
-        final r = Radius.circular(w * 0.16);
-        final tl = RRect.fromRectAndRadius(
-          Rect.fromLTWH(w * 0.11, h * 0.11, w * 0.34, h * 0.34),
-          r,
-        );
-        final bl = RRect.fromRectAndRadius(
-          Rect.fromLTWH(w * 0.11, h * 0.55, w * 0.34, h * 0.34),
-          r,
-        );
-        final br = RRect.fromRectAndRadius(
-          Rect.fromLTWH(w * 0.55, h * 0.55, w * 0.34, h * 0.34),
-          r,
-        );
-        final trCenter = Offset(w * 0.72, h * 0.28);
-        final trRadius = w * 0.175;
-        final paint = selected ? fill : stroke;
-        canvas.drawRRect(tl, paint);
-        canvas.drawRRect(bl, paint);
-        canvas.drawRRect(br, paint);
-        canvas.drawCircle(trCenter, trRadius, paint);
-        break;
-
-      case _NavIconKind.assist:
-        // Two plump rounded squares linked by smooth curved arcs
-        final r = Radius.circular(w * 0.14);
-        final topRight = RRect.fromRectAndRadius(
-          Rect.fromLTWH(w * 0.54, h * 0.12, w * 0.34, h * 0.34),
-          r,
-        );
-        final bottomLeft = RRect.fromRectAndRadius(
-          Rect.fromLTWH(w * 0.12, h * 0.54, w * 0.34, h * 0.34),
-          r,
-        );
-        final arcRect = Rect.fromLTWH(w * 0.14, h * 0.14, w * 0.72, h * 0.72);
-        canvas.drawArc(arcRect, math.pi * 1.06, math.pi * 0.42, false, stroke);
-        canvas.drawArc(arcRect, math.pi * 0.06, math.pi * 0.42, false, stroke);
-        if (selected) {
-          canvas.drawRRect(topRight, fill);
-          canvas.drawRRect(bottomLeft, fill);
-        } else {
-          canvas.drawRRect(topRight, stroke);
-          canvas.drawRRect(bottomLeft, stroke);
-        }
-        break;
-
-      case _NavIconKind.me:
-        // Plump circular head + soft continuous pill-dome shoulders
-        final headCenter = Offset(w * 0.50, h * 0.30);
-        final headRadius = w * 0.17;
-        final bodyPath = Path()
-          ..moveTo(w * 0.20, h * 0.80)
-          ..cubicTo(
-            w * 0.20,
-            h * 0.59,
-            w * 0.34,
-            h * 0.54,
-            w * 0.50,
-            h * 0.54,
-          )
-          ..cubicTo(
-            w * 0.66,
-            h * 0.54,
-            w * 0.80,
-            h * 0.59,
-            w * 0.80,
-            h * 0.80,
-          )
-          ..arcToPoint(
-            Offset(w * 0.72, h * 0.88),
-            radius: Radius.circular(w * 0.08),
-            clockwise: true,
-          )
-          ..lineTo(w * 0.28, h * 0.88)
-          ..arcToPoint(
-            Offset(w * 0.20, h * 0.80),
-            radius: Radius.circular(w * 0.08),
-            clockwise: true,
-          )
-          ..close();
-        if (selected) {
-          canvas.drawCircle(headCenter, headRadius + 0.5, fill);
-          canvas.drawPath(bodyPath, fill);
-        } else {
-          canvas.drawCircle(headCenter, headRadius, stroke);
-          canvas.drawPath(bodyPath, stroke);
-        }
-        break;
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _RoundedNavIconPainter oldDelegate) =>
-      oldDelegate.kind != kind ||
-      oldDelegate.selected != selected ||
-      oldDelegate.color != color;
 }
