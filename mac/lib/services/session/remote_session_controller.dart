@@ -1712,10 +1712,9 @@ class RemoteSessionController extends ChangeNotifier {
       }
     } catch (error) {
       if (aborted()) return;
-      _fail(lanErrorText(error), transient: (error == LanError.busy && _recovery.active) ||
-          error is SocketException || error is TimeoutException || error == LanError.address ||
-          (error == LanError.media && _resumeAttempts++ < 3) ||
-          (error == LanError.unavailable && _attemptNetwork != _recovery.revision));
+      LanClient.reportConnectionFailure(peer, error);
+      _fail(lanErrorText(error == LanError.address ? LanError.unavailable : error),
+          transient: _recovery.retryLanConnection(error));
     }
   }
 
@@ -2681,6 +2680,7 @@ class RemoteSessionController extends ChangeNotifier {
     final req = _request;
     if (_disposed || _cancelling || req == null) return false;
     final paired = req.lanPeer != null;
+    if (paired && !_sessionEstablished && !_recovery.active) return false;
     final wait = _recovery.nextDelay(cooldownMs: cooldownMs, paired: paired);
     if (wait == null) return false;
     final generation = _recovery.generation;

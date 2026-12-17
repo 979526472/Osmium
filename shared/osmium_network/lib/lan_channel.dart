@@ -156,8 +156,11 @@ class LanChannel {
           : Duration(milliseconds: (3400 ~/ networks.length).clamp(200, 1200));
       try {
         return await _openOn(identity, network, host, port, pin, timeout);
-      } on SocketException {
-        if (last) rethrow;
+      } on SocketException catch (error) {
+        if (!last) continue;
+        final refused = Platform.isIOS || Platform.isMacOS ? 61 : Platform.isWindows ? 10061 : 111;
+        if (error.osError?.errorCode == refused) throw LanError.unavailable;
+        rethrow;
       } on TimeoutException {
         if (last) rethrow;
       }

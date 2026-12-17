@@ -64,7 +64,7 @@ class _LanDevicesTabState extends ConsumerState<LanDevicesTab> {
             _DeviceCardData.lan(
               peer,
               online,
-              () => _connect(peer),
+              online ? () => _connect(peer) : null,
               () => forget(peer),
             ),
         ],

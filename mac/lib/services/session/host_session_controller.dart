@@ -1800,6 +1800,14 @@ class HostSessionController extends ChangeNotifier {
     });
   }
 
+  Future<void> _sendDesktopWallpaper(_HostAttempt attempt, AuxTransferChannel aux) async {
+    if (!attempt.active || !attempt.streaming) return;
+    final bytes = await _platform.desktopWallpaperPreview();
+    if (attempt.active && attempt.streaming && bytes != null) {
+      aux.sendDesktopWallpaper(bytes);
+    }
+  }
+
   void _markStreaming(_HostAttempt attempt) {
     _finishLockGrace(restored: _recoveringPeer == _owner(attempt));
     final request = attempt.request;
@@ -1807,17 +1815,12 @@ class HostSessionController extends ChangeNotifier {
     attempt.streamingSince = DateTime.now();
     onDesktopStarted?.call(request);
     final aux = attempt.aux;
-    if (Platform.isMacOS &&
-        aux != null &&
-        request.sameAccountVerified &&
-        request.encrypted) {
-      unawaited(
-        _platform.desktopWallpaperPreview().then((bytes) {
-          if (attempt.active && attempt.streaming && bytes != null) {
-            aux.sendDesktopWallpaper(bytes);
-          }
-        }),
-      );
+    if (Platform.isMacOS && aux != null && request.encrypted) {
+      if (attempt.lan != null) {
+        aux.onDesktopWallpaperRequested = () => unawaited(_sendDesktopWallpaper(attempt, aux));
+      } else if (request.sameAccountVerified) {
+        unawaited(_sendDesktopWallpaper(attempt, aux));
+      }
     }
     final current = _settings();
     attempt.lockWindow = current.hostLockWindowDuringRemote;

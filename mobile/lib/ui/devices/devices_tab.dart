@@ -301,7 +301,6 @@ class _DevicesTabState extends ConsumerState<DevicesTab> {
                       for (final device in onlineDevices)
                         _DeviceCardData.account(
                           device,
-                          app.wallpaperPathFor(device.deviceId),
                           () => _openDeviceDetail(device),
                         ),
                     ],
@@ -327,7 +326,6 @@ class _DevicesTabState extends ConsumerState<DevicesTab> {
                       for (final device in offlineDevices)
                         _DeviceCardData.account(
                           device,
-                          app.wallpaperPathFor(device.deviceId),
                           () => _openDeviceDetail(device),
                         ),
                     ],
@@ -609,7 +607,6 @@ double _deviceCardHeight(BuildContext context, double width, bool compact) {
 class _DeviceCardData {
   _DeviceCardData.account(
     AccountDeviceDto device,
-    this.wallpaperPath,
     this.onTap,
   ) : deviceId = device.deviceId,
       displayName = device.displayName,
@@ -632,7 +629,6 @@ class _DeviceCardData {
       isBeingControlled = false,
       supportsRemoteHost = true,
       osVersion = '',
-      wallpaperPath = null,
       tagColor = null;
 
   final String deviceId;
@@ -642,9 +638,8 @@ class _DeviceCardData {
   final bool supportsRemoteHost;
   final String osVersion;
   final String? tagColor;
-  final String? wallpaperPath;
   final String? endpoint;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final VoidCallback? onForget;
 
   String subtitle(BuildContext context, bool compact) {
@@ -964,7 +959,7 @@ class _DeviceGroupHeader extends StatelessWidget {
 
 /// Full-bleed wallpaper device card styled after P2 with smooth online/offline
 /// color-to-B&W transition and a tinted frosted-glass footer bar (light/dark).
-class _DeviceWallpaperCard extends StatelessWidget {
+class _DeviceWallpaperCard extends ConsumerWidget {
   const _DeviceWallpaperCard({
     required this.device,
     required this.compact,
@@ -974,11 +969,13 @@ class _DeviceWallpaperCard extends StatelessWidget {
   final bool compact;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final online = device.isOnline;
     final controlled = device.isBeingControlled;
-    final wallpaperPath = device.wallpaperPath;
+    final wallpaperPath = ref.watch(
+      appControllerProvider.select((app) => app.wallpaperPathFor(device.deviceId)),
+    );
     final hasWallpaper = wallpaperPath != null && wallpaperPath.isNotEmpty;
 
     final subtitle = device.subtitle(context, compact);

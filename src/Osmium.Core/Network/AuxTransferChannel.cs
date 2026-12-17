@@ -66,7 +66,8 @@ public sealed record AuxFeatureConfig(
     bool FileTransferEnabled,
     FileTransferDirection FileTransferDirection,
     int MaxFileTransferMb,
-    int MaxClipboardMb);
+    int MaxClipboardMb,
+    bool RequestDesktopWallpaper = false);
 
 public sealed record AuxTransferProgress(
     bool IsOutgoing,
@@ -101,6 +102,7 @@ public sealed class AuxTransferChannel : IDisposable
     private const byte ClipboardFileAckCapability = 16;
     private const byte StandardSackCapability = 8;
     private const byte NativeDemandClipboardCapability = 64;
+    private const byte DesktopWallpaperCapability = 0x80;
     private const byte ClipboardPasteAckFeature = 0x02;
     private const byte WholeClipboardCapability = 0x08;
     private const byte HostClipboardDeniedFlag = 0x10;
@@ -838,7 +840,8 @@ public sealed class AuxTransferChannel : IDisposable
         {
             if (unchecked((int)(seq - _lastRecvConfigSeq)) > 0)
             {
-                cfg = new AuxFeatureConfig(sharedClipboard, fileTransfer, direction, maxFileMb, maxClipMb);
+                cfg = new AuxFeatureConfig(sharedClipboard, fileTransfer, direction, maxFileMb, maxClipMb,
+                    RequestDesktopWallpaper: data.Length > 12 && (data[12] & DesktopWallpaperCapability) != 0);
                 _lastRecvConfigSeq = seq;
                 _remoteConfig = cfg;
                 retryClipboard = ReadClipboardCapabilities(data, 12);

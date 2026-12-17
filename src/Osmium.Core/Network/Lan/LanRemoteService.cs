@@ -129,6 +129,7 @@ public sealed class LanRemoteService : IDisposable
         try
         {
             using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellation, _shutdown.Token);
+            long started = Environment.TickCount64;
             var peers = await LanDiscovery.SearchAsync(lifetime.Token).ConfigureAwait(false);
             bool changed;
             lock (_gate)
@@ -138,6 +139,7 @@ public sealed class LanRemoteService : IDisposable
                 foreach (var peer in peers)
                 {
                     bool known = _detected.TryGetValue(peer.Fingerprint, out var old);
+                    if (known && old.SeenAt > started) continue;
                     if (!known && _detected.Count == MaxDiscoveredPeers) continue;
                     changed |= !known || old.Peer != peer;
                     _detected[peer.Fingerprint] = (peer, now);
@@ -241,13 +243,11 @@ public sealed class LanRemoteService : IDisposable
     {
         if (!peer.CanControl) throw new LanRemoteException("Lan_ErrorUnavailable");
         var trust = _store.Find(peer.Fingerprint, controller: false) ?? throw new LanRemoteException("Lan_ErrorNotPaired");
-        IPEndPoint target = ParseEndpoint(peer.Address, peer.Port);
-        using var channel = uiSink?.Recovering == true
-            ? await WaitForTrustedHostAsync(trust, cancellation).ConfigureAwait(false)
-            : await OpenTrustedHostAsync(target, trust, cancellation).ConfigureAwait(false);
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellation, _shutdown.Token);
+        using var channel = await OpenPairedSessionAsync(peer, trust, uiSink?.Recovering == true, lifetime.Token)
+            .ConfigureAwait(false);
         if (_store.Find(trust.Fingerprint, controller: false) == null) throw new LanRemoteException("Lan_ErrorNotPaired");
 
-        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellation, _shutdown.Token);
         await _coordinator.RunLanControllerAsync(channel, trust.Name,
             () => _store.Find(trust.Fingerprint, controller: false) != null, () =>
         {
@@ -263,34 +263,45 @@ public sealed class LanRemoteService : IDisposable
         }, lifetime, uiSink).ConfigureAwait(false);
     }
 
-    private async Task<LanChannel> WaitForTrustedHostAsync(LanIdentityStore.Trust trust, CancellationToken cancellation)
+    private async Task<LanChannel> OpenPairedSessionAsync(LanPeer peer, LanIdentityStore.Trust trust, bool recovering,
+        CancellationToken token)
     {
-        using var wait = CancellationTokenSource.CreateLinkedTokenSource(cancellation, _shutdown.Token);
-        var token = wait.Token;
-        int delay = 1000;
-        while (true)
+        if (recovering)
         {
-            token.ThrowIfCancellationRequested();
-            trust = _store.Find(trust.Fingerprint, controller: false) ?? throw new LanRemoteException("Lan_ErrorNotPaired");
-            var target = ParseEndpoint(trust.Address, trust.Port);
-            try
+            var peers = await LanDiscovery.SearchAsync(token, trust.Fingerprint).ConfigureAwait(false);
+            peer = peers.FirstOrDefault(item => item.Fingerprint == trust.Fingerprint && item.CanControl)
+                ?? FromTrust(trust);
+        }
+        else
+        {
+            lock (_gate)
             {
-                var peers = await LanDiscovery.SearchAsync(token, trust.Fingerprint).ConfigureAwait(false);
-                var found = peers.FirstOrDefault(peer => peer.Fingerprint == trust.Fingerprint && peer.CanControl);
-                if (found != null) target = ParseEndpoint(found.Address, found.Port);
+                if (!_detected.TryGetValue(peer.Fingerprint, out var last) ||
+                    Environment.TickCount64 - last.SeenAt >= DiscoveryLifetimeMs || !last.Peer.CanControl)
+                    throw new LanRemoteException("Lan_HostUnavailable");
+                peer = last.Peer;
             }
-            catch (SocketException) { }
-            token.ThrowIfCancellationRequested();
-            try
+        }
+
+        token.ThrowIfCancellationRequested();
+        var target = ParseEndpoint(peer.Address, peer.Port);
+        try
+        {
+            return await OpenTrustedHostAsync(target, trust, token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!token.IsCancellationRequested &&
+                                   ex is IOException or SocketException or AuthenticationException or OperationCanceledException)
+        {
+            bool changed;
+            lock (_gate)
             {
-                return await OpenTrustedHostAsync(target, trust, token).ConfigureAwait(false);
+                changed = _detected.TryGetValue(peer.Fingerprint, out var last) && last.Peer.IsOnline &&
+                    last.Peer.Address == peer.Address && last.Peer.Port == peer.Port;
+                if (changed)
+                    _detected[peer.Fingerprint] = (last.Peer with { IsOnline = false }, Environment.TickCount64);
             }
-            catch (LanRemoteException ex) when (ex.ResourceKey == "Lan_ErrorAddress") { }
-            catch (SocketException) { }
-            catch (IOException ex) when (ex is not LanRemoteException) { }
-            catch (OperationCanceledException) when (!token.IsCancellationRequested) { }
-            await Task.Delay(delay, token).ConfigureAwait(false);
-            delay = Math.Min(delay * 2, 5000);
+            if (changed) DevicesChanged?.Invoke();
+            throw;
         }
     }
 
@@ -306,6 +317,7 @@ public sealed class LanRemoteService : IDisposable
         }
         catch (Exception ex) when (!target.Equals(saved) && !cancellation.IsCancellationRequested &&
                                    !_shutdown.IsCancellationRequested &&
+                                   ex is not SocketException { SocketErrorCode: SocketError.ConnectionRefused } &&
                                    (ex is IOException or SocketException or AuthenticationException or OperationCanceledException))
         {
             using var retry = CreateTimeout(cancellation, HandshakeTimeoutMs);

@@ -21,6 +21,16 @@ class DeviceWallpaperStore {
 
   static const int maxWallpaperBytes = 4 * 1024 * 1024;
   static const String _subDirName = 'device_wallpapers';
+  static final _lanId = RegExp(r'^lan[:-]([0-9a-fA-F]{64})$');
+
+  static String? cacheKey(String deviceId) {
+    if (deviceId.startsWith('lan')) {
+      final fingerprint = _lanId.firstMatch(deviceId)?.group(1);
+      return fingerprint == null ? null : 'lan-${fingerprint.toUpperCase()}';
+    }
+    final id = DeviceIdentity.normalizeDeviceId(deviceId);
+    return id.length == 9 ? id : null;
+  }
 
   final Future<Directory> Function() _baseDirectoryProvider;
   final int Function() _nowMillis;
@@ -73,8 +83,8 @@ class DeviceWallpaperStore {
   /// Validates and atomically saves [bytes] for [deviceId], returning the saved
   /// file path or `null` if the device ID or image bytes are invalid.
   Future<String?> saveWallpaper(String deviceId, Uint8List bytes) async {
-    final normalizedId = DeviceIdentity.normalizeDeviceId(deviceId);
-    if (normalizedId.length != 9) return null;
+    final normalizedId = cacheKey(deviceId);
+    if (normalizedId == null) return null;
     if (bytes.isEmpty || bytes.length > maxWallpaperBytes) return null;
 
     final ext = _detectImageExtension(bytes);
@@ -102,8 +112,8 @@ class DeviceWallpaperStore {
   }
 
   Future<void> deleteWallpaper(String deviceId) async {
-    final normalizedId = DeviceIdentity.normalizeDeviceId(deviceId);
-    if (normalizedId.length != 9) return;
+    final normalizedId = cacheKey(deviceId);
+    if (normalizedId == null) return;
     try {
       final base = await _baseDirectoryProvider();
       final dir = Directory(
@@ -149,15 +159,15 @@ class DeviceWallpaperStore {
     final stem = name.substring(0, dot);
     final underscore = stem.indexOf('_');
     if (underscore > 0) {
-      final id = DeviceIdentity.normalizeDeviceId(stem.substring(0, underscore));
+      final id = cacheKey(stem.substring(0, underscore));
       final stamp = int.tryParse(stem.substring(underscore + 1));
-      if (id.length == 9 && stamp != null) {
+      if (id != null && stamp != null) {
         return (id, stamp);
       }
       return null;
     }
-    final id = DeviceIdentity.normalizeDeviceId(stem);
-    return id.length == 9 ? (id, 0) : null;
+    final id = cacheKey(stem);
+    return id == null ? null : (id, 0);
   }
 
   static String? _detectImageExtension(Uint8List bytes) {

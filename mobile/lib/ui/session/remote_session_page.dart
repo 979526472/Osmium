@@ -116,9 +116,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
           ? app.accountService.currentLtoken
           : null,
       onDisconnectRequested: () => _exitSession(closeDialogs: true),
-      onDesktopWallpaperReceived: widget.request.lanPeer != null ? null : (deviceId, bytes) {
-        app.saveDeviceWallpaper(deviceId, bytes);
-      },
+      onDesktopWallpaperReceived: app.saveDeviceWallpaper,
     );
     _signals = SessionSignals(_session);
     _sessionLifecycle = AppLifecycleListener(

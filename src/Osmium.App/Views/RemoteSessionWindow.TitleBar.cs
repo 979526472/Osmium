@@ -1024,6 +1024,7 @@ public sealed partial class RemoteSessionWindow : Window
     private bool RecoverInterruptedStream()
     {
         if (_isClosed || _remoteSessionEnded || Continuation is not { } state ||
+            (_launchArgs.IsLan && !_sessionMutuallyEstablished && !state.Recovery.Active) ||
             (!_launchArgs.IsLan && state.Recovery.Expired) || (!_firstVideoFrameSeen && ++state.StartFailures > 3)) return false;
         state.Recovery.Begin();
         state.Recovery.RelayPinned |= CurrentVideoRoute == 4;

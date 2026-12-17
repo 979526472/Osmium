@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net.NetworkInformation;
+using System.Net.Sockets;
 
 namespace Osmium.Core.Network;
 
@@ -11,8 +12,7 @@ public sealed class SessionRecovery : IDisposable
     private long _started;
     private long _lastChange;
     private int _revision;
-    private int _mediaFailures;
-    public bool RetryLanMedia() => ++_mediaFailures <= 3;
+    private int _lanFailures;
     private int _sampling;
     private string? _signature;
     private volatile bool _connected = true;
@@ -37,10 +37,23 @@ public sealed class SessionRecovery : IDisposable
         if (!Active) _started = Environment.TickCount64;
     }
 
+    public bool RetryLanConnection(Exception error)
+    {
+        if (!Active) return false;
+        return error switch
+        {
+            LanRemoteException { ResourceKey: "Lan_ErrorAddress" } => true,
+            LanRemoteException { ResourceKey: "Lan_ErrorBusy" or "Lan_ErrorMedia" } => ++_lanFailures <= 3,
+            LanRemoteException or SocketException { SocketErrorCode: SocketError.ConnectionRefused } => false,
+            SocketException or IOException or OperationCanceledException => ++_lanFailures <= 3,
+            _ => false
+        };
+    }
+
     public void Stable()
     {
         _started = 0;
-        _mediaFailures = 0;
+        _lanFailures = 0;
         _online.Reset();
     }
 

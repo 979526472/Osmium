@@ -66,6 +66,7 @@ class ClipboardStamp {
 // In an acknowledgement, distinguish explicit denial from missing file support.
 const hostClipboardDeniedFlag = 0x10;
 const hostClipboardAllowedFlag = 0x20;
+const desktopWallpaperCapability = 0x80;
 
 typedef ClipboardPeer = ({
   Uint8List source,

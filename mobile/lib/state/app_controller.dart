@@ -119,8 +119,9 @@ class AppController extends ChangeNotifier {
   bool get refreshingQuickLaunch => _refreshingQuickLaunch;
 
   Map<String, String> _deviceWallpapers = const {};
+  Future<void> _wallpaperWrite = Future.value();
   String? wallpaperPathFor(String deviceId) =>
-      _deviceWallpapers[DeviceIdentity.normalizeDeviceId(deviceId)];
+      _deviceWallpapers[DeviceWallpaperStore.cacheKey(deviceId)];
 
   bool _refreshingDevices;
   bool get refreshingDevices => _refreshingDevices;
@@ -1014,15 +1015,27 @@ class AppController extends ChangeNotifier {
     return res.ok;
   }
 
-  Future<void> saveDeviceWallpaper(String deviceId, Uint8List bytes) async {
-    final normalized = DeviceIdentity.normalizeDeviceId(deviceId);
-    if (normalized.length != 9) return;
-    final savedPath = await wallpaperStore.saveWallpaper(normalized, bytes);
-    if (savedPath == null) return;
-    final next = Map<String, String>.from(_deviceWallpapers)
-      ..[normalized] = savedPath;
-    _deviceWallpapers = Map.unmodifiable(next);
-    notifyListeners();
+  Future<void> saveDeviceWallpaper(String deviceId, Uint8List bytes) =>
+      _updateDeviceWallpaper(deviceId, bytes);
+
+  Future<void> removeDeviceWallpaper(String deviceId) =>
+      _updateDeviceWallpaper(deviceId, null);
+
+  Future<void> _updateDeviceWallpaper(String deviceId, Uint8List? bytes) {
+    final key = DeviceWallpaperStore.cacheKey(deviceId);
+    if (key == null) return Future.value();
+    return _wallpaperWrite = _wallpaperWrite.then((_) async {
+      if (bytes == null) {
+        await wallpaperStore.deleteWallpaper(key);
+        if (!_deviceWallpapers.containsKey(key)) return;
+        _deviceWallpapers = Map.unmodifiable({..._deviceWallpapers}..remove(key));
+      } else {
+        final path = await wallpaperStore.saveWallpaper(key, bytes);
+        if (path == null) return;
+        _deviceWallpapers = Map.unmodifiable({..._deviceWallpapers, key: path});
+      }
+      notifyListeners();
+    });
   }
 
   void forceDisconnectDevice(String deviceId) {

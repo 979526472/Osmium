@@ -1827,10 +1827,9 @@ class RemoteSessionController extends ChangeNotifier {
       unawaited(_monitorLan(channel));
     } catch (error) {
       if (aborted()) return;
-      _fail(lanErrorText(error), transient: (error == LanError.busy && _recovery.active) ||
-          error is SocketException || error is TimeoutException || error == LanError.address ||
-          (error == LanError.media && _resumeAttempts++ < 3) ||
-          (error == LanError.unavailable && _attemptNetwork != _recovery.revision));
+      LanClient.reportConnectionFailure(peer, error);
+      _fail(lanErrorText(error == LanError.address ? LanError.unavailable : error),
+          transient: _recovery.retryLanConnection(error));
     }
   }
 
@@ -2595,7 +2594,10 @@ class RemoteSessionController extends ChangeNotifier {
     });
 
     _auxWallpaperSub = _auxChannel!.desktopWallpaperStream.listen((bytes) {
-      final targetId = _request?.targetDeviceId;
+      if (!identical(_auxChannel, clipboardPeer)) return;
+      final peer = _request?.lanPeer;
+      if (peer != null && (!_sessionEstablished || _lanChannel?.fingerprint != peer.fingerprint)) return;
+      final targetId = peer?.id ?? _request?.targetDeviceId;
       if (targetId != null && targetId.isNotEmpty && bytes.isNotEmpty) {
         onDesktopWallpaperReceived?.call(targetId, bytes);
       }
@@ -3265,6 +3267,7 @@ class RemoteSessionController extends ChangeNotifier {
     final req = _request;
     if (_disposed || _cancelling || req == null) return false;
     final paired = req.lanPeer != null;
+    if (paired && !_sessionEstablished && !_recovery.active) return false;
     final wait = _recovery.nextDelay(cooldownMs: cooldownMs, paired: paired);
     if (wait == null) return false;
     final generation = _recovery.generation;
@@ -4252,6 +4255,7 @@ class RemoteSessionController extends ChangeNotifier {
     _auxChannel?.sendFeatureConfig(
       sharedClipboard: !_viewOnly && _settings.sharedClipboardEnabled,
       fileTransfer: !_viewOnly && _lanChannel == null && _settings.fileTransferEnabled,
+      requestDesktopWallpaper: !_viewOnlyLocked && _lanChannel != null && onDesktopWallpaperReceived != null,
       clipboardInlineMb: _settings.clipboardInlineMb,
     );
   }

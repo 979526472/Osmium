@@ -408,6 +408,7 @@ class AuxTransferChannel {
       _standardSackCapability |
       (publishClipboardFileOffer != null ? _nativeDemandClipboardCapability : 0);
   int _peerAuxCapabilities = 0;
+  void Function()? onDesktopWallpaperRequested;
   int _localInlineMiB = _defaultInlineMiB;
   final Future<Uint8List>? _clipboardSource;
   late final Future<void> _clipboardIdentity = _loadClipboardIdentity(
@@ -1240,6 +1241,11 @@ class AuxTransferChannel {
             }
             _peerClipboard = sharedClipboard;
             _readPeerClipboard(data, 12);
+            if ((_peerAuxCapabilities & desktopWallpaperCapability) != 0) {
+              final request = onDesktopWallpaperRequested;
+              onDesktopWallpaperRequested = null;
+              request?.call();
+            }
             final direction = FileTransferDirection.values.elementAtOrNull(
               data[7],
             );

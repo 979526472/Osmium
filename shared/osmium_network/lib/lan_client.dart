@@ -10,9 +10,87 @@ import 'lan_network.dart';
 
 typedef LanWaitingDialog = Future<void> Function(String name, String code, Future<void> cancelled);
 
+class LanHostProbes {
+  static const _parallel = 4;
+  int _next = 0;
+
+  Future<Map<String, LanPeer>> scan(
+    LanClient client, {
+    required Future<List<LanPeer>> Function() discover,
+    required Iterable<LanPeer> saved,
+    required Map<String, LanPeer> previous,
+    required bool Function() active,
+    required void Function(Map<String, LanPeer>) onFound,
+    LanPeer? manual,
+  }) async {
+    final found = <String, LanPeer>{};
+    final known = saved.toList();
+    final firstScan = previous.isEmpty;
+
+    Future<void> broadcast() async {
+      final replies = await discover();
+      if (!active()) return;
+      for (final peer in replies) {
+        found.putIfAbsent(peer.fingerprint, () => peer);
+      }
+      if (replies.isNotEmpty) onFound(found);
+    }
+
+    Future<void> probeMissing() async {
+      final pending = <String, LanPeer>{
+        if (manual != null && !found.containsKey(manual.fingerprint)) manual.fingerprint: manual,
+        for (final peer in known)
+          if (!found.containsKey(peer.fingerprint) && previous.containsKey(peer.fingerprint))
+            peer.fingerprint: peer,
+      };
+      final missing = known.where((peer) =>
+          !found.containsKey(peer.fingerprint) && !pending.containsKey(peer.fingerprint)).toList();
+      for (var i = 0; i < _parallel && i < missing.length; i++) {
+        final peer = missing[_next++ % missing.length];
+        pending[peer.fingerprint] = peer;
+      }
+      final queue = pending.values.iterator;
+      Future<void> worker() async {
+        while (active() && queue.moveNext()) {
+          final peer = queue.current;
+          if (found.containsKey(peer.fingerprint)) continue;
+          final LanPeer live;
+          try {
+            live = await client.probe(peer.address, peer.port, pin: peer.fingerprint);
+          } catch (_) {
+            continue;
+          }
+          if (!active()) return;
+          found[live.fingerprint] = live;
+          if (firstScan) onFound(found);
+        }
+      }
+      await Future.wait(List.generate(_parallel, (_) => worker()));
+    }
+
+    if (firstScan) {
+      await Future.wait([broadcast(), probeMissing()]);
+    } else {
+      await broadcast();
+      if (active()) await probeMissing();
+    }
+    return found;
+  }
+}
+
 class LanClient {
   LanClient._();
   static final instance = LanClient._();
+  static final _unavailable = StreamController<LanPeer>.broadcast();
+  static Stream<LanPeer> get unavailableHosts => _unavailable.stream;
+
+  static void reportConnectionFailure(LanPeer peer, Object error) {
+    if (error is SocketException || error is TimeoutException || error is HandshakeException ||
+        error == LanError.address || error == LanError.unavailable || error == LanError.identity) {
+      _unavailable.add(peer);
+    }
+  }
+
   Future<LanIdentity>? _loadingIdentity;
   bool _pairing = false;
   static final _validFingerprint = RegExp(r'^[0-9A-F]{64}$');
@@ -214,24 +292,6 @@ class LanClient {
   }
 
   Future<LanChannel> openSession(LanPeer target, {bool Function()? recovering}) async {
-    if (recovering == null) return _openSession(target, null);
-    var delay = 1;
-    while (recovering()) {
-      try {
-        return await _openSession(target, recovering);
-      } catch (error) {
-        if (error != LanError.address && error is! SocketException && error is! TimeoutException) {
-          rethrow;
-        }
-      }
-      if (!recovering()) break;
-      await Future<void>.delayed(Duration(seconds: delay));
-      delay = delay < 4 ? delay * 2 : 5;
-    }
-    throw LanError.revoked;
-  }
-
-  Future<LanChannel> _openSession(LanPeer target, bool Function()? recovering) async {
     final hosts = await savedHosts();
     final saved = hosts[target.fingerprint];
     if (saved == null) throw LanError.revoked;
@@ -264,7 +324,7 @@ class LanClient {
     try {
       return await open(target);
     } catch (error) {
-      if (error == LanError.revoked || error == LanError.storage ||
+      if (error == LanError.revoked || error == LanError.storage || error == LanError.unavailable ||
           saved.endpoint == target.endpoint || recovering?.call() == false) {
         rethrow;
       }

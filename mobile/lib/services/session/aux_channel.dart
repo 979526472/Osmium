@@ -328,6 +328,7 @@ class AuxTransferChannel {
   void sendFeatureConfig({
     required bool sharedClipboard,
     required bool fileTransfer,
+    bool requestDesktopWallpaper = false,
     int maxFileMb = 512,
     int maxClipMb = 16,
     int clipboardInlineMb = 5,
@@ -344,6 +345,7 @@ class AuxTransferChannel {
       _disableClipboardSharing();
     }
     final packet = _clipboardConfigPacket(12);
+    if (requestDesktopWallpaper) packet[12] |= desktopWallpaperCapability;
     final bd = ByteData.sublistView(packet);
     bd.setUint8(0, _kindFeatureConfig);
     bd.setUint32(1, _configSeq, Endian.little);

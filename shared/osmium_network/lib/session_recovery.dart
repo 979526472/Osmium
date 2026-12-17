@@ -14,6 +14,7 @@ class SessionRecovery {
   final _online = Stopwatch();
   final _random = Random();
   int _attempt = 0;
+  int _lanFailures = 0;
   int _generation = 0;
   int _since = 0;
   int _stableSince = 0;
@@ -136,10 +137,19 @@ class SessionRecovery {
     );
   }
 
+  bool retryLanConnection(Object error) {
+    if (!active) return false;
+    if (error == LanError.address) return true;
+    return (error is SocketException || error is TimeoutException ||
+            error == LanError.media || error == LanError.busy) &&
+        ++_lanFailures <= 3;
+  }
+
   void _clearBudget() {
     _elapsed?.cancel();
     _elapsed = null;
     _attempt = 0;
+    _lanFailures = 0;
     _cooldownUntil = 0;
     _online..stop()..reset();
   }

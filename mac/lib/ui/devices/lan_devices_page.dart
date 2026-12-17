@@ -98,6 +98,8 @@ class _LanDevicesPageState extends State<LanDevicesPage> {
   int _scan = 0;
   Object? _error;
   LanPeer? _manual;
+  final _probes = LanHostProbes();
+  late final StreamSubscription<LanPeer> _unavailable;
 
   List<LanPeer> get _devices => [
     for (final saved in _paired.values) _found[saved.fingerprint]?.withName(saved.name) ?? saved,
@@ -107,6 +109,15 @@ class _LanDevicesPageState extends State<LanDevicesPage> {
   @override
   void initState() {
     super.initState();
+    _unavailable = LanClient.unavailableHosts.listen((peer) {
+      if (!mounted || _found[peer.fingerprint]?.endpoint != peer.endpoint) return;
+      _scan++;
+      setState(() {
+        _scanning = false;
+        _found.remove(peer.fingerprint);
+      });
+      widget.onResults?.call(_devices);
+    });
     unawaited(_refresh());
     _timer = Timer.periodic(const Duration(seconds: 8), (_) {
       if (mounted && ModalRoute.isCurrentOf(context) == true) unawaited(_refresh());
@@ -116,6 +127,7 @@ class _LanDevicesPageState extends State<LanDevicesPage> {
   @override
   void dispose() {
     _timer?.cancel();
+    unawaited(_unavailable.cancel());
     _address.dispose();
     _port.dispose();
     super.dispose();
@@ -129,20 +141,24 @@ class _LanDevicesPageState extends State<LanDevicesPage> {
       final paired = await _client.savedHosts();
       if (!mounted || _scan != id) return;
       setState(() => _paired = paired);
-      final peers = await widget.discover();
-      if (!mounted || _scan != id) return;
-      final found = {for (final peer in peers) peer.fingerprint: peer};
       final manual = _manual;
-      if (manual != null && !found.containsKey(manual.fingerprint)) {
-        try {
-          final refreshed = await _client.probe(manual.address, manual.port, pin: manual.fingerprint);
-          if (found.length >= LanNetwork.limit) found.remove(found.keys.last);
-          found[manual.fingerprint] = refreshed;
-        } catch (_) {
-          if (mounted && _scan == id) _manual = null;
-        }
-      }
+      final found = await _probes.scan(
+        _client,
+        discover: widget.discover,
+        saved: paired.values,
+        previous: _found,
+        manual: manual,
+        active: () => mounted && _scan == id,
+        onFound: (peers) => setState(() {
+          _found = Map.fromEntries({..._found, ...peers}.entries.take(LanNetwork.limit));
+        }),
+      );
       if (!mounted || _scan != id) return;
+      if (manual != null && !found.containsKey(manual.fingerprint)) _manual = null;
+      while (found.length > LanNetwork.limit) {
+        found.remove(found.keys.firstWhere((key) => key != manual?.fingerprint && !paired.containsKey(key),
+            orElse: () => found.keys.last));
+      }
       setState(() {
         _error = null;
         _found = found;
@@ -248,11 +264,12 @@ class _LanDevicesPageState extends State<LanDevicesPage> {
     final saved = _paired[pin];
     final shell = ShellScope.of(context);
     final disabled = _busy || shell.sessionOpen || widget.service.host.streaming;
+    final online = _found.containsKey(pin);
     final state = saved == null
         ? context.l10n.lanNotPaired
-        : _found.containsKey(pin)
+        : online
         ? context.l10n.lanSaved
-        : context.l10n.lanDirectHint;
+        : context.l10n.offline;
     final subtitle = '${target.endpoint} - $state';
     return _device(
       target.name,
@@ -269,25 +286,27 @@ class _LanDevicesPageState extends State<LanDevicesPage> {
                   }),
             child: OsmiumText(context.l10n.lanReject),
           ),
-        const SizedBox(width: 8),
-        OsmiumButton(
-          onPressed: disabled
-              ? null
-              : () {
-                  if (saved == null) {
-                    unawaited(_pair(target));
-                  } else {
-                    shell.openSession(
-                      SessionConnectRequest(
-                        targetDeviceId: target.id,
-                        targetDeviceName: target.name,
-                        lanPeer: target,
-                      ),
-                    );
-                  }
-                },
-          child: OsmiumText(saved == null ? context.l10n.lanPair : context.l10n.connect),
-        ),
+        if (online) ...[
+          const SizedBox(width: 8),
+          OsmiumButton(
+            onPressed: disabled
+                ? null
+                : () {
+                    if (saved == null) {
+                      unawaited(_pair(target));
+                    } else {
+                      shell.openSession(
+                        SessionConnectRequest(
+                          targetDeviceId: target.id,
+                          targetDeviceName: target.name,
+                          lanPeer: target,
+                        ),
+                      );
+                    }
+                  },
+            child: OsmiumText(saved == null ? context.l10n.lanPair : context.l10n.connect),
+          ),
+        ],
       ],
     );
   }

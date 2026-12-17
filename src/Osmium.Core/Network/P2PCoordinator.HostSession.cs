@@ -1828,9 +1828,13 @@ public sealed partial class P2PCoordinator : IDisposable
             if (ReferenceEquals(Volatile.Read(ref _hostClipboardSync), clipboard))
                 HostClipboardChanged?.Invoke(update);
         };
+        int wallpaperRequested = 0;
         channel.RemoteFeatureConfigReceived += cfg =>
         {
             if (!ReferenceEquals(Volatile.Read(ref _hostAuxChannel), channel)) return;
+            if (lan && cfg.RequestDesktopWallpaper && _hostSessionEstablished && !_hostViewOnlySession &&
+                Interlocked.Exchange(ref wallpaperRequested, 1) == 0)
+                SendHostDesktopWallpaper(channel);
             _hostRemoteSharedClipboardEnabled = cfg.SharedClipboardEnabled;
             _hostRemoteFileTransferEnabled = cfg.FileTransferEnabled;
             _hostRemoteFileTransferDirection = (int)cfg.FileTransferDirection;

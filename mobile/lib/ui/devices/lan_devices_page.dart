@@ -143,13 +143,23 @@ class _LanDevicesPageState extends ConsumerState<LanDevicesPage>
   bool _initialScan = true;
   bool _busy = false;
   int _scanId = 0;
-  int _probeIndex = 0;
+  final _probes = LanHostProbes();
+  late final StreamSubscription<LanPeer> _unavailable;
   String? _error;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _unavailable = LanClient.unavailableHosts.listen((peer) {
+      if (!mounted || _seen[peer.fingerprint]?.endpoint != peer.endpoint) return;
+      _scanId++;
+      setState(() {
+        _scanning = false;
+        _initialScan = false;
+        _seen.remove(peer.fingerprint);
+      });
+    });
     if (widget.active) _startScanning(widget.initialCode);
   }
 
@@ -158,7 +168,11 @@ class _LanDevicesPageState extends ConsumerState<LanDevicesPage>
     super.didUpdateWidget(oldWidget);
     if (widget.active == oldWidget.active) return;
     _stopScanning();
-    if (widget.active) _startScanning(null);
+    if (widget.active) {
+      _seen.clear();
+      _initialScan = true;
+      _startScanning(null);
+    }
   }
 
   void _stopScanning() {
@@ -179,6 +193,7 @@ class _LanDevicesPageState extends ConsumerState<LanDevicesPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    unawaited(_unavailable.cancel());
     widget.initialCode?.discard();
     _stopScanning();
     _address.dispose();
@@ -210,49 +225,18 @@ class _LanDevicesPageState extends ConsumerState<LanDevicesPage>
         _error = null;
         return;
       }
-      final peers = await ref.read(lanDiscoveryProvider)();
-      if (!_visible || id != _scanId) return;
-      final current = {for (final peer in peers) peer.fingerprint: peer};
       final checkSaved = widget.libraryBuilder != null || !_separate;
-      final missing = checkSaved
-          ? paired.values
-                .where((peer) => !current.containsKey(peer.fingerprint))
-                .toList()
-          : const <LanPeer>[];
-      final pending = <LanPeer>[];
       final manual = _manual;
-      if (manual != null &&
-          !paired.containsKey(manual.fingerprint) &&
-          !current.containsKey(manual.fingerprint)) {
-        pending.add(manual);
-      }
-      for (var i = 0; i < 4 && i < missing.length; i++) {
-        pending.add(missing[_probeIndex++ % missing.length]);
-      }
-      for (final saved in missing) {
-        final last = _seen[saved.fingerprint];
-        if (last != null && !pending.contains(saved)) {
-          current[saved.fingerprint] = last;
-        }
-      }
-      if (pending.isNotEmpty) {
-        setState(() {
+      final current = await _probes.scan(
+        _client,
+        discover: ref.read(lanDiscoveryProvider),
+        saved: checkSaved ? paired.values : const [],
+        previous: _seen,
+        manual: manual,
+        active: () => _visible && id == _scanId,
+        onFound: (peers) => setState(() {
           _error = null;
-          _replaceVisible({..._seen, ...current});
-        });
-      }
-      await Future.wait(
-        pending.map((saved) async {
-          try {
-            final peer = await _client.probe(
-              saved.address,
-              saved.port,
-              pin: saved.fingerprint,
-            );
-            current[peer.fingerprint] = peer;
-          } catch (_) {
-            return;
-          }
+          _replaceVisible({..._seen, ...peers});
         }),
       );
       if (!_visible || id != _scanId) return;
@@ -463,7 +447,10 @@ class _LanDevicesPageState extends ConsumerState<LanDevicesPage>
         !mounted) {
       return;
     }
+    final app = ref.read(appControllerProvider);
     await _client.forget(peer);
+    await app.removeDeviceWallpaper(peer.id);
+    if (!mounted) return;
     _paired.remove(peer.fingerprint);
     _replaceVisible({..._seen});
   });
@@ -512,7 +499,7 @@ class _LanDevicesPageState extends ConsumerState<LanDevicesPage>
                 ],
               ),
             ),
-            if (online || paired)
+            if (online)
               TextButton(
                 onPressed: _busy
                     ? null
