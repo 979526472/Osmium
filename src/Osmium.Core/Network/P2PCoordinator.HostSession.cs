@@ -1370,19 +1370,10 @@ public sealed partial class P2PCoordinator : IDisposable
                     startedHost = true;
                     startingHostHandle = IntPtr.Zero;
                     startingDisplaySlot = null;
-                    if (mirrorDisplay)
-                    {
-                        if (_account.IsLoggedIn && _signaling.IsAccountAuthenticated &&
-                            string.Equals(args.ControllerUserId, _account.CurrentUserId, StringComparison.Ordinal))
-                            _sessionVirtualDisplayAccountId = args.ControllerUserId;
-                        else
-                            NativeMethods.Osmium_HostSetSessionVirtualDisplayPermission(hostHandle, 0);
-                    }
-                    else
-                    {
-                        EnableSessionVirtualDisplayLocked(hostHandle, args.ControllerUserId, hostEncrypt,
-                            displayBehavior != HostDisplayBehavior.Only && !isWebClient && hostCfg.AllowInputControl != 0);
-                    }
+                    EnableSessionVirtualDisplayLocked(hostHandle, args, displayBehavior, hostEncrypt,
+                        !isWebClient && !viewOnly && hostCfg.AllowInputControl != 0);
+                    if (mirrorDisplay && _sessionVirtualDisplayAccountId == null)
+                        NativeMethods.Osmium_HostSetSessionVirtualDisplayPermission(hostHandle, 0);
                     Volatile.Write(ref _activeHostPeerId, peerId);
                     _hostSessionEstablished = false;
                     _pendingHostSessionInfo = activeInfo;

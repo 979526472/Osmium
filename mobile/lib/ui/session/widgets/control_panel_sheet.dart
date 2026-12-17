@@ -22,6 +22,7 @@ import 'package:osmium_mobile/services/session/lock_pin.dart';
 import 'package:osmium_mobile/services/session/remote_session_controller.dart';
 import 'package:osmium_mobile/ui/session/widgets/session_panel_widgets.dart';
 import 'package:osmium_mobile/ui/session/widgets/session_signals.dart';
+import 'package:osmium_mobile/ui/session/widgets/super_screen_dialog.dart';
 import 'package:osmium_mobile/ui/session/widgets/virtual_keyboard_overlay.dart';
 import 'package:osmium_mobile/ui/shared/osmium_ui_kit.dart';
 import 'package:osmium_mobile/ui/shared/miuix_dialogs.dart';
@@ -1002,15 +1003,52 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
     ),
   );
 
+  Future<void> _configureSuperScreen() async {
+    final ctrl = widget.controller;
+    final display = ctrl.superScreen;
+    if (display == null || !ctrl.canChangeSuperScreen) return;
+    if (!display.ready || ctrl.hostStatus.requiresSecureDesktopInput) {
+      ctrl.showToast(!display.ready ? context.l10n.superScreenDriver : context.l10n.superScreenRestricted);
+      return;
+    }
+    final request = ctrl.request;
+    final mode = await showSuperScreenDialog(context, display);
+    if (!mounted || mode == null || request != ctrl.request) return;
+    ctrl.setSuperScreen(mode.width, mode.height, mode.hz);
+  }
+
   Widget _buildDisplayGroup() {
     final s = widget.settings;
     final ctrl = widget.controller;
     final displays = ctrl.hostStatus.displays;
+    final screen = ctrl.superScreen;
     final extendedDisplay = widget.onChangeExtendedDisplayResolution != null;
     final applyVideo = widget.onSettingsChanged;
 
     return SessionGroup(
       children: [
+        if (screen != null) ...[
+          _LabeledRow(
+            label: context.l10n.superScreen,
+            labelWidth: 82,
+            child: SessionGroupButton(
+              icon: Icons.desktop_windows_outlined,
+              label: ctrl.superScreenPending
+                  ? context.l10n.superScreenPending
+                  : screen.exclusive
+                      ? '${screen.width}×${screen.height} - ${screen.refreshRate} Hz'
+                      : context.l10n.superScreenStart,
+              onTap: ctrl.canChangeSuperScreen ? _configureSuperScreen : null,
+            ),
+          ),
+          if (screen.exclusive)
+            SessionGroupButton(
+              icon: Icons.close_rounded,
+              label: context.l10n.superScreenExit,
+              onTap: ctrl.canChangeSuperScreen ? () => ctrl.setSuperScreen(0, 0, 0) : null,
+            ),
+          _panelDivider(),
+        ],
         if (displays.length > 1)
           _LabeledRow(
             label: context.l10n.display2,
@@ -1063,20 +1101,22 @@ class _ControlPanelSheetState extends State<ControlPanelSheet>
               ),
             ),
           ),
-        _streamDisplayRow(
-          label: context.l10n.streamResolution,
-          options: s.streamResolutionOptions(extendedDisplay: extendedDisplay),
-          fixedLabel: streamResolutionLabel,
-          onSelect: (option) =>
-              applyVideo(widget.settings.withStreamResolution(option)),
-        ),
-        _streamDisplayRow(
-          label: context.l10n.frameRate,
-          options: s.streamFrameRateOptions(extendedDisplay: extendedDisplay),
-          fixedLabel: streamFrameRateLabel,
-          onSelect: (option) =>
-              applyVideo(widget.settings.withStreamFrameRate(option)),
-        ),
+        if (screen?.exclusive != true) ...[
+          _streamDisplayRow(
+            label: context.l10n.streamResolution,
+            options: s.streamResolutionOptions(extendedDisplay: extendedDisplay),
+            fixedLabel: streamResolutionLabel,
+            onSelect: (option) =>
+                applyVideo(widget.settings.withStreamResolution(option)),
+          ),
+          _streamDisplayRow(
+            label: context.l10n.frameRate,
+            options: s.streamFrameRateOptions(extendedDisplay: extendedDisplay),
+            fixedLabel: streamFrameRateLabel,
+            onSelect: (option) =>
+                applyVideo(widget.settings.withStreamFrameRate(option)),
+          ),
+        ],
         _panelDivider(),
         SessionToggleRow(
           label: context.l10n.autoBitrate,

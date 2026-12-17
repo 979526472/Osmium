@@ -424,6 +424,10 @@
                                     <FontIcon FontFamily="{StaticResource FluentIconsFont}" Glyph="&#xF35A;" />
                                 </MenuFlyoutSubItem.Icon>
                                 <MenuFlyoutSeparator x:Name="HostDisplaySettingsSeparator" Visibility="Collapsed" />
+                                <MenuFlyoutSubItem x:Name="MenuSubSuperScreen" Visibility="Collapsed">
+                                    <MenuFlyoutItem x:Name="ConfigureSuperScreenItem" Click="ConfigureSessionVirtualDisplay_Click" />
+                                    <MenuFlyoutItem x:Name="ExitSuperScreenItem" Click="RemoveSessionVirtualDisplay_Click" />
+                                </MenuFlyoutSubItem>
                                 <MenuFlyoutSubItem x:Name="MenuSubSessionVirtualDisplay" Visibility="Collapsed">
                                     <MenuFlyoutItem x:Name="ConfigureSessionVirtualDisplayItem" Click="ConfigureSessionVirtualDisplay_Click" />
                                     <MenuFlyoutItem x:Name="RemoveSessionVirtualDisplayItem" Click="RemoveSessionVirtualDisplay_Click" />

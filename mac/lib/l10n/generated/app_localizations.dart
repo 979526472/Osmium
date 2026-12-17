@@ -98,6 +98,15 @@ abstract class AppLocalizations {
     Locale('zh'),
   ];
 
+  String get superScreen;
+  String get superScreenStart;
+  String get superScreenAdjust;
+  String get superScreenExit;
+  String get superScreenHint;
+  String get superScreenLocal;
+  String get superScreenPreset;
+  String get superScreenInvalid;
+
   /// No description provided for @aBXYFaceSwapActive.
   ///
   /// In en, this message translates to:

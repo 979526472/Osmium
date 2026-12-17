@@ -856,6 +856,11 @@ public static partial class NativeMethods
 
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    public static partial int Osmium_ClientSetSuperScreen(
+        IntPtr clientHandle, uint requestId, int width, int height, int refreshRate);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial void Osmium_HostSetSessionVirtualDisplayPermission(IntPtr hostHandle, int allowed);
 
     [LibraryImport(DllName)]

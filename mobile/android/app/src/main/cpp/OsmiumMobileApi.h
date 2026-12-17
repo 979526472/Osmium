@@ -362,6 +362,9 @@ OSMIUM_MOBILE_API int32_t OsmiumMobile_SetHostDisplaySetting(
     int32_t setting,
     int32_t value);
 
+OSMIUM_MOBILE_API int32_t OsmiumMobile_SetSuperScreen(
+    void* session, uint32_t requestId, int32_t width, int32_t height, int32_t refreshRate);
+
 OSMIUM_MOBILE_API int32_t OsmiumMobile_SetSessionVirtualDisplay(
     void* session,
     uint32_t requestId,

@@ -14,6 +14,7 @@
 #include "GpuAdapterHelper.h"
 #include "UsbIpVirtualDevices.h"
 #include "VirtualDisplayManager.h"
+#include "DisplayRecovery.h"
 #include "HostDisplayMirror.h"
 #include "HostSystemAgent.h"
 #include "HostCapture.h"
@@ -414,9 +415,20 @@ namespace
             std::wstring name;
             std::wstring restoreName;
             bool streamFailed = false;
+            bool exclusive = false;
         };
         std::optional<SessionVirtualDisplay> sessionVirtualDisplay;
         std::optional<proto::ControlSessionVirtualDisplayPayload> pendingSessionVirtualDisplay;
+        std::atomic<bool> virtualDisplayWork{false};
+        bool virtualDisplayBusy = false;
+        bool privacyScreenStarting = false;
+        std::atomic<bool> superOutputLost{false};
+        bool allowSuperScreen = false;
+        DisplayRecovery superRecovery;
+        uint64_t superScreenCheckMs = 0;
+        uint64_t superScreenDeadlineMs = 0;
+        uint64_t superScreenLastChangeMs = 0;
+        bool superScreenFailed = false;
         std::wstring sessionDisplayName;
         bool allowSessionVirtualDisplay = false;
         uint32_t sessionVirtualDisplayRequestId = 0;
@@ -446,7 +458,7 @@ namespace
         uint32_t lastActionSeq = 0;
         std::optional<proto::ControlDisplaySettingsPayload> pendingDisplaySetting;
         std::vector<std::wstring> displayGdiNames;
-        uint64_t lastDisplaySettingsPushMs = 0;
+        std::atomic<uint64_t> lastDisplaySettingsPushMs{0};
         int32_t lastSystemDisplayIndex = -1;
         std::string fatalEndReason;
         std::wstring privacyWallpaperPath;
@@ -569,9 +581,15 @@ namespace
         return ctx->sessionVirtualDisplay && ctx->sessionDisplayName == ctx->sessionVirtualDisplay->name;
     }
 
-    bool CanManageSessionVirtualDisplay(const HostSessionContext* ctx)
+    bool IsSuperScreen(const HostSessionContext* ctx)
     {
-        return ctx->allowSessionVirtualDisplay && ctx->config.allowInputControl && !ctx->isExtendedDisplay &&
+        return ctx->sessionVirtualDisplay && ctx->sessionVirtualDisplay->exclusive;
+    }
+
+    bool CanManageSessionVirtualDisplay(const HostSessionContext* ctx, bool exclusive = false)
+    {
+        return (exclusive ? ctx->allowSuperScreen : ctx->allowSessionVirtualDisplay) &&
+            ctx->config.allowInputControl && !ctx->isExtendedDisplay && !ctx->stopFlag &&
             ctx->transport->IsEncryptionEnabled() && !ctx->sessionLocked && !ctx->secureDesktopActive;
     }
 
@@ -724,44 +742,189 @@ namespace
         return SessionVirtualDisplayResult::Created;
     }
 
-    void ApplyPendingSessionVirtualDisplay(HostSessionContext* ctx)
+    SessionVirtualDisplayResult EndSuperScreen(HostSessionContext* ctx, bool failed)
+    {
+        HostSessionContext::SessionVirtualDisplay display{};
+        {
+            std::lock_guard lock(ctx->cfgMutex);
+            if (!IsSuperScreen(ctx)) return SessionVirtualDisplayResult::Removed;
+            display = *ctx->sessionVirtualDisplay;
+        }
+
+        auto& manager = VirtualDisplayManager::Instance();
+        const bool restored = manager.EndHostDisplayBehavior(display.info.slotId);
+        ctx->superRecovery.Stop();
+        ctx->superScreenCheckMs = ctx->superScreenDeadlineMs = 0;
+        std::vector<std::wstring> names;
+        HostCapture::EnumerateDisplays(&names);
+        const int index = FindSessionDisplay(names, display.restoreName);
+        {
+            std::lock_guard lock(ctx->cfgMutex);
+            ctx->sessionVirtualDisplay.reset();
+            ctx->superScreenFailed = failed || !restored;
+            ctx->superOutputLost.store(false);
+            SelectSessionDisplay(ctx, index >= 0 ? index : 0, index >= 0 ? names[index] : std::wstring{});
+            if (ctx->superScreenFailed)
+                ctx->sessionVirtualDisplayResult = static_cast<int32_t>(SessionVirtualDisplayResult::Failed);
+        }
+        ctx->lastDisplaySettingsPushMs = 0;
+        NotifyHostStatusDirty(ctx, true);
+        return restored ? SessionVirtualDisplayResult::Removed : SessionVirtualDisplayResult::Failed;
+    }
+
+    SessionVirtualDisplayResult SetSuperScreen(HostSessionContext* ctx,
+        const proto::ControlSessionVirtualDisplayPayload& command, const std::function<void()>& prepare)
+    {
+        const bool remove = !command.width && !command.height && !command.refreshRate;
+        if (!remove && (!IsSessionVirtualDisplayMode(command.width, command.height, command.refreshRate) ||
+            int64_t(command.width) * command.height * command.refreshRate > 3840LL * 2160 * 144))
+            return SessionVirtualDisplayResult::InvalidMode;
+        bool active;
+        {
+            std::lock_guard lock(ctx->cfgMutex);
+            active = IsSuperScreen(ctx);
+            if (!ctx->allowSuperScreen || (ctx->sessionVirtualDisplay && !active))
+                return SessionVirtualDisplayResult::Restricted;
+            if (remove && !active) return SessionVirtualDisplayResult::Removed;
+            if (!remove)
+            {
+                if (!CanManageSessionVirtualDisplay(ctx, true) || ctx->desktopPairRequested ||
+                    ctx->desktopPairActive || ctx->privacyScreenStarting || ctx->privacyScreen.IsActive())
+                    return SessionVirtualDisplayResult::Restricted;
+                if (active)
+                {
+                    const auto& mode = ctx->sessionVirtualDisplay->info;
+                    if (mode.width == command.width && mode.height == command.height &&
+                        mode.refreshRate == command.refreshRate)
+                        return SessionVirtualDisplayResult::Created;
+                }
+                if (ctx->superScreenLastChangeMs && NowMillis() - ctx->superScreenLastChangeMs < 1000)
+                    return SessionVirtualDisplayResult::Restricted;
+            }
+        }
+
+        auto& manager = VirtualDisplayManager::Instance();
+        if (!remove)
+        {
+            if (HostSystemAgent::IsSessionLocked() || HostSystemAgent::IsInputDesktopSecure())
+                return SessionVirtualDisplayResult::Restricted;
+            if (!manager.IsDriverReady()) return SessionVirtualDisplayResult::DriverUnavailable;
+        }
+        prepare();
+        if (remove) return EndSuperScreen(ctx, false);
+        HostSessionContext::SessionVirtualDisplay display{};
+        if (active)
+        {
+            std::lock_guard lock(ctx->cfgMutex);
+            display = *ctx->sessionVirtualDisplay;
+        }
+        auto& info = display.info;
+        ctx->superScreenLastChangeMs = NowMillis();
+        if (!active || !manager.TryExclusiveMode(command.width, command.height, command.refreshRate, info))
+        {
+            if (active && EndSuperScreen(ctx, false) != SessionVirtualDisplayResult::Removed)
+                return SessionVirtualDisplayResult::Failed;
+            std::vector<std::wstring> names;
+            HostCapture::EnumerateDisplays(&names);
+            display.exclusive = true;
+            {
+                std::lock_guard lock(ctx->cfgMutex);
+                if (!CanManageSessionVirtualDisplay(ctx, true)) return SessionVirtualDisplayResult::Restricted;
+                const int index = ctx->activeDisplayIndex;
+                if (!ctx->sessionDisplayName.empty()) display.restoreName = ctx->sessionDisplayName;
+                else if (index >= 0 && static_cast<size_t>(index) < names.size()) display.restoreName = names[index];
+            }
+            if (!ctx->superRecovery.Start()) return SessionVirtualDisplayResult::Failed;
+            if (!manager.BeginHostDisplayBehavior(HostDisplayBehavior::Only, command.width, command.height,
+                                                  command.refreshRate, info, &ctx->superRecovery))
+            {
+                ctx->superRecovery.Stop();
+                return SessionVirtualDisplayResult::Failed;
+            }
+        }
+        display.name.assign(info.deviceName, info.deviceName + std::strlen(info.deviceName));
+        const bool valid = !display.name.empty() && info.width == command.width && info.height == command.height &&
+            info.refreshRate == command.refreshRate && ctx->superRecovery.Alive() &&
+            manager.IsExclusiveOutput(info.slotId);
+        const bool restricted = HostSystemAgent::IsSessionLocked() || HostSystemAgent::IsInputDesktopSecure();
+        {
+            std::lock_guard lock(ctx->cfgMutex);
+            ctx->sessionVirtualDisplay = display;
+            if (valid && !restricted && CanManageSessionVirtualDisplay(ctx, true) && !ctx->privacyScreen.IsActive())
+            {
+                ctx->superOutputLost.store(false);
+                SelectSessionDisplay(ctx, info.displayIndex, display.name);
+                ctx->superScreenCheckMs = NowMillis() + 500;
+                ctx->superScreenDeadlineMs = NowMillis() + 8000;
+                return SessionVirtualDisplayResult::Created;
+            }
+        }
+        EndSuperScreen(ctx, true);
+        return valid ? SessionVirtualDisplayResult::Restricted : SessionVirtualDisplayResult::Failed;
+    }
+
+    void ApplyPendingSessionVirtualDisplay(HostSessionContext* ctx, const std::function<void()>& prepare)
     {
         std::optional<proto::ControlSessionVirtualDisplayPayload> command;
         bool revoke = false;
+        bool exclusive = false;
         {
-            std::lock_guard<std::mutex> lock(ctx->cfgMutex);
+            std::lock_guard lock(ctx->cfgMutex);
             command.swap(ctx->pendingSessionVirtualDisplay);
-            revoke = ctx->sessionVirtualDisplay.has_value() && !ctx->allowSessionVirtualDisplay;
+            exclusive = IsSuperScreen(ctx);
+            revoke = ctx->sessionVirtualDisplay && !(exclusive ? ctx->allowSuperScreen : ctx->allowSessionVirtualDisplay);
+            ctx->virtualDisplayBusy = true;
+            ctx->superScreenFailed = false;
         }
-        if (revoke) RemoveSessionVirtualDisplay(ctx, true);
-        if (command)
+        if (revoke && exclusive)
         {
-            const bool remove = command->width == 0 && command->height == 0 && command->refreshRate == 0;
-            const auto result = remove ? RemoveSessionVirtualDisplay(ctx, false)
-                                       : CreateSessionVirtualDisplay(ctx, *command);
-            std::lock_guard<std::mutex> lock(ctx->cfgMutex);
-            ctx->sessionVirtualDisplayRequestId = command->requestId;
-            ctx->sessionVirtualDisplayResult = static_cast<int32_t>(result);
+            prepare();
+            EndSuperScreen(ctx, false);
         }
-        if (revoke || command)
+        else if (revoke) RemoveSessionVirtualDisplay(ctx, true);
+
+        auto result = SessionVirtualDisplayResult::Restricted;
+        if (command && !revoke)
         {
-            ctx->lastDisplaySettingsPushMs = 0;
-            NotifyHostStatusDirty(ctx, true);
+            if (command->hdr.type == static_cast<uint8_t>(proto::AppPacketType::ControlSuperScreen))
+                result = SetSuperScreen(ctx, *command, prepare);
+            else if (!exclusive)
+                result = !command->width && !command->height && !command->refreshRate
+                    ? RemoveSessionVirtualDisplay(ctx, false) : CreateSessionVirtualDisplay(ctx, *command);
         }
+        {
+            std::lock_guard lock(ctx->cfgMutex);
+            ctx->virtualDisplayBusy = false;
+            if (command)
+            {
+                ctx->sessionVirtualDisplayRequestId = command->requestId;
+                ctx->sessionVirtualDisplayResult = static_cast<int32_t>(result);
+            }
+        }
+        ctx->lastDisplaySettingsPushMs = 0;
+        NotifyHostStatusDirty(ctx, true);
     }
 
     void PushHostDisplaySettings(HostSessionContext* ctx, int index)
     {
         if ((ctx->transport->GetPeerCaps() & proto::kPeerCapSystemDisplaySettings) == 0) return;
         displaysettings::Settings settings;
-        bool sessionVirtualSelected;
+        bool exclusive;
+        bool available;
         {
             std::lock_guard<std::mutex> lock(ctx->cfgMutex);
-            sessionVirtualSelected = IsSessionVirtualDisplaySelected(ctx);
+            exclusive = IsSuperScreen(ctx);
+            available = !ctx->virtualDisplayBusy && (!IsSessionVirtualDisplaySelected(ctx) || exclusive);
         }
-        if (!sessionVirtualSelected && ctx->config.allowInputControl && !ctx->isExtendedDisplay && index >= 0 &&
+        if (available && ctx->config.allowInputControl && !ctx->isExtendedDisplay && index >= 0 &&
             static_cast<size_t>(index) < ctx->displayGdiNames.size())
             settings = displaysettings::Read(ctx->displayGdiNames[index]);
+        if (exclusive)
+        {
+            settings.refreshRates.clear();
+            settings.orientations.clear();
+            settings.hdr = {};
+        }
         std::ostringstream response;
         auto writeList = [&response](const char* key, const std::vector<int>& values)
         {
@@ -809,7 +972,11 @@ namespace
                 permitted = ctx->config.allowInputControl && !ctx->isExtendedDisplay &&
                             !ctx->sessionLocked && !ctx->secureDesktopActive &&
                             ctx->activeDisplayIndex == command->displayIndex &&
-                            !IsSessionVirtualDisplaySelected(ctx) && ctx->mirroredIndex.load() < 0;
+                            !ctx->virtualDisplayBusy && ctx->mirroredIndex.load() < 0 &&
+                            (!IsSessionVirtualDisplaySelected(ctx) ||
+                             (IsSuperScreen(ctx) && ctx->allowSuperScreen &&
+                              ctx->sessionVirtualDisplay->name == names[index] &&
+                              command->setting == static_cast<int>(displaysettings::Setting::Scale)));
             }
             if (permitted && settings.token != 0 && settings.token == command->displayToken)
             {
@@ -920,6 +1087,8 @@ namespace
         uint32_t lastActSeq = 0;
         std::optional<OsmiumVirtualDisplayInfo> sessionVirtual;
         bool allowSessionVirtual = false;
+        bool allowSuperScreen = false;
+        bool exclusive = false;
         bool sessionVirtualStreamFailed = false;
         uint32_t sessionVirtualRequest = 0;
         int32_t sessionVirtualResult = 0;
@@ -928,6 +1097,7 @@ namespace
 
         {
             std::lock_guard<std::mutex> lock(ctx->cfgMutex);
+            if (ctx->virtualDisplayBusy) return;
             // A requested display is not active until its capture has produced a video packet.
             activeIdx = ctx->desktopPairActive.load() ? ctx->activeDisplayIndex : ctx->captureDisplayIndex.load();
             displayFirstFrameId = ctx->displayFirstFrameId;
@@ -950,6 +1120,9 @@ namespace
             virtualAudioSeq = ctx->virtualAudioSeq;
             vMic = ctx->virtualMicAccepted && ctx->virtualUsb.IsVirtualMicActive();
             allowSessionVirtual = ctx->allowSessionVirtualDisplay;
+            allowSuperScreen = ctx->allowSuperScreen;
+            exclusive = IsSuperScreen(ctx);
+            sessionVirtualStreamFailed = ctx->superScreenFailed;
             sessionVirtualRequest = ctx->sessionVirtualDisplayRequestId;
             sessionVirtualResult = ctx->sessionVirtualDisplayResult;
             if (ctx->sessionVirtualDisplay)
@@ -1000,7 +1173,7 @@ namespace
             << ",\"lockPinReadyAt\":" << (locked && secureDesktop ? ctx->lockPinReadyAt.load() : 0)
             << ",\"hasUsbIpDriver\":" << (hasUsb ? "true" : "false")
             << ",\"allowRemoteDriverMgmt\":" << (ctx->config.allowRemoteDriverMgmt ? "true" : "false")
-            << ",\"allowPrivacyScreen\":" << ((ctx->allowPrivacyScreen.load() && !ctx->isExtendedDisplay) ? "true" : "false")
+            << ",\"allowPrivacyScreen\":" << ((ctx->allowPrivacyScreen.load() && !ctx->isExtendedDisplay && !exclusive) ? "true" : "false")
             << ",\"privacyScreenActive\":" << (ctx->privacyScreen.IsActive() ? "true" : "false")
             << ",\"touchInput\":" << (canInjectTouch ? "true" : "false")
             << ",\"touchTap\":" << (canInjectTouch ? "true" : "false")
@@ -1024,16 +1197,19 @@ namespace
                 << ",\"requestId\":" << desktopPairRequestId << '}';
         }
 
-        if (allowSessionVirtual)
+        if (allowSessionVirtual || allowSuperScreen)
         {
             oss << ",\"sessionVirtualDisplay\":{\"ready\":"
                 << (VirtualDisplayManager::Instance().IsDriverReady() ? "true" : "false")
+                << ",\"standardSupported\":" << (allowSessionVirtual ? "true" : "false")
+                << ",\"superSupported\":" << (allowSuperScreen ? "true" : "false")
+                << ",\"exclusive\":" << (exclusive ? "true" : "false")
+                << ",\"streamFailed\":" << (sessionVirtualStreamFailed ? "true" : "false")
                 << ",\"requestId\":" << sessionVirtualRequest
                 << ",\"result\":" << sessionVirtualResult;
             if (sessionVirtual)
                 oss << ",\"index\":" << sessionVirtual->displayIndex << ",\"width\":" << sessionVirtual->width
-                    << ",\"height\":" << sessionVirtual->height << ",\"refreshRate\":" << sessionVirtual->refreshRate
-                    << ",\"streamFailed\":" << (sessionVirtualStreamFailed ? "true" : "false");
+                    << ",\"height\":" << sessionVirtual->height << ",\"refreshRate\":" << sessionVirtual->refreshRate;
             oss << '}';
         }
 
@@ -1145,6 +1321,7 @@ namespace
         HostSmartMouse smartMouse;
         uint64_t sampledGeneration = 0;
         uint64_t lastSmartMouseSampleMs = 0;
+        uint64_t lastOutputCheckMs = 0;
 
         while (!ctx->stopFlag.load(std::memory_order_acquire))
         {
@@ -1158,12 +1335,24 @@ namespace
             }
             if (ctx->stopFlag.load(std::memory_order_acquire)) break;
 
-            ApplyPendingSessionVirtualDisplay(ctx);
             ApplyPendingDisplaySetting(ctx);
             const uint64_t nowMs = NowMillis();
+            std::optional<uint32_t> exclusiveSlot;
             {
                 std::lock_guard<std::mutex> lock(ctx->cfgMutex);
                 trackSmartMouse = ctx->mouseMode == 2 && ctx->config.allowInputControl && !ctx->isExtendedDisplay;
+                if (nowMs - lastOutputCheckMs >= 1000 && IsSuperScreen(ctx) && !ctx->virtualDisplayBusy)
+                {
+                    lastOutputCheckMs = nowMs;
+                    exclusiveSlot = ctx->sessionVirtualDisplay->info.slotId;
+                }
+            }
+            if (exclusiveSlot && !VirtualDisplayManager::Instance().IsExclusiveOutput(*exclusiveSlot))
+            {
+                std::lock_guard lock(ctx->cfgMutex);
+                if (!ctx->virtualDisplayBusy && IsSuperScreen(ctx) &&
+                    ctx->sessionVirtualDisplay->info.slotId == *exclusiveSlot)
+                    ctx->superOutputLost.store(true);
             }
             bool smartMouseChanged = false;
             if (trackSmartMouse && nowMs - lastSmartMouseSampleMs >= HostSmartMouse::SampleIntervalMs)
@@ -1749,6 +1938,8 @@ namespace
                     std::wstring path;
                     {
                         std::lock_guard<std::mutex> lock(ctx->cfgMutex);
+                        if (IsSuperScreen(ctx) || ctx->virtualDisplayBusy) continue;
+                        ctx->privacyScreenStarting = true;
                         path = ctx->privacyWallpaperPath;
                     }
                     if (!ctx->captureUsesDuplication.load() || !ctx->privacyScreen.
@@ -1758,6 +1949,7 @@ namespace
                     }
                 }
                 std::lock_guard<std::mutex> lock(ctx->cfgMutex);
+                ctx->privacyScreenStarting = false;
                 ctx->lastActionMsg = std::move(result);
                 ctx->statusDirty.store(true);
             }
@@ -3084,6 +3276,44 @@ namespace
         while (!ctx->stopFlag.load())
         {
             uint64_t loopStartUs = NowMicros();
+            bool topologyChanged = false;
+            if (ctx->virtualDisplayWork.load(std::memory_order_relaxed) &&
+                ctx->virtualDisplayWork.exchange(false, std::memory_order_acquire))
+            {
+                ApplyPendingSessionVirtualDisplay(ctx, [&]
+                {
+                    pipeline.Reset();
+                    ctx->capture.Shutdown();
+                    ctx->captureDisplayIndex.store(-1);
+                    if (mirror && mirror->Active())
+                    {
+                        int index = -1;
+                        std::wstring name;
+                        mirror->Restore(index, name);
+                        ctx->mirroredIndex = -1;
+                        std::lock_guard lock(ctx->cfgMutex);
+                        SelectSessionDisplay(ctx, index, name);
+                    }
+                    topologyChanged = true;
+                    ctx->reconfigNeeded.store(true);
+                });
+                if (ctx->stopFlag.load()) break;
+            }
+            if (ctx->superScreenCheckMs && loopStartUs / 1000 >= ctx->superScreenCheckMs)
+            {
+                const auto now = NowMillis();
+                ctx->superScreenCheckMs = now + 500;
+                if (ctx->captureDisplayIndex.load() >= 0) ctx->superScreenDeadlineMs = 0;
+                else if (!ctx->superScreenDeadlineMs) ctx->superScreenDeadlineMs = now + 8000;
+                if (!ctx->superRecovery.Alive() || ctx->superOutputLost.load() ||
+                    (ctx->superScreenDeadlineMs && now >= ctx->superScreenDeadlineMs))
+                {
+                    pipeline.Reset();
+                    ctx->capture.Shutdown();
+                    EndSuperScreen(ctx, true);
+                    topologyChanged = true;
+                }
+            }
 
             if (mirror)
             {
@@ -3160,7 +3390,15 @@ namespace
 
             if (ctx->reconfigNeeded.exchange(false))
             {
-                bool configured = reconfigurePipeline(false);
+                bool configured = reconfigurePipeline(topologyChanged);
+                if (!configured && ctx->superScreenCheckMs)
+                {
+                    pipeline.Reset();
+                    ctx->capture.Shutdown();
+                    EndSuperScreen(ctx, true);
+                    ctx->reconfigNeeded.exchange(false);
+                    configured = reconfigurePipeline(true);
+                }
                 if (!configured && attemptedDesktopPair)
                 {
                     {
@@ -3683,13 +3921,14 @@ namespace
             const uint64_t frameIntervalUs = 1000000ULL / static_cast<uint64_t>(activeFps);
             const bool wantPqCapture = ctx->encoder.IsPqHdrActive();
             const bool fixedFrameRate = ctx->fixedFrameRate.load(std::memory_order_relaxed);
-            const bool highRefreshMirror = mirrorVisible && activeFps >= HostDisplayMirror::HighRefreshFps &&
-                !fixedFrameRate && activeFps == ctx->capture.GetRefreshRate() && pipeline.Parallel() &&
-                ctx->encoder.IsHardwareEncoder();
-            if (highRefreshMirror != capturePriorityRaised)
+            const bool exclusiveCapture = ctx->superScreenCheckMs && ctx->capture.HasDesktopDuplication();
+            const bool highRefresh = (mirrorVisible || exclusiveCapture) &&
+                activeFps >= HostDisplayMirror::HighRefreshFps && !fixedFrameRate &&
+                activeFps == ctx->capture.GetRefreshRate() && pipeline.Parallel() && ctx->encoder.IsHardwareEncoder();
+            if (highRefresh != capturePriorityRaised)
             {
-                const int priority = highRefreshMirror ? THREAD_PRIORITY_HIGHEST : THREAD_PRIORITY_ABOVE_NORMAL;
-                if (SetThreadPriority(GetCurrentThread(), priority)) capturePriorityRaised = highRefreshMirror;
+                const int priority = highRefresh ? THREAD_PRIORITY_HIGHEST : THREAD_PRIORITY_ABOVE_NORMAL;
+                if (SetThreadPriority(GetCurrentThread(), priority)) capturePriorityRaised = highRefresh;
             }
 
             // Cover one full frame interval plus scheduling jitter so AcquireNextFrame does not
@@ -3942,7 +4181,9 @@ namespace
             {
                 nextFrameDeadlineUs = afterFrameUs;
             }
-            hiResTimer.WaitUntilUs(nextFrameDeadlineUs);
+            const auto acquireLeadUs = exclusiveCapture && highRefresh && captured && capFrame.updated
+                ? std::min<uint64_t>(frameIntervalUs / 3, 2000) : 0;
+            hiResTimer.WaitUntilUs(nextFrameDeadlineUs - acquireLeadUs);
         }
 
         pipeline.Cancel();
@@ -3950,6 +4191,7 @@ namespace
         ctx->audio.Stop();
         ctx->encoder.Shutdown();
         ctx->capture.Shutdown();
+        if (ctx->superScreenCheckMs) EndSuperScreen(ctx, false);
         ctx->virtualUsb.StopAll();
         ctx->systemAgent.ResetOnDisconnect();
     }
@@ -4342,6 +4584,7 @@ namespace
                     {
                         std::lock_guard<std::mutex> lock(ctx->cfgMutex);
                         const auto& virtualDisplay = ctx->sessionVirtualDisplay;
+                        if (ctx->virtualDisplayBusy || IsSuperScreen(ctx)) continue;
                         const std::wstring name = virtualDisplay && p->displayIndex == virtualDisplay->info.displayIndex
                             ? virtualDisplay->name : std::wstring{};
                         if (p->displayIndex >= 0 &&
@@ -4365,7 +4608,7 @@ namespace
                         {
                             ctx->desktopPairRequestId = request.requestId;
                             const bool allowed = !ctx->sessionLocked && !ctx->secureDesktopActive &&
-                                !IsSessionVirtualDisplaySelected(ctx) && !ctx->privacyScreen.IsActive() &&
+                                !ctx->virtualDisplayBusy && !IsSessionVirtualDisplaySelected(ctx) && !ctx->privacyScreen.IsActive() &&
                                 ctx->mirroredIndex.load() < 0;
                             const bool enabled = request.enabled && allowed;
                             if (enabled != ctx->desktopPairRequested)
@@ -4377,17 +4620,21 @@ namespace
                     }
                     NotifyHostStatusDirty(ctx, true);
                 }
-                else if (type == proto::AppPacketType::ControlSessionVirtualDisplay &&
+                else if ((type == proto::AppPacketType::ControlSessionVirtualDisplay ||
+                          type == proto::AppPacketType::ControlSuperScreen) &&
                          plain.size() == sizeof(proto::ControlSessionVirtualDisplayPayload))
                 {
                     const auto* request = reinterpret_cast<const proto::ControlSessionVirtualDisplayPayload*>(plain.data());
                     {
                         std::lock_guard<std::mutex> lock(ctx->cfgMutex);
-                        if (!ctx->allowSessionVirtualDisplay || !ctx->transport->IsEncryptionEnabled() ||
+                        const bool exclusive = type == proto::AppPacketType::ControlSuperScreen;
+                        if (!(exclusive ? ctx->allowSuperScreen : ctx->allowSessionVirtualDisplay) ||
+                            ctx->virtualDisplayBusy || !ctx->transport->IsEncryptionEnabled() ||
                             ctx->pendingSessionVirtualDisplay || request->requestId == 0 ||
                             static_cast<int32_t>(request->requestId - ctx->sessionVirtualDisplayRequestId) <= 0)
                             continue;
                         ctx->pendingSessionVirtualDisplay = *request;
+                        ctx->virtualDisplayWork.store(true, std::memory_order_release);
                     }
                     NotifyHostStatusDirty(ctx);
                 }
@@ -8018,9 +8265,13 @@ OSMIUM_API void Osmium_HostSetSessionVirtualDisplayPermission(void* hostHandle, 
     {
         std::lock_guard<std::mutex> lock(ctx->cfgMutex);
         if (!allowed) ctx->allowMirroring = false;
-        ctx->allowSessionVirtualDisplay = allowed != 0 && !ctx->allowMirroring && ctx->config.allowInputControl &&
+        const bool authorized = ctx->config.allowInputControl &&
             !ctx->isExtendedDisplay && ctx->transport->IsEncryptionEnabled() &&
             (ctx->transport->GetPeerCaps() & proto::kPeerCapSystemDisplaySettings) != 0;
+        ctx->allowSessionVirtualDisplay = authorized && (allowed & 1) && !ctx->allowMirroring;
+        ctx->allowSuperScreen = authorized && (allowed & 2);
+        if (ctx->sessionVirtualDisplay && !(IsSuperScreen(ctx) ? ctx->allowSuperScreen : ctx->allowSessionVirtualDisplay))
+            ctx->virtualDisplayWork.store(true, std::memory_order_release);
     }
     NotifyHostStatusDirty(ctx);
 }
@@ -8331,18 +8582,33 @@ OSMIUM_API int32_t Osmium_ClientIsDesktopPairDisplayed(void* clientHandle)
     return clientHandle && static_cast<EmbeddedClientContext*>(clientHandle)->decoder.IsDesktopPairDisplayed() ? 1 : 0;
 }
 
-OSMIUM_API void Osmium_ClientSetSessionVirtualDisplay(
-    void* clientHandle, uint32_t requestId, int32_t width, int32_t height, int32_t refreshRate)
+static int32_t SendVirtualDisplayRequest(proto::AppPacketType type, void* clientHandle,
+                                         uint32_t requestId, int32_t width, int32_t height, int32_t refreshRate)
 {
-    if (!clientHandle || requestId == 0) return;
+    if (!clientHandle || requestId == 0) return 0;
     auto* ctx = static_cast<EmbeddedClientContext*>(clientHandle);
-    if (!ctx->transport || !ctx->transport->IsEncryptionEnabled()) return;
+    if (ctx->viewOnly || !ctx->transport || !ctx->transport->IsEncryptionEnabled()) return 0;
     proto::ControlSessionVirtualDisplayPayload packet{};
     packet.requestId = requestId;
     packet.width = width;
     packet.height = height;
     packet.refreshRate = refreshRate;
-    SendMustExecuteAction(ctx, proto::AppPacketType::ControlSessionVirtualDisplay, &packet, sizeof(packet));
+    SendMustExecuteAction(ctx, type, &packet, sizeof(packet));
+    return 1;
+}
+
+OSMIUM_API void Osmium_ClientSetSessionVirtualDisplay(
+    void* clientHandle, uint32_t requestId, int32_t width, int32_t height, int32_t refreshRate)
+{
+    SendVirtualDisplayRequest(proto::AppPacketType::ControlSessionVirtualDisplay, clientHandle,
+                              requestId, width, height, refreshRate);
+}
+
+OSMIUM_API int32_t Osmium_ClientSetSuperScreen(
+    void* clientHandle, uint32_t requestId, int32_t width, int32_t height, int32_t refreshRate)
+{
+    return SendVirtualDisplayRequest(proto::AppPacketType::ControlSuperScreen, clientHandle,
+                                     requestId, width, height, refreshRate);
 }
 
 OSMIUM_API void Osmium_ClientSetHostDisplaySetting(void* clientHandle, uint32_t displayToken,

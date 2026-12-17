@@ -10,6 +10,60 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get superScreen => 'Super Screen';
+
+  @override
+  String get superScreenStart => 'Enable Super Screen';
+
+  @override
+  String get superScreenAdjust => 'Adjust Super Screen';
+
+  @override
+  String get superScreenExit => 'Exit Super Screen';
+
+  @override
+  String get superScreenHint => 'Only the virtual display stays on. The remote PC screens may briefly light up when changing modes. Exiting or disconnecting restores the layout. Same account only. Choose 30-240 Hz, up to 144 Hz at 4K.';
+
+  @override
+  String get superScreenLocal => 'This screen';
+
+  @override
+  String get superScreenPreset => 'Choose a preset or customize below';
+
+  @override
+  String get superScreenInvalid => 'Enter even sizes from 320 to 3840 px, up to 2160 on the short side. Use 30-240 Hz within the 4K 144 Hz pixel rate.';
+
+  @override
+  String get superScreenWidth => 'Width';
+
+  @override
+  String get superScreenHeight => 'Height';
+
+  @override
+  String get superScreenHz => 'Hz';
+
+  @override
+  String get superScreenDriver => 'Install the virtual display driver in the remote PC settings first.';
+
+  @override
+  String get superScreenPending => 'Switching displays…';
+
+  @override
+  String get superScreenReady => 'Super Screen is on';
+
+  @override
+  String get superScreenRemoved => 'Displays restored';
+
+  @override
+  String get superScreenFailed => 'Could not switch displays. Check the remote PC display settings.';
+
+  @override
+  String get superScreenRestricted => 'Sign in to the same account, unlock the PC and exit other virtual display modes.';
+
+  @override
+  String get superScreenTimeout => 'No confirmation yet. Check the display status.';
+
+  @override
   String get appTitle => 'Osmium';
 
   @override

@@ -98,6 +98,25 @@ abstract class AppLocalizations {
     Locale('zh'),
   ];
 
+  String get superScreen;
+  String get superScreenStart;
+  String get superScreenAdjust;
+  String get superScreenExit;
+  String get superScreenHint;
+  String get superScreenLocal;
+  String get superScreenPreset;
+  String get superScreenInvalid;
+  String get superScreenWidth;
+  String get superScreenHeight;
+  String get superScreenHz;
+  String get superScreenDriver;
+  String get superScreenPending;
+  String get superScreenReady;
+  String get superScreenRemoved;
+  String get superScreenFailed;
+  String get superScreenRestricted;
+  String get superScreenTimeout;
+
   /// No description provided for @appTitle.
   ///
   /// In en, this message translates to:

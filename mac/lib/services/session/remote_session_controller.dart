@@ -418,6 +418,10 @@ class RemoteSessionController extends ChangeNotifier {
 
   bool get sessionVirtualDisplayPending => _pendingVirtualDisplayRequest != 0;
 
+  bool get hasSuperScreen =>
+      !viewOnlyLocked && _request?.sameAccount == true && _request?.lanPeer == null &&
+      sessionVirtualDisplay?.canOfferSuperScreen == true;
+
   bool get canUseSessionVirtualDisplay =>
       !_viewOnly &&
       !isExtendedDisplay &&
@@ -433,7 +437,7 @@ class RemoteSessionController extends ChangeNotifier {
         d.isValid &&
         !_viewOnly &&
         !isExtendedDisplay &&
-        !isViewingSessionVirtualDisplay &&
+        (!isViewingSessionVirtualDisplay || sessionVirtualDisplay?.exclusive == true) &&
         _phase == SessionPhase.streaming &&
         _sessionHandle != null &&
         d.index == _hostStatus.activeDisplayIndex &&
@@ -2157,6 +2161,13 @@ class RemoteSessionController extends ChangeNotifier {
                 _systemDisplay = next.systemDisplay;
               }
               _observeSessionVirtualDisplayStatus(prev, next);
+              final oldScreen = prev.sessionVirtualDisplay;
+              final screen = next.sessionVirtualDisplay;
+              if ((oldScreen?.exclusive == true || screen?.exclusive == true) &&
+                  (oldScreen?.exclusive != screen?.exclusive || oldScreen?.width != screen?.width ||
+                   oldScreen?.height != screen?.height || oldScreen?.refreshRate != screen?.refreshRate)) {
+                _sendVideoParams(onRelay: _isVideoOnRelay);
+              }
               if (!next.inputAllowed && _request?.extendedDisplay == false) {
                 _viewOnlyLocked = true;
               }
@@ -2911,12 +2922,17 @@ class RemoteSessionController extends ChangeNotifier {
   void _sendVideoParams({required bool onRelay, bool keepSizeAndFps = false}) {
     final session = _sessionHandle;
     if (session == null) return;
-    final settings = _settings;
+    final screen = _hostStatus.sessionVirtualDisplay;
+    final settings = screen != null && screen.exclusive && screen.exists
+        ? _settings.copyWith(desiredWidth: screen.width, desiredHeight: screen.height,
+            desiredFps: screen.refreshRate)
+        : _settings;
+    final preserve = keepSizeAndFps || screen?.exclusive == true;
     engine.updateVideoParams(
       session,
-      width: keepSizeAndFps ? -1 : settings.desiredWidth,
-      height: keepSizeAndFps ? -1 : settings.desiredHeight,
-      fps: keepSizeAndFps ? 0 : settings.desiredFps,
+      width: preserve ? -1 : settings.desiredWidth,
+      height: preserve ? -1 : settings.desiredHeight,
+      fps: preserve ? 0 : settings.desiredFps,
       bitrateKbps: onRelay
           ? settings.streamBitrateKbps.clamp(
               1,
@@ -2960,10 +2976,24 @@ class RemoteSessionController extends ChangeNotifier {
     required int width,
     required int height,
     required int refreshRate,
+    bool exclusive = false,
   }) {
-    if (!canUseSessionVirtualDisplay) return false;
+    final display = sessionVirtualDisplay;
+    if (display == null ||
+        (exclusive ? !hasSuperScreen : (!display.standardSupported || display.exclusive))) {
+      return false;
+    }
     final removing = width == 0 && height == 0 && refreshRate == 0;
+    if (!canUseSessionVirtualDisplay &&
+        !(removing && display.exclusive && _sessionHandle != null &&
+          _phase == SessionPhase.streaming && !sessionVirtualDisplayPending)) {
+      return false;
+    }
     if (!removing) {
+      if (exclusive && !HostSessionVirtualDisplayDto.isValidSuperMode(width, height, refreshRate)) {
+        _emitToast(appStrings.superScreenInvalid);
+        return false;
+      }
       if (_hostStatus.sessionVirtualDisplay?.ready != true) {
         _emitToast(appStrings.virtualDisplayDriverRequired);
         return false;
@@ -2986,6 +3016,7 @@ class RemoteSessionController extends ChangeNotifier {
     final sent = engine.setSessionVirtualDisplay(
       _sessionHandle,
       requestId: reqId,
+      exclusive: exclusive,
       width: width,
       height: height,
       refreshRate: refreshRate,
@@ -3015,7 +3046,8 @@ class RemoteSessionController extends ChangeNotifier {
   }
 
   bool removeSessionVirtualDisplay() =>
-      requestSessionVirtualDisplay(width: 0, height: 0, refreshRate: 0);
+      requestSessionVirtualDisplay(width: 0, height: 0, refreshRate: 0,
+          exclusive: sessionVirtualDisplay?.exclusive == true);
 
   void _observeSessionVirtualDisplayStatus(
     HostSessionStatusDto prev,

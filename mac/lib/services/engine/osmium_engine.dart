@@ -1053,8 +1053,9 @@ class OsmiumEngine {
     required int width,
     required int height,
     required int refreshRate,
+    bool exclusive = false,
   }) {
-    final fn = _bindings?.setSessionVirtualDisplay;
+    final fn = exclusive ? _bindings?.setSuperScreen : _bindings?.setSessionVirtualDisplay;
     if (fn == null ||
         session == null ||
         session == nullptr ||

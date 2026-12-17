@@ -76,7 +76,8 @@ namespace osmium::proto
         InputLockPin = 0x4F,
         KcpSegment = 0x50,
         P2pUpgradeControl = 0x51,
-        P2pPathProbe = 0x52
+        P2pPathProbe = 0x52,
+        ControlSuperScreen = 0x53
     };
 
     enum class VideoCodecId : uint8_t
@@ -662,6 +663,7 @@ namespace osmium::proto
         case AppPacketType::ControlDesktopPair:
         case AppPacketType::ControlDisplaySettings:
         case AppPacketType::ControlSessionVirtualDisplay:
+        case AppPacketType::ControlSuperScreen:
         case AppPacketType::HostDisplaySettings:
         case AppPacketType::ControlVideoParams:
         case AppPacketType::ControlMouseMode:

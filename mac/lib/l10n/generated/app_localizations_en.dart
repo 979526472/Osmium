@@ -10,6 +10,30 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
+  String get superScreen => 'Super Screen';
+
+  @override
+  String get superScreenStart => 'Enable Super Screen';
+
+  @override
+  String get superScreenAdjust => 'Adjust Super Screen';
+
+  @override
+  String get superScreenExit => 'Exit Super Screen';
+
+  @override
+  String get superScreenHint => 'Only the virtual display stays on. The remote PC screens may briefly light up when changing modes. Exiting or disconnecting restores the layout. Same account only. Choose 30-240 Hz, up to 144 Hz at 4K.';
+
+  @override
+  String get superScreenLocal => 'This screen';
+
+  @override
+  String get superScreenPreset => 'Choose a preset or customize below';
+
+  @override
+  String get superScreenInvalid => 'Enter even sizes from 320 to 3840 px, up to 2160 on the short side. Use 30-240 Hz within the 4K 144 Hz pixel rate.';
+
+  @override
   String get aBXYFaceSwapActive => 'A/B & X/Y face swap active';
 
   @override

@@ -12,6 +12,7 @@ namespace osmium
             LUID adapter;
             UINT32 id;
             uint32_t slot;
+            bool exclusive = false;
         };
 
         DisplayRecovery() = default;

@@ -477,6 +477,8 @@ OSMIUM_API void Osmium_ClientSetDesktopPairViews(void* clientHandle, int32_t ena
 OSMIUM_API int32_t Osmium_ClientIsDesktopPairDisplayed(void* clientHandle);
 OSMIUM_API void Osmium_ClientSetSessionVirtualDisplay(
     void* clientHandle, uint32_t requestId, int32_t width, int32_t height, int32_t refreshRate);
+OSMIUM_API int32_t Osmium_ClientSetSuperScreen(
+    void* clientHandle, uint32_t requestId, int32_t width, int32_t height, int32_t refreshRate);
 OSMIUM_API void Osmium_HostSetSessionVirtualDisplayPermission(void* hostHandle, int32_t allowed);
 OSMIUM_API void Osmium_ClientSetHostDisplaySetting(void* clientHandle, uint32_t displayToken,
                                                   int32_t displayIndex, int32_t setting, int32_t value);

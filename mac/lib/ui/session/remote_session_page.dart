@@ -1139,7 +1139,9 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     String displayName(HostDisplayDto d) {
       if (status.sessionVirtualDisplay != null &&
           d.index == status.sessionVirtualDisplay!.index) {
-        final label = context.l10n.sessionVirtualDisplay;
+        final label = status.sessionVirtualDisplay!.exclusive
+            ? context.l10n.superScreen
+            : context.l10n.sessionVirtualDisplay;
         return displays.length > 1 ? '${d.index + 1}. $label' : label;
       }
       final base = d.deviceName.trim().isNotEmpty
@@ -1150,7 +1152,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       return displays.length > 1 ? '${d.index + 1}. $base' : base;
     }
 
-    Future<void> configureSessionVirtualDisplay() async {
+    Future<void> configureSessionVirtualDisplay({bool exclusive = false}) async {
       final vd = _session.sessionVirtualDisplay;
       if (!_session.canUseSessionVirtualDisplay || vd == null) return;
       if (!vd.ready) {
@@ -1161,18 +1163,21 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       if (_session.pointerCaptureActive) {
         unawaited(_session.togglePointerCapture());
       }
+      final request = _session.request;
       final result = await showMacosSheet<({int width, int height, int refreshRate})>(
         context: context,
         barrierDismissible: true,
         builder: (_) => _SessionVirtualDisplaySheet(
           exists: vd.exists,
+          exclusive: exclusive,
           initialWidth: vd.exists ? vd.width : 1920,
           initialHeight: vd.exists ? vd.height : 1080,
           initialRefreshRate: vd.exists ? vd.refreshRate : 60,
         ),
       );
-      if (result == null || !mounted || _closing) return;
+      if (result == null || !mounted || _closing || request != _session.request) return;
       _session.requestSessionVirtualDisplay(
+        exclusive: exclusive,
         width: result.width,
         height: result.height,
         refreshRate: result.refreshRate,
@@ -1259,7 +1264,29 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
                 height: 9,
                 color: _fullScreen ? const Color(0x18193450) : null,
               ),
-            if (sessionVd != null)
+            if (_session.hasSuperScreen && sessionVd != null)
+              _submenu(
+                context.l10n.superScreen,
+                CupertinoIcons.desktopcomputer,
+                [
+                  _item(
+                    sessionVd.exclusive
+                        ? context.l10n.superScreenAdjust
+                        : context.l10n.superScreenStart,
+                    canUseSessionVd
+                        ? () => configureSessionVirtualDisplay(exclusive: true)
+                        : null,
+                  ),
+                  if (sessionVd.exclusive)
+                    _item(
+                      context.l10n.superScreenExit,
+                      _session.sessionVirtualDisplayPending
+                          ? null
+                          : () => _session.removeSessionVirtualDisplay(),
+                    ),
+                ],
+              ),
+            if (sessionVd != null && sessionVd.standardSupported && !sessionVd.exclusive)
               _submenu(
                 context.l10n.sessionVirtualDisplay,
                 CupertinoIcons.rectangle_on_rectangle,
@@ -1354,22 +1381,24 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
               ),
           ]),
         _submenu(context.l10n.quality, CupertinoIcons.slider_horizontal_3, [
-          _submenu(context.l10n.resolution, CupertinoIcons.rectangle_expand_vertical, [
-            for (final (w, h) in OsmiumConstants.resolutionPresets)
-              _item(
-                '$w×$h',
-                () => _settings(s.copyWith(desiredWidth: w, desiredHeight: h)),
-                selected: s.desiredHeight == h && s.desiredWidth == w,
-              ),
-          ]),
-          _submenu(context.l10n.frameRateLimit, CupertinoIcons.speedometer, [
-            for (final fps in OsmiumConstants.fpsPresets)
-              _item(
-                '$fps FPS',
-                () => _settings(s.copyWith(desiredFps: fps)),
-                selected: s.desiredFps == fps,
-              ),
-          ]),
+          if (sessionVd?.exclusive != true) ...[
+            _submenu(context.l10n.resolution, CupertinoIcons.rectangle_expand_vertical, [
+              for (final (w, h) in OsmiumConstants.resolutionPresets)
+                _item(
+                  '$w×$h',
+                  () => _settings(s.copyWith(desiredWidth: w, desiredHeight: h)),
+                  selected: s.desiredHeight == h && s.desiredWidth == w,
+                ),
+            ]),
+            _submenu(context.l10n.frameRateLimit, CupertinoIcons.speedometer, [
+              for (final fps in OsmiumConstants.fpsPresets)
+                _item(
+                  '$fps FPS',
+                  () => _settings(s.copyWith(desiredFps: fps)),
+                  selected: s.desiredFps == fps,
+                ),
+            ]),
+          ],
           if (!Platform.isLinux)
             _item(
               'HDR${status.hdr ? context.l10n.active : ''}',
@@ -2119,12 +2148,14 @@ class _DisplayTabState extends State<_DisplayTab> {
 class _SessionVirtualDisplaySheet extends StatefulWidget {
   const _SessionVirtualDisplaySheet({
     required this.exists,
+    required this.exclusive,
     required this.initialWidth,
     required this.initialHeight,
     required this.initialRefreshRate,
   });
 
   final bool exists;
+  final bool exclusive;
   final int initialWidth;
   final int initialHeight;
   final int initialRefreshRate;
@@ -2162,8 +2193,12 @@ class _SessionVirtualDisplaySheetState
     if (w == null ||
         h == null ||
         hz == null ||
-        !HostSessionVirtualDisplayDto.isValidMode(w, h, hz)) {
-      setState(() => _error = context.l10n.virtualDisplayInvalidMode);
+        !(widget.exclusive
+            ? HostSessionVirtualDisplayDto.isValidSuperMode(w, h, hz)
+            : HostSessionVirtualDisplayDto.isValidMode(w, h, hz))) {
+      setState(() => _error = widget.exclusive
+          ? context.l10n.superScreenInvalid
+          : context.l10n.virtualDisplayInvalidMode);
       return;
     }
     Navigator.pop(context, (width: w, height: h, refreshRate: hz));
@@ -2172,10 +2207,15 @@ class _SessionVirtualDisplaySheetState
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
+    final view = View.of(context);
+    final size = view.display.size;
+    final rate = view.display.refreshRate;
+    final local = (size.width.toInt() & ~1, size.height.toInt() & ~1,
+        rate.isFinite && rate >= 30 ? rate.round().clamp(30, 240) : 60);
     return OsmiumSheet(
-      title: widget.exists
-          ? l10n.configureVirtualDisplay
-          : l10n.createVirtualDisplay,
+      title: widget.exclusive
+          ? (widget.exists ? l10n.superScreenAdjust : l10n.superScreenStart)
+          : (widget.exists ? l10n.configureVirtualDisplay : l10n.createVirtualDisplay),
       width: 440,
       actions: [
         OsmiumButton(
@@ -2194,13 +2234,40 @@ class _SessionVirtualDisplaySheetState
         spacing: 10,
         children: [
           OsmiumText(
-            l10n.virtualDisplayLimits,
+            widget.exclusive ? l10n.superScreenHint : l10n.virtualDisplayLimits,
             style: TextStyle(
               fontSize: 12.5,
               color: OsmiumMacTheme.secondaryText(context),
             ),
           ),
-          if (widget.exists)
+          if (widget.exclusive)
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final mode in {
+                  if (HostSessionVirtualDisplayDto.isValidMode(local.$1, local.$2, local.$3)) local,
+                  (1920, 1080, 60),
+                  (1920, 1080, 120),
+                  (2560, 1440, 180),
+                  (3840, 2160, 144),
+                })
+                  OsmiumButton(
+                    secondary: true,
+                    onPressed: () {
+                      final limit = HostSessionVirtualDisplayDto.maxPixelsPerSecond ~/ (mode.$1 * mode.$2);
+                      _widthCtrl.text = mode.$1.toString();
+                      _heightCtrl.text = mode.$2.toString();
+                      _refreshCtrl.text = mode.$3.clamp(30, limit).toString();
+                      setState(() => _error = null);
+                    },
+                    child: OsmiumText(mode == local
+                        ? l10n.superScreenLocal
+                        : '${mode.$2}p ${mode.$3} Hz'),
+                  ),
+              ],
+            ),
+          if (widget.exists && !widget.exclusive)
             OsmiumText(
               l10n.virtualDisplayAdjustHint,
               style: const TextStyle(

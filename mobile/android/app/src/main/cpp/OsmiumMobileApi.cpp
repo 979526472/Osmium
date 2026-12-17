@@ -2073,7 +2073,7 @@ extern "C"
         return OsmiumMobile_SetHostDisplaySetting(session, displayToken, displayIndex, 1, scale);
     }
 
-    int32_t OsmiumMobile_SetSessionVirtualDisplay(
+    static int32_t SendVirtualDisplayRequest(osmium::proto::AppPacketType type,
         void* session,
         uint32_t requestId,
         int32_t width,
@@ -2089,11 +2089,22 @@ extern "C"
         pkt.width = width;
         pkt.height = height;
         pkt.refreshRate = refreshRate;
-        ctx->SendMustExecuteAction(
-            osmium::proto::AppPacketType::ControlSessionVirtualDisplay,
-            &pkt,
-            sizeof(pkt));
+        ctx->SendMustExecuteAction(type, &pkt, sizeof(pkt));
         return 1;
+    }
+
+    int32_t OsmiumMobile_SetSessionVirtualDisplay(
+        void* session, uint32_t requestId, int32_t width, int32_t height, int32_t refreshRate)
+    {
+        return SendVirtualDisplayRequest(osmium::proto::AppPacketType::ControlSessionVirtualDisplay,
+                                         session, requestId, width, height, refreshRate);
+    }
+
+    int32_t OsmiumMobile_SetSuperScreen(
+        void* session, uint32_t requestId, int32_t width, int32_t height, int32_t refreshRate)
+    {
+        return SendVirtualDisplayRequest(osmium::proto::AppPacketType::ControlSuperScreen,
+                                         session, requestId, width, height, refreshRate);
     }
 
     void OsmiumMobile_UpdateVideoParams(

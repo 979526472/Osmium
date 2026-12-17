@@ -927,6 +927,14 @@
   <data name="Conn_VerifyingRelay" xml:space="preserve"><value>Cloud relay active, verifying access code...</value></data>
   <data name="Session_ControlCenter" xml:space="preserve"><value>Control Center</value></data>
   <data name="Session_MenuDisplay" xml:space="preserve"><value>Display</value></data>
+  <data name="Session_SuperScreenInvalid" xml:space="preserve"><value>Use even sizes of 320-3840 px, up to 2160 on the short side. Use 30-240 Hz within the 4K 144 Hz pixel rate.</value></data>
+  <data name="Session_SuperScreen" xml:space="preserve"><value>Super Screen</value></data>
+  <data name="Session_SuperScreenStart" xml:space="preserve"><value>Enable Super Screen</value></data>
+  <data name="Session_SuperScreenAdjust" xml:space="preserve"><value>Adjust Super Screen</value></data>
+  <data name="Session_SuperScreenExit" xml:space="preserve"><value>Exit Super Screen</value></data>
+  <data name="Session_SuperScreenHint" xml:space="preserve"><value>Only the virtual display stays on. The remote PC screens may briefly light up when changing modes. Exiting or disconnecting restores the layout. Same account only. Choose 30-240 Hz, up to 144 Hz at 4K.</value></data>
+  <data name="Session_SuperScreenLocal" xml:space="preserve"><value>This screen</value></data>
+  <data name="Session_SuperScreenPreset" xml:space="preserve"><value>Choose a preset or customize below</value></data>
   <data name="Session_VirtualDisplay" xml:space="preserve"><value>Virtual screen</value></data>
   <data name="Session_CreateVirtualDisplay" xml:space="preserve"><value>Create virtual screen</value></data>
   <data name="Session_ConfigureVirtualDisplay" xml:space="preserve"><value>Adjust virtual screen</value></data>

@@ -10,6 +10,60 @@ class AppLocalizationsZh extends AppLocalizations {
   AppLocalizationsZh([String locale = 'zh']) : super(locale);
 
   @override
+  String get superScreen => '超级屏';
+
+  @override
+  String get superScreenStart => '开启超级屏';
+
+  @override
+  String get superScreenAdjust => '调整超级屏';
+
+  @override
+  String get superScreenExit => '退出超级屏';
+
+  @override
+  String get superScreenHint => '开启后仅使用虚拟屏，被控电脑的实体屏将黑屏。调整规格时可能短暂亮屏，退出或断开后恢复原布局。仅限同账号。支持30-240 Hz，4K最高144 Hz。';
+
+  @override
+  String get superScreenLocal => '本机屏幕';
+
+  @override
+  String get superScreenPreset => '选择预设或在下方自定义';
+
+  @override
+  String get superScreenInvalid => '请输入320-3840之间的偶数像素，短边最多2160。刷新率为30-240 Hz，总像素速率最高为4K 144 Hz。';
+
+  @override
+  String get superScreenWidth => '宽度';
+
+  @override
+  String get superScreenHeight => '高度';
+
+  @override
+  String get superScreenHz => '刷新率';
+
+  @override
+  String get superScreenDriver => '请先在被控电脑的设置中安装虚拟显示器驱动';
+
+  @override
+  String get superScreenPending => '正在切换屏幕…';
+
+  @override
+  String get superScreenReady => '超级屏已开启';
+
+  @override
+  String get superScreenRemoved => '已恢复原屏幕';
+
+  @override
+  String get superScreenFailed => '超级屏切换失败，请检查被控电脑的显示设置';
+
+  @override
+  String get superScreenRestricted => '仅限同账号，请先解锁被控电脑并退出其他虚拟屏模式';
+
+  @override
+  String get superScreenTimeout => '被控电脑尚未确认，请查看屏幕状态';
+
+  @override
   String get appTitle => 'Osmium';
 
   @override

@@ -491,7 +491,11 @@ class SessionSliderRow extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 4,
             children: [
               Text(
                 label,
@@ -502,7 +506,6 @@ class SessionSliderRow extends StatelessWidget {
                   color: Colors.white.withValues(alpha: 0.90),
                 ),
               ),
-              const Spacer(),
               Text(
                 valueText,
                 style: OsmiumTheme.monoStyle(

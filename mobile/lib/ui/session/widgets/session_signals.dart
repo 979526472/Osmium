@@ -168,6 +168,9 @@ class SessionSignals {
       nextHost.displays.length,
       _controller.hostDisplayScale,
       _controller.canChangeHostDisplayScale,
+      _controller.superScreen,
+      _controller.superScreenPending,
+      _controller.canChangeSuperScreen,
       nextHost.allowPrivacyScreen,
       nextHost.privacyScreenActive,
       nextHost.requiresSecureDesktopInput,
@@ -195,6 +198,9 @@ class SessionSignals {
     int,
     int,
     HostDisplayScaleDto?,
+    bool,
+    HostSessionVirtualDisplayDto?,
+    bool,
     bool,
     bool,
     bool,
@@ -276,5 +282,6 @@ class SessionSignals {
           a.touchTap == b.touchTap &&
           a.mouseClick == b.mouseClick &&
           a.displays.length == b.displays.length &&
+          a.sessionVirtualDisplay == b.sessionVirtualDisplay &&
           a.mouseMode == b.mouseMode);
 }

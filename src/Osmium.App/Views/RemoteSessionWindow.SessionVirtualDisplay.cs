@@ -1,3 +1,4 @@
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Osmium.App.Services;
@@ -20,18 +21,40 @@ public sealed partial class RemoteSessionWindow
         status.SessionVirtualDisplay is { Index: >= 0 } display && display.Index == status.ActiveDisplayIndex
             ? display : null;
 
-    private bool CanUseSessionVirtualDisplay =>
+    private bool IsSuperScreenOwner =>
+        !_launchArgs.IsLan && _launchArgs.Encrypted && !string.IsNullOrWhiteSpace(_launchArgs.LockPinOwner) &&
+        App.Engine.AccountService.IsLoggedIn && !App.Engine.AccountService.IsLocked &&
+        App.Engine.AccountService.CurrentUserId == _launchArgs.LockPinOwner;
+
+    private bool CanRequestVirtualDisplay(bool exclusive, bool remove = false) =>
         !IsViewOnly && !_isClosed && !_remoteSessionEnded && _clientHandle != IntPtr.Zero &&
-        _hostStatus.SessionVirtualDisplay != null && !_hostStatus.RequiresSecureDesktopInput &&
+        _hostStatus.SessionVirtualDisplay is { } display &&
+        (exclusive ? display.SuperSupported && IsSuperScreenOwner : display.StandardSupported) &&
+        (display.Width == 0 ? !remove : display.Exclusive == exclusive) &&
+        (!_hostStatus.RequiresSecureDesktopInput || (remove && exclusive)) &&
         _pendingVirtualDisplayRequest == 0;
 
     private void SyncSessionVirtualDisplayMenu()
     {
         var display = IsViewOnly ? null : _hostStatus.SessionVirtualDisplay;
         bool exists = display is { Width: > 0 };
-        MenuSubSessionVirtualDisplay.Visibility = display == null ? Visibility.Collapsed : Visibility.Visible;
+        bool active = display?.Exclusive == true;
+        MenuSubFps.IsEnabled = !active;
+        MenuSubResolution.IsEnabled = !active;
+        MenuSubSuperScreen.Visibility = display?.SuperSupported == true && IsSuperScreenOwner
+            ? Visibility.Visible : Visibility.Collapsed;
+        MenuSubSuperScreen.Text = LocalizationService.GetString("Session_SuperScreen");
+        ConfigureSuperScreenItem.Text = LocalizationService.GetString(active
+            ? "Session_SuperScreenAdjust" : "Session_SuperScreenStart");
+        ConfigureSuperScreenItem.IsEnabled = !_virtualDisplayDialogOpen && CanRequestVirtualDisplay(true);
+        ExitSuperScreenItem.Text = LocalizationService.GetString("Session_SuperScreenExit");
+        ExitSuperScreenItem.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+        ExitSuperScreenItem.IsEnabled = !_virtualDisplayDialogOpen && CanRequestVirtualDisplay(true, true);
+        MenuSubSuperScreen.IsEnabled = ConfigureSuperScreenItem.IsEnabled || ExitSuperScreenItem.IsEnabled;
+        MenuSubSessionVirtualDisplay.Visibility = display?.StandardSupported == true && !active
+            ? Visibility.Visible : Visibility.Collapsed;
         MenuSubSessionVirtualDisplay.Text = LocalizationService.GetString("Session_VirtualDisplay");
-        MenuSubSessionVirtualDisplay.IsEnabled = CanUseSessionVirtualDisplay && !_virtualDisplayDialogOpen;
+        MenuSubSessionVirtualDisplay.IsEnabled = CanRequestVirtualDisplay(false) && !_virtualDisplayDialogOpen;
         ConfigureSessionVirtualDisplayItem.Text = LocalizationService.GetString(exists
             ? "Session_ConfigureVirtualDisplay" : "Session_CreateVirtualDisplay");
         RemoveSessionVirtualDisplayItem.Text = LocalizationService.GetString("Session_RemoveVirtualDisplay");
@@ -40,7 +63,8 @@ public sealed partial class RemoteSessionWindow
 
     private async void ConfigureSessionVirtualDisplay_Click(object sender, RoutedEventArgs e)
     {
-        if (!CanUseSessionVirtualDisplay || _virtualDisplayDialogOpen ||
+        bool exclusive = ReferenceEquals(sender, ConfigureSuperScreenItem);
+        if (!CanRequestVirtualDisplay(exclusive) || _virtualDisplayDialogOpen ||
             RootSessionGrid.XamlRoot == null || _hostStatus.SessionVirtualDisplay is not { } display) return;
         if (!display.Ready)
         {
@@ -56,10 +80,41 @@ public sealed partial class RemoteSessionWindow
         var content = new StackPanel { Spacing = 8 };
         content.Children.Add(new TextBlock
         {
-            Text = LocalizationService.GetString("Session_VirtualDisplayLimits"),
+            Text = LocalizationService.GetString(exclusive ? "Session_SuperScreenHint" : "Session_VirtualDisplayLimits"),
             TextWrapping = TextWrapping.Wrap
         });
-        if (exists)
+        if (exclusive)
+        {
+            var presets = new ComboBox
+            {
+                PlaceholderText = LocalizationService.GetString("Session_SuperScreenPreset"),
+                HorizontalAlignment = HorizontalAlignment.Stretch
+            };
+            void AddMode(int w, int h, int hz, string prefix = "")
+            {
+                if (!IsValidVirtualDisplayMode(w, h, hz)) return;
+                hz = Math.Min(hz, 3840 * 2160 * 144 / (w * h));
+                presets.Items.Add(new ComboBoxItem { Content = $"{prefix}{w}×{h} - {hz} Hz", Tag = (w, h, hz) });
+            }
+            if (_appWindow != null && DisplayArea.GetFromWindowId(_appWindow.Id, DisplayAreaFallback.Nearest) is { } area)
+            {
+                int hz = GetSessionMonitorRefreshRate();
+                AddMode(area.OuterBounds.Width, area.OuterBounds.Height, hz < 30 ? 60 : Math.Min(240, hz),
+                    LocalizationService.GetString("Session_SuperScreenLocal") + " - ");
+            }
+            AddMode(1920, 1080, 60);
+            AddMode(1920, 1080, 120);
+            AddMode(2560, 1440, 180);
+            AddMode(3840, 2160, 144);
+            presets.SelectionChanged += (_, _) =>
+            {
+                if (presets.SelectedItem is ComboBoxItem { Tag: ValueTuple<int, int, int> mode })
+                    (width.Value, height.Value, refresh.Value) = mode;
+                presets.SelectedIndex = -1;
+            };
+            content.Children.Add(presets);
+        }
+        else if (exists)
         {
             content.Children.Add(new TextBlock
             {
@@ -76,16 +131,17 @@ public sealed partial class RemoteSessionWindow
         {
             XamlRoot = RootSessionGrid.XamlRoot,
             RequestedTheme = RootSessionGrid.ActualTheme,
-            Title = ConfigureSessionVirtualDisplayItem.Text,
-            Content = content,
+            Title = exclusive ? ConfigureSuperScreenItem.Text : ConfigureSessionVirtualDisplayItem.Text,
+            Content = new ScrollViewer { Content = content, MaxHeight = Math.Max(160, RootSessionGrid.ActualHeight - 220) },
             PrimaryButtonText = LocalizationService.GetString("Dialog_Ok"),
             CloseButtonText = LocalizationService.GetString("Dialog_Cancel"),
             DefaultButton = ContentDialogButton.Primary
         };
         dialog.PrimaryButtonClick += (_, args) =>
         {
-            args.Cancel = !IsValidVirtualDisplayMode(width.Value, height.Value, refresh.Value);
-            validation.Message = LocalizationService.GetString("Session_VirtualDisplayInvalidMode");
+            args.Cancel = !IsValidVirtualDisplayMode(width.Value, height.Value, refresh.Value) ||
+                (exclusive && width.Value * height.Value * refresh.Value > 3840 * 2160 * 144);
+            validation.Message = LocalizationService.GetString(exclusive ? "Session_SuperScreenInvalid" : "Session_VirtualDisplayInvalidMode");
             validation.IsOpen = args.Cancel;
         };
 
@@ -97,9 +153,9 @@ public sealed partial class RemoteSessionWindow
         SyncKeyboardHookAndCursorCapture();
         try
         {
-            if (await dialog.ShowAsync() == ContentDialogResult.Primary && CanUseSessionVirtualDisplay)
+            if (await dialog.ShowAsync() == ContentDialogResult.Primary && CanRequestVirtualDisplay(exclusive))
             {
-                SendSessionVirtualDisplayRequest((int)width.Value, (int)height.Value, (int)refresh.Value);
+                SendSessionVirtualDisplayRequest((int)width.Value, (int)height.Value, (int)refresh.Value, exclusive);
             }
         }
         catch (Exception ex)
@@ -135,11 +191,12 @@ public sealed partial class RemoteSessionWindow
 
     private void RemoveSessionVirtualDisplay_Click(object sender, RoutedEventArgs e)
     {
-        if (CanUseSessionVirtualDisplay && _hostStatus.SessionVirtualDisplay is { Width: > 0 })
-            SendSessionVirtualDisplayRequest(0, 0, 0);
+        bool exclusive = ReferenceEquals(sender, ExitSuperScreenItem);
+        if (CanRequestVirtualDisplay(exclusive, true))
+            SendSessionVirtualDisplayRequest(0, 0, 0, exclusive);
     }
 
-    private void SendSessionVirtualDisplayRequest(int width, int height, int refresh)
+    private void SendSessionVirtualDisplayRequest(int width, int height, int refresh, bool exclusive)
     {
         if (width > 0 && _hostStatus.SessionVirtualDisplay is not { Ready: true })
         {
@@ -150,7 +207,15 @@ public sealed partial class RemoteSessionWindow
         if (request == 0) request = ++_nextVirtualDisplayRequest;
         try
         {
-            NativeMethods.Osmium_ClientSetSessionVirtualDisplay(_clientHandle, request, width, height, refresh);
+            if (exclusive)
+            {
+                if (NativeMethods.Osmium_ClientSetSuperScreen(_clientHandle, request, width, height, refresh) == 0)
+                {
+                    ShowTopToast(LocalizationService.GetString("Session_VirtualDisplayFailed"));
+                    return;
+                }
+            }
+            else NativeMethods.Osmium_ClientSetSessionVirtualDisplay(_clientHandle, request, width, height, refresh);
         }
         catch (EntryPointNotFoundException)
         {
@@ -181,7 +246,7 @@ public sealed partial class RemoteSessionWindow
                 };
                 status.Displays.Add(entry);
             }
-            entry.DeviceName = LocalizationService.GetString("Session_VirtualDisplay");
+            entry.DeviceName = LocalizationService.GetString(display.Exclusive ? "Session_SuperScreen" : "Session_VirtualDisplay");
         }
 
         bool streamFailed = display?.StreamFailed == true && _hostStatus.SessionVirtualDisplay?.StreamFailed != true;

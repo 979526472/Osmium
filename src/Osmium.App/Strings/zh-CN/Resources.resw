@@ -927,6 +927,14 @@
   <data name="Conn_VerifyingRelay" xml:space="preserve"><value>云端中继通道已建立，正在校验访问凭证...</value></data>
   <data name="Session_ControlCenter" xml:space="preserve"><value>控制中心</value></data>
   <data name="Session_MenuDisplay" xml:space="preserve"><value>显示器</value></data>
+  <data name="Session_SuperScreenInvalid" xml:space="preserve"><value>请输入320-3840之间的偶数像素，短边最多2160。刷新率为30-240 Hz，总像素速率最高为4K 144 Hz。</value></data>
+  <data name="Session_SuperScreen" xml:space="preserve"><value>超级屏</value></data>
+  <data name="Session_SuperScreenStart" xml:space="preserve"><value>开启超级屏</value></data>
+  <data name="Session_SuperScreenAdjust" xml:space="preserve"><value>调整超级屏</value></data>
+  <data name="Session_SuperScreenExit" xml:space="preserve"><value>退出超级屏</value></data>
+  <data name="Session_SuperScreenHint" xml:space="preserve"><value>开启后仅使用虚拟屏，被控电脑的实体屏将黑屏。调整规格时可能短暂亮屏，退出或断开后恢复原布局。仅限同账号。支持30-240 Hz，4K最高144 Hz。</value></data>
+  <data name="Session_SuperScreenLocal" xml:space="preserve"><value>本机屏幕</value></data>
+  <data name="Session_SuperScreenPreset" xml:space="preserve"><value>选择预设或在下方自定义</value></data>
   <data name="Session_VirtualDisplay" xml:space="preserve"><value>虚拟屏幕</value></data>
   <data name="Session_CreateVirtualDisplay" xml:space="preserve"><value>创建虚拟屏幕</value></data>
   <data name="Session_ConfigureVirtualDisplay" xml:space="preserve"><value>调整虚拟屏幕</value></data>

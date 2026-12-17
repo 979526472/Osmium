@@ -1,6 +1,10 @@
 import 'dart:typed_data';
 import 'dart:ui' show Rect;
 
+import 'package:osmium_network/session_virtual_display.dart';
+
+export 'package:osmium_network/session_virtual_display.dart';
+
 class HostDisplayDto {
   const HostDisplayDto({
     required this.index,
@@ -128,6 +132,7 @@ class HostSessionStatusDto {
     this.lastAction = '',
     this.lastActionSeq = 0,
     this.displays = const [],
+    this.sessionVirtualDisplay,
   });
 
   final int activeDisplayIndex;
@@ -165,6 +170,7 @@ class HostSessionStatusDto {
   final String lastAction;
   final int lastActionSeq;
   final List<HostDisplayDto> displays;
+  final HostSessionVirtualDisplayDto? sessionVirtualDisplay;
 
   factory HostSessionStatusDto.fromJson(Map<String, dynamic> json) {
     final rawDisplays = json['displays'];
@@ -251,6 +257,9 @@ class HostSessionStatusDto {
       lastAction: (json['lastAction'] ?? '').toString(),
       lastActionSeq: (json['lastActionSeq'] as num?)?.toInt() ?? 0,
       displays: displays,
+      sessionVirtualDisplay: HostSessionVirtualDisplayDto.fromJson(
+        json['sessionVirtualDisplay'],
+      ),
     );
   }
 }

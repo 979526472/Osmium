@@ -611,7 +611,7 @@ namespace osmium
 
     bool VirtualDisplayManager::PlugDisplayLocked(
         int width, int height, int refreshHz, int physicalWidthMm, int physicalHeightMm,
-        OsmiumVirtualDisplayInfo& outInfo, DisplayRecovery* recovery)
+        OsmiumVirtualDisplayInfo& outInfo, DisplayRecovery* recovery, bool exclusive)
     {
         memset(&outInfo, 0, sizeof(outInfo));
         if (!IsWindowsBuildAtLeast(kVirtualDisplayMinimumBuild)) return false;
@@ -657,7 +657,7 @@ namespace osmium
         LUID adapterLuid{};
         adapterLuid.LowPart = resp.adapterLuidLow;
         adapterLuid.HighPart = resp.adapterLuidHigh;
-        if (recovery && !recovery->Arm({adapterLuid, resp.targetId, resp.slotId}))
+        if (recovery && !recovery->Arm({adapterLuid, resp.targetId, resp.slotId, exclusive}))
         {
             UnplugDisplayLocked(resp.slotId, true);
             return false;
@@ -833,11 +833,15 @@ namespace osmium
         DisplayRecovery::Target target{};
         DWORD count = 0;
         if (!ReadFile(pipe, &target, sizeof(target), &count, nullptr) || count != sizeof(target)) return 0;
+        if (target.slot == UINT32_MAX) return 0;
         if (target.slot >= OSMIUM_VDD_MAX_MONITORS || (*before & (1U << target.slot)) ||
             FindTarget(original, target.adapter, target.id) != original.paths.end()) return 3;
-        BYTE done = 0;
-        if (ReadFile(pipe, &done, sizeof(done), &count, nullptr) && count == 1 && done == 1) return 0;
+        DisplayRecovery::Target done{};
+        if (ReadFile(pipe, &done, sizeof(done), &count, nullptr) &&
+            count == sizeof(done) && done.slot == UINT32_MAX) return 0;
         if (WaitForSingleObject(owner, 5000) != WAIT_OBJECT_0) return 4;
+        const bool exclusive = target.exclusive;
+        if (exclusive) RestoreTopology(original);
 
         for (int attempt = 0; attempt < 20; ++attempt)
         {
@@ -853,6 +857,8 @@ namespace osmium
                     continue;
                 }
                 Sleep(350);
+                if (exclusive && !RestoreTopology(original))
+                    SetDisplayConfig(0, nullptr, 0, nullptr, SDC_APPLY | SDC_USE_DATABASE_CURRENT);
                 if (ReadTopology(QDC_ONLY_ACTIVE_PATHS, current) && current.paths.size() == original.paths.size() &&
                     std::all_of(original.paths.begin(), original.paths.end(), [&](const auto& path)
                     {
@@ -895,6 +901,36 @@ namespace osmium
         return {};
     }
 
+    bool VirtualDisplayManager::IsExclusiveOutput(uint32_t slotId)
+    {
+        const auto target = GetTarget(slotId);
+        VirtualDisplayTopology current;
+        return target && ReadTopology(QDC_ONLY_ACTIVE_PATHS, current) && current.paths.size() == 1 &&
+               MatchesTarget(current.paths.front(), target->adapterId, target->id);
+    }
+
+    bool VirtualDisplayManager::TryExclusiveMode(int width, int height, int refreshHz, OsmiumVirtualDisplayInfo& info)
+    {
+        std::lock_guard lock(m_TopologyMutex);
+        if (!m_HostDisplayLease || m_HostDisplayLease->behavior != HostDisplayBehavior::Only ||
+            m_HostDisplayLease->slotId != info.slotId || !IsExclusiveOutput(info.slotId)) return false;
+        const auto target = GetTarget(info.slotId);
+        std::wstring name;
+        if (!target || !FindActiveTargetGdiName(target->adapterId, target->id, name)) return false;
+
+        DEVMODEW mode{};
+        mode.dmSize = sizeof(mode);
+        for (DWORD i = 0; EnumDisplaySettingsExW(name.c_str(), i, &mode, 0); ++i)
+        {
+            if (mode.dmPelsWidth != static_cast<DWORD>(width) || mode.dmPelsHeight != static_cast<DWORD>(height) ||
+                mode.dmDisplayFrequency != static_cast<DWORD>(refreshHz)) continue;
+            EnsureDisplayModeMatches(name, width, height, refreshHz);
+            return ReadDisplayInfo(name, 0, info) && info.width == width && info.height == height &&
+                   info.refreshRate == refreshHz && IsExclusiveOutput(info.slotId);
+        }
+        return false;
+    }
+
     bool VirtualDisplayManager::BeginHostDisplayBehavior(
         HostDisplayBehavior behavior, int width, int height, int refreshHz, OsmiumVirtualDisplayInfo& outInfo,
         DisplayRecovery* recovery)
@@ -904,6 +940,11 @@ namespace osmium
             return false;
         std::lock_guard<std::mutex> topologyLock(m_TopologyMutex);
         if (m_HostDisplayLease) return false;
+        if (recovery && behavior == HostDisplayBehavior::Only)
+        {
+            uint32_t active = 0;
+            if (!IsDriverReady(&active) || active != 0) return false;
+        }
 
         VirtualDisplayTopology before;
         if (!ReadTopology(QDC_ONLY_ACTIVE_PATHS, before)) return false;
@@ -922,7 +963,7 @@ namespace osmium
         }
 
         if (!PlugDisplayLocked(width > 0 ? width : 1920, height > 0 ? height : 1080,
-                               refreshHz, 0, 0, outInfo, recovery))
+                               refreshHz, 0, 0, outInfo, recovery, behavior == HostDisplayBehavior::Only))
         {
             RestoreTopology(before);
             return false;
@@ -994,7 +1035,7 @@ namespace osmium
         if (ReadTopology(QDC_ONLY_ACTIVE_PATHS, active))
         {
             const auto leased = GetTarget(slotId);
-            if (leased && leased->mirrored)
+            if (leased && leased->mirrored && m_HostDisplayLease->behavior != HostDisplayBehavior::Only)
             {
                 const bool sameOutputs = active.paths.size() == before.paths.size() + 1 &&
                     FindTarget(active, leased->adapterId, leased->id) != active.paths.end() &&

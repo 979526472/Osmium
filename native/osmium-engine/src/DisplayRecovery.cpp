@@ -95,7 +95,7 @@ namespace osmium
     {
         if (m_Pipe)
         {
-            const BYTE done = 1;
+            const Target done{{}, 0, UINT32_MAX};
             DWORD sent = 0;
             WriteFile(m_Pipe, &done, sizeof(done), &sent, nullptr);
             CloseHandle(m_Pipe);

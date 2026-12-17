@@ -126,6 +126,9 @@ public enum SessionVirtualDisplayResult
 
 public sealed class HostSessionVirtualDisplayDto
 {
+    [JsonPropertyName("superSupported")] public bool SuperSupported { get; set; }
+    [JsonPropertyName("exclusive")] public bool Exclusive { get; set; }
+    [JsonPropertyName("standardSupported")] public bool StandardSupported { get; set; } = true;
     [JsonPropertyName("ready")] public bool Ready { get; set; }
     [JsonPropertyName("requestId")] public uint RequestId { get; set; }
     [JsonPropertyName("result")] public SessionVirtualDisplayResult Result { get; set; }

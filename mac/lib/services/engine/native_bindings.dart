@@ -852,6 +852,13 @@ class NativeBindings {
   late final void Function(Pointer<Void>, int) switchDisplay;
   late final int Function(Pointer<Void>, int, int, int, int)?
   setHostDisplaySetting;
+  late final int Function(Pointer<Void>, int, int, int, int)? setSuperScreen =
+      _lib.providesSymbol('OsmiumMobile_SetSuperScreen')
+      ? _lib.lookupFunction<
+          Int32 Function(Pointer<Void>, Uint32, Int32, Int32, Int32),
+          int Function(Pointer<Void>, int, int, int, int)
+        >('OsmiumMobile_SetSuperScreen')
+      : null;
   late final int Function(Pointer<Void>, int, int, int)? setHostDisplayScale;
   late final int Function(Pointer<Void>, int, int, int, int)?
   setSessionVirtualDisplay;
