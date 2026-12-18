@@ -2660,6 +2660,7 @@ namespace osmium::mobile
             std::lock_guard<std::mutex> kl(m_KcpMutex);
             m_KcpCtrl.reset();
             m_KcpAux.reset();
+            m_AuxChunkRoute = {};
             m_KcpDeliveredQueue.clear();
         }
     }
@@ -2823,7 +2824,10 @@ namespace osmium::mobile
                         {
                             return true;
                         }
-                        if (sess->Send(appMsg.data(), appMsg.size(), nowMs))
+                        const bool directChunk = conv == proto::kKcpConvAux &&
+                            m_EncryptionEnabled.load(std::memory_order_acquire) &&
+                            m_AuxChunkRoute.ShouldSendDirect(appMsg.data(), appMsg.size());
+                        if (!directChunk && sess->Send(appMsg.data(), appMsg.size(), nowMs))
                         {
                             sess->Flush(nowMs, outSegs, (conv == proto::kKcpConvAux) ? 24U : 0U);
                             sent = true;
