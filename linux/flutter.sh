@@ -48,6 +48,9 @@ for name in assets lib; do
 done
 if [[ -d "$shared/test" ]]; then
   ln -sfnT -- "$shared/test" "$project/test"
+  # The shared unattended service test reads the LaunchAgent plists and package scripts.
+  mkdir -p -- "$project/macos"
+  ln -sfnT -- "$shared/macos/packaging" "$project/macos/packaging"
 elif [[ -L "$project/test" ]]; then
   rm -- "$project/test"
 fi

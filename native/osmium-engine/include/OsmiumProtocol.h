@@ -647,6 +647,47 @@ namespace osmium::proto
     constexpr uint32_t kKcpConvAux = 2;
     constexpr uint32_t kKcpMtu = 1180;
 
+    // Wallpaper and raw clipboard chunks already have CRCs, ACKs and retransmission.
+    // Queuing their retries in KCP can delay the next clipboard start past its timeout.
+    // Track the two outgoing transfers under the transport's KCP lock.
+    class AuxChunkRoute
+    {
+    public:
+        bool ShouldSendDirect(const uint8_t* packet, size_t size)
+        {
+            constexpr uint8_t kStart = 10, kChunk = 12;
+            constexpr uint8_t kWallpaper = 4, kRawClipboard = 10;
+            constexpr size_t kChunkHeader = 13, kChunkPayload = 1160;
+            if (!packet || size < sizeof(AppPacketHeader) + 5 ||
+                packet[0] != static_cast<uint8_t>(AppPacketType::AuxData)) return false;
+
+            const auto* aux = packet + sizeof(AppPacketHeader);
+            const size_t len = size - sizeof(AppPacketHeader);
+            const uint32_t id = uint32_t(aux[1]) | (uint32_t(aux[2]) << 8) |
+                (uint32_t(aux[3]) << 16) | (uint32_t(aux[4]) << 24);
+            if (!id) return false;
+
+            if (aux[0] == kStart && len >= 24)
+            {
+                Track(wallpaper_, id, aux[5] == kWallpaper);
+                Track(clipboard_, id, aux[5] == kRawClipboard);
+            }
+            return aux[0] == kChunk && len > kChunkHeader && len <= kChunkHeader + kChunkPayload &&
+                (id == wallpaper_ || id == clipboard_);
+        }
+
+    private:
+        static void Track(uint32_t& current, uint32_t id, bool matches)
+        {
+            // Ignore late starts across sequence wrap and clear IDs reused by other types.
+            if (current == id) current = 0;
+            if (matches && (!current || id - current < 0x80000000u)) current = id;
+        }
+
+        uint32_t wallpaper_ = 0;
+        uint32_t clipboard_ = 0;
+    };
+
     inline uint32_t SelectKcpChannel(AppPacketType type, const void* payload, size_t len)
     {
         switch (type)

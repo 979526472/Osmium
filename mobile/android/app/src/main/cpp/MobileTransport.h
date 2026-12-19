@@ -331,6 +331,7 @@ namespace osmium::mobile
         bool m_KcpStop = false;
         std::unique_ptr<kcp::KcpSession> m_KcpCtrl;
         std::unique_ptr<kcp::KcpSession> m_KcpAux;
+        proto::AuxChunkRoute m_AuxChunkRoute;
         std::deque<std::vector<uint8_t>> m_KcpDeliveredQueue;
         std::thread m_KcpPumpThread;
 
