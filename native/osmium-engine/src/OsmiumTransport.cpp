@@ -3156,6 +3156,7 @@ namespace osmium
         {
             std::lock_guard<std::mutex> fnl(m_RelaySendMutex);
             m_RelayQueuePressure.store(false, std::memory_order_relaxed);
+            m_RelayFrameDrop.store(false, std::memory_order_relaxed);
             m_RelaySendFn = std::move(sendFn);
         }
         {
@@ -3665,7 +3666,10 @@ namespace osmium
             if (fn && !m_Closed.load(std::memory_order_acquire))
             {
                 const int result = fn(wireBuf, wireLen, dropGroupId);
-                if (result == 2) m_RelayQueuePressure.store(true, std::memory_order_relaxed);
+                constexpr int queuedAfterFrameDrop = 3;
+                if (result == queuedAfterFrameDrop) m_RelayFrameDrop.store(true, std::memory_order_relaxed);
+                if (result == 2 || result == queuedAfterFrameDrop)
+                    m_RelayQueuePressure.store(true, std::memory_order_relaxed);
                 return result != 0;
             }
             if (forceRelay || m_RelayMode.load(std::memory_order_acquire)) return false;

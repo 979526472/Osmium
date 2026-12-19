@@ -5,6 +5,7 @@ namespace Osmium.Core.Network;
 
 internal sealed class RelayVideoQueue
 {
+    private const int QueuedAfterFrameDrop = 3;
     private readonly record struct Chunk(byte[] Buffer, int Length, int Group, long QueuedAt);
 
     internal readonly record struct Stats(int Bytes, long PeakAgeMs, long Dropped, long Expired,
@@ -15,6 +16,7 @@ internal sealed class RelayVideoQueue
     private int _startedGroup;
     private int _lastDropped;
     private bool _needsKey;
+    private bool _dropPending;
     private long _peakAgeMs, _dropped, _expired, _evictedKeys;
 
     public int Enqueue(IntPtr source, int length, int group, long now, int byteLimit, int budgetMs)
@@ -45,6 +47,11 @@ internal sealed class RelayVideoQueue
             _chunks.Enqueue(new Chunk(rented, length, group, now));
             _bytes += length;
             if (key) _needsKey = false;
+            if (_dropPending)
+            {
+                _dropPending = false;
+                return QueuedAfterFrameDrop;
+            }
             return pressure ? 2 : 1;
         }
     }
@@ -83,6 +90,7 @@ internal sealed class RelayVideoQueue
     private int Reject(int group)
     {
         _needsKey = true;
+        _dropPending = true;
         if (_lastDropped != group) ++_dropped;
         _lastDropped = group;
         return 0;
@@ -90,6 +98,7 @@ internal sealed class RelayVideoQueue
 
     private void DropReferenceChain()
     {
+        _dropPending = true;
         do
         {
             int group = _chunks.Peek().Group;
@@ -123,6 +132,7 @@ internal sealed class RelayVideoQueue
             while (_chunks.TryDequeue(out var chunk)) ArrayPool<byte>.Shared.Return(chunk.Buffer);
             _bytes = _startedGroup = _lastDropped = 0;
             _needsKey = false;
+            _dropPending = false;
             _peakAgeMs = 0;
         }
     }

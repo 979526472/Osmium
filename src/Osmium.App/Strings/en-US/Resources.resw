@@ -208,6 +208,7 @@
   <data name="Set_FpsFollowHost" xml:space="preserve"><value>Follow host refresh rate</value></data>
   <data name="Session_TitlePacketLossFmt" xml:space="preserve"><value>{0:F2}% loss</value></data>
   <data name="Session_WeakNetworkNotice" xml:space="preserve"><value>Poor network connection. Audio and video may stutter, and input may be delayed.</value></data>
+  <data name="Session_BandwidthDropNotice" xml:space="preserve"><value>Frames dropped. Bandwidth may be limited.&#xA;Try lowering Video Bitrate in Control Center - Quality.</value></data>
   <data name="Session_AutomaticRelayFallback" xml:space="preserve"><value>Switch to relay during a session</value></data>
   <data name="Session_AutomaticRelayFallbackDesc" xml:space="preserve"><value>Switch automatically if a direct internet connection remains unusable. Relay can still be used if a new connection fails.</value></data>
   <data name="Session_UseRelay" xml:space="preserve"><value>Use relay</value></data>

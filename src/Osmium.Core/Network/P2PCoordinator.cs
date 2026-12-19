@@ -159,6 +159,7 @@ public sealed class HostSessionStatusDto
     [JsonPropertyName("systemDisplay")] public HostSystemDisplayDto? SystemDisplay { get; set; }
     [JsonPropertyName("keyboard")] public HostKeyboardStatusDto? Keyboard { get; set; }
     [JsonPropertyName("windowsFpsLimit")] public HostFpsLimitDto? WindowsFpsLimit { get; set; }
+    [JsonPropertyName("bandwidthDrop")] public bool BandwidthDrop { get; set; }
 
     [JsonPropertyName("transportRoute")]
     public int TransportRoute { get; set; }

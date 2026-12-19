@@ -442,8 +442,28 @@ public sealed partial class RemoteSessionWindow : Window
     private long _lastNetworkQualityTick;
     private double _networkBaselineRttMs;
 
+    private void ShowBandwidthNotice()
+    {
+        if (_isClosed || _remoteSessionEnded || _linkInterrupted || _weakNetworkDismissed ||
+            _bandwidthNoticeTimer.IsRunning || !App.Engine.SettingsService.Settings.ShowConnectionWarnings) return;
+        _poorNetworkSamples.Clear();
+        _weakNetwork = false;
+        WeakNetworkText.Text = LocalizationService.GetString("Session_BandwidthDropNotice");
+        WeakNetworkBanner.Visibility = Visibility.Visible;
+        _bandwidthNoticeTimer.Start();
+    }
+
+    private void HideBandwidthNotice()
+    {
+        _bandwidthNoticeTimer.Stop();
+        if (_isClosed) return;
+        WeakNetworkBanner.Visibility = Visibility.Collapsed;
+        WeakNetworkText.Text = LocalizationService.GetString("Session_WeakNetworkNotice");
+    }
+
     private void ObserveNetworkQuality(in OsmiumClientStats stats, long sampleTick, bool routeChanged)
     {
+        if ((routeChanged || _linkInterrupted) && _bandwidthNoticeTimer.IsRunning) HideBandwidthNotice();
         if (sampleTick <= _lastNetworkQualityTick) return;
         long sampleInterval = sampleTick - _lastNetworkQualityTick;
         if (routeChanged || _linkInterrupted || sampleInterval > NetworkSampleTimeoutMs)
@@ -472,6 +492,7 @@ public sealed partial class RemoteSessionWindow : Window
         while (_poorNetworkSamples.TryPeek(out long tick) && sampleTick - tick > NetworkWarningWindowMs)
             _poorNetworkSamples.Dequeue();
 
+        if (_hostStatus.BandwidthDrop || _bandwidthNoticeTimer.IsRunning) return;
         bool poorQuality = latencySpike || rttMs >= 150 || stats.PacketLossPercent >= 3.0 ||
             (rttMs >= 100 && stats.PacketLossPercent >= 2.0) || stats.LinkSilentMs >= 600;
         if (poorQuality)
@@ -823,6 +844,7 @@ public sealed partial class RemoteSessionWindow : Window
     private void DismissWeakNetwork_Click(object sender, RoutedEventArgs e)
     {
         _weakNetworkDismissed = true;
+        _bandwidthNoticeTimer.Stop();
         WeakNetworkBanner.Visibility = Visibility.Collapsed;
     }
 
@@ -875,9 +897,11 @@ public sealed partial class RemoteSessionWindow : Window
     {
         var s = _latestStats;
         ApplyOsdReadouts(ref s);
+        bool showWeakNetwork = _weakNetwork && !_hostStatus.BandwidthDrop &&
+            Environment.TickCount64 - _lastNetworkQualityTick <= NetworkSampleTimeoutMs;
         WeakNetworkBanner.Visibility = App.Engine.SettingsService.Settings.ShowConnectionWarnings &&
-            _weakNetwork && !_weakNetworkDismissed && !_remoteSessionEnded && !_linkInterrupted &&
-            Environment.TickCount64 - _lastNetworkQualityTick <= NetworkSampleTimeoutMs
+            (_bandwidthNoticeTimer.IsRunning || showWeakNetwork) && !_weakNetworkDismissed &&
+            !_remoteSessionEnded && !_linkInterrupted
             ? Visibility.Visible
             : Visibility.Collapsed;
         int route = s.TransportRoute > 0 ? s.TransportRoute : _launchArgs.TransportRoute;

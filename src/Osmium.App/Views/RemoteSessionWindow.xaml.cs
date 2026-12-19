@@ -107,6 +107,7 @@ public sealed partial class RemoteSessionWindow : Window
     private readonly DispatcherQueueTimer _uiTimer;
     private readonly DispatcherQueueTimer _gamepadTimer;
     private readonly DispatcherQueueTimer _toastHideTimer;
+    private readonly DispatcherQueueTimer _bandwidthNoticeTimer;
     private readonly DispatcherQueueTimer _fullscreenBarHideTimer;
 
     private IntPtr _hwnd;
@@ -297,6 +298,11 @@ public sealed partial class RemoteSessionWindow : Window
             _toastHideTimer.Stop();
             HideTopToastAnimated();
         };
+
+        _bandwidthNoticeTimer = DispatcherQueue.CreateTimer();
+        _bandwidthNoticeTimer.Interval = TimeSpan.FromSeconds(2);
+        _bandwidthNoticeTimer.IsRepeating = false;
+        _bandwidthNoticeTimer.Tick += (_, _) => HideBandwidthNotice();
 
         _fullscreenBarHideTimer = DispatcherQueue.CreateTimer();
         _fullscreenBarHideTimer.Interval = TimeSpan.FromMilliseconds(650);
@@ -961,7 +967,9 @@ public sealed partial class RemoteSessionWindow : Window
             bool virtualModeChanged = previousVirtual?.Width != currentVirtual?.Width ||
                                       previousVirtual?.Height != currentVirtual?.Height ||
                                       previousVirtual?.RefreshRate != currentVirtual?.RefreshRate;
+            bool newBandwidthDrop = dto.BandwidthDrop && !_hostStatus.BandwidthDrop;
             _hostStatus = dto;
+            if (newBandwidthDrop) ShowBandwidthNotice();
             ApplyLanClipboardPermissions(dto);
             if (nativeSizeChanged) RefreshRemoteCursorImage();
             UpdateLockPin();

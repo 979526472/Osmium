@@ -529,6 +529,7 @@ namespace
         std::atomic<bool> bitrateLimitChanged{false};
         std::atomic<int32_t> encoderBitrateKbps{0};
         std::atomic<int32_t> congestionLevel{0};
+        std::atomic<uint64_t> lastBandwidthDropMs{0};
         std::atomic<bool> stopFlag{false};
 
         struct CachedKeyFrame
@@ -599,6 +600,15 @@ namespace
         if (refreshDriver) ctx->driverCacheDirty.store(true, std::memory_order_release);
         ctx->statusDirty.store(true, std::memory_order_release);
         ctx->statusCv.notify_one();
+    }
+
+    constexpr uint64_t bandwidthRecoveryMs = 6000;
+
+    void RecordBandwidthDrop(HostSessionContext* ctx)
+    {
+        const auto nowMs = NowMillis();
+        const auto last = ctx->lastBandwidthDropMs.exchange(nowMs, std::memory_order_relaxed);
+        if (!last || nowMs - last >= bandwidthRecoveryMs) NotifyHostStatusDirty(ctx);
     }
 
     enum class SessionVirtualDisplayResult : int32_t
@@ -1308,6 +1318,9 @@ namespace
             destination += fields;
             used += fields.size();
         };
+        const auto dropMs = ctx->lastBandwidthDropMs.load(std::memory_order_relaxed);
+        if (dropMs && (dropMs > nowMs || nowMs - dropMs < bandwidthRecoveryMs))
+            append(json, ",\"bandwidthDrop\":true");
         if (!lastAct.empty())
             append(json, ",\"lastAction\":\"" + EscapeJson(lastAct.c_str()) +
                 "\",\"lastActionSeq\":" + std::to_string(lastActSeq));
@@ -3535,6 +3548,8 @@ namespace
                 relayGuard = {};
                 lastRelayPressureMs = 0;
                 ctx->transport->ConsumeRelayQueuePressure();
+                ctx->transport->ConsumeRelayFrameDrop();
+                ctx->lastBandwidthDropMs.store(0, std::memory_order_relaxed);
                 currentLossPermille = 0;
                 feedbackReadyMs = nowMs + (relayRoute ? relayFeedbackWarmupMs : directFeedbackWarmupMs);
                 cleanSinceMs = 0;
@@ -3671,6 +3686,7 @@ namespace
 
             const auto lastVideoSendFailureMs = pipeline.sender.lastFailureMs.load(std::memory_order_relaxed);
             if (relayRoute && ctx->transport->ConsumeRelayQueuePressure()) lastRelayPressureMs = nowMs;
+            if (relayRoute && ctx->transport->ConsumeRelayFrameDrop()) RecordBandwidthDrop(ctx);
             const bool sendPressure = (lastVideoSendFailureMs != 0 && nowMs >= lastVideoSendFailureMs &&
                 nowMs - lastVideoSendFailureMs < 600) ||
                 (relayRoute && lastRelayPressureMs && nowMs - lastRelayPressureMs < 400);
@@ -4278,6 +4294,7 @@ namespace
                 {
                     drainSkipFrames--;
                     skipForQueueDrain = true;
+                    if (capFrame.updated && (sendPressure || recentHeavyLoss)) RecordBandwidthDrop(ctx);
                 }
                 if (!skipForQueueDrain && !fixedFrameRate && !capFrame.updated &&
                     !ctx->Encoder().HasPendingForceKeyFrame() &&

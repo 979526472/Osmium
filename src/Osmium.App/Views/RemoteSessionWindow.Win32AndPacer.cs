@@ -390,6 +390,7 @@ public sealed partial class RemoteSessionWindow : Window
         _uiTimer.Stop();
         _gamepadTimer.Stop();
         _toastHideTimer.Stop();
+        _bandwidthNoticeTimer.Stop();
         _fullscreenBarHideTimer.Stop();
 
         StopMousePacer();
