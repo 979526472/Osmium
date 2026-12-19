@@ -15,6 +15,11 @@ namespace osmium
     
     inline constexpr std::size_t kVideoMaxQueuedFrames = 256;
 
+    constexpr std::uint64_t VideoReorderWaitMs(bool orderedRelay, std::uint64_t rttMs)
+    {
+        return orderedRelay ? 0 : std::clamp<std::uint64_t>(rttMs / 2 + 25, 25, 140);
+    }
+
     
     
     template <typename Frame>

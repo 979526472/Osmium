@@ -60,8 +60,7 @@ public sealed class CloudRelayTransport : IDisposable
     private readonly object _audioQueueLock = new();
     private readonly Queue<(byte[] Buf, int Len)> _audioQueue = new();
     private int _queuedAudioCount;
-    private readonly object _videoQueueLock = new();
-    private readonly Queue<(byte[] Buf, int Len, int GroupId, long QueuedAt)> _videoQueue = new();
+    private readonly RelayVideoQueue _videoQueue = new();
     private RelaySendWindow _sendWindow = new(Volatile.Read(ref s_maxSendWindowBytes));
     private bool _flowControl;
     private bool _isHost;
@@ -71,13 +70,9 @@ public sealed class CloudRelayTransport : IDisposable
     private long _receivedAtRouteStart;
     private readonly SemaphoreSlim _sendSignal = new(0, 1);
     private int _signalPending;
-    private int _queuedVideoBytes;
-    private int _droppedVideoGroupId;
     private int _disposed;
 
     private long _diagTxBytes;
-    private long _diagDropPFrames;
-    private long _diagEvictKeyframes;
     private long _diagRxBatches;
     private long _diagRxBytes;
     private long _diagRxOverflows;
@@ -691,7 +686,7 @@ public sealed class CloudRelayTransport : IDisposable
         }
 
 
-        bool pressure = false;
+        int result = 1;
         if (dropGroupId == 0)
         {
             byte[] rented = ArrayPool<byte>.Shared.Rent(length);
@@ -716,78 +711,13 @@ public sealed class CloudRelayTransport : IDisposable
         }
         else
         {
-            bool isKeyframe = dropGroupId <= -2;
-            if (!isKeyframe && dropGroupId == Volatile.Read(ref _droppedVideoGroupId))
-            {
-                return 0;
-            }
-
-            lock (_videoQueueLock)
-            {
-                if (!isKeyframe && dropGroupId == _droppedVideoGroupId)
-                {
-                    return 0;
-                }
-
-                int maxQueuedVideoBytes = Volatile.Read(ref s_maxQueuedVideoBytes);
-                int byteLimit = isKeyframe ? maxQueuedVideoBytes * 2 : maxQueuedVideoBytes;
-                while (_queuedVideoBytes + length > byteLimit && _videoQueue.Count > 0)
-                {
-                    pressure = true;
-                    int targetGroup = _videoQueue.Peek().GroupId;
-                    bool targetIsKeyframe = targetGroup <= -2;
-
-
-                    if (targetIsKeyframe && (!isKeyframe || targetGroup == dropGroupId))
-                    {
-                        if (!isKeyframe)
-                        {
-                            Volatile.Write(ref _droppedVideoGroupId, dropGroupId);
-                            return 0;
-                        }
-
-                        break;
-                    }
-
-                    if (!targetIsKeyframe)
-                    {
-                        Volatile.Write(ref _droppedVideoGroupId, targetGroup);
-                        Interlocked.Increment(ref _diagDropPFrames);
-                    }
-                    else
-                    {
-                        long ev = Interlocked.Increment(ref _diagEvictKeyframes);
-                        if (ev <= 5 || (ev % 20) == 0)
-                        {
-                            _log.Warn(
-                                $"CloudRelayTransport evicted queued keyframe group={targetGroup} for incoming group={dropGroupId} (evicts={ev}, queuedBytes={_queuedVideoBytes})");
-                        }
-                    }
-
-                    while (_videoQueue.Count > 0 && _videoQueue.Peek().GroupId == targetGroup)
-                    {
-                        var stale = _videoQueue.Dequeue();
-                        _queuedVideoBytes -= stale.Len;
-                        ArrayPool<byte>.Shared.Return(stale.Buf);
-                    }
-
-                    if (targetGroup == dropGroupId)
-                    {
-                        return 0;
-                    }
-                }
-
-                long now = Environment.TickCount64;
-                pressure |= _videoQueue.TryPeek(out var pending) && now - pending.QueuedAt >= _sendWindow.QueueBudgetMs * 2 / 3;
-                byte[] rentedVideo = ArrayPool<byte>.Shared.Rent(length);
-                Marshal.Copy(dataPtr, rentedVideo, 0, length);
-                _queuedVideoBytes += length;
-                _videoQueue.Enqueue((rentedVideo, length, dropGroupId, now));
-            }
+            result = _videoQueue.Enqueue(dataPtr, length, dropGroupId, Environment.TickCount64,
+                Volatile.Read(ref s_maxQueuedVideoBytes), _sendWindow.QueueBudgetMs);
+            if (result == 0) return 0;
         }
 
         SignalSendLoop();
-        return pressure ? 2 : 1;
+        return result;
     }
 
     private void SignalSendLoop()
@@ -828,38 +758,12 @@ public sealed class CloudRelayTransport : IDisposable
         return false;
     }
 
-    private bool TryDequeueVideoChunk(int available, out (byte[] Buf, int Len) item)
+    private bool TryDequeueVideoChunk(int offset, out (byte[] Buf, int Len) item)
     {
-        lock (_videoQueueLock)
-        {
-            while (_videoQueue.TryPeek(out var next))
-            {
-                if (next.GroupId > 0 && (next.GroupId == _droppedVideoGroupId ||
-                                         (Volatile.Read(ref _flowControl) &&
-                                          Environment.TickCount64 - next.QueuedAt > _sendWindow.QueueBudgetMs)))
-                {
-                    _videoQueue.Dequeue();
-                    _queuedVideoBytes -= next.Len;
-                    if (next.GroupId != _droppedVideoGroupId)
-                    {
-                        Volatile.Write(ref _droppedVideoGroupId, next.GroupId);
-                        Interlocked.Increment(ref _diagDropPFrames);
-                    }
-
-                    ArrayPool<byte>.Shared.Return(next.Buf);
-                    continue;
-                }
-
-                if (next.Len + 2 > available) break;
-                _videoQueue.Dequeue();
-                _queuedVideoBytes -= next.Len;
-                item = (next.Buf, next.Len);
-                return true;
-            }
-        }
-
-        item = default;
-        return false;
+        bool flow = _isHost && Volatile.Read(ref _flowControl);
+        int available = flow ? Math.Min(MaxBatchPayloadBytes, _sendWindow.Available) - offset : int.MaxValue;
+        return _videoQueue.TryDequeue(available, Environment.TickCount64, flow ? _sendWindow.QueueBudgetMs : 0,
+            out item);
     }
 
     private async Task SendLoopAsync(CancellationToken ct)
@@ -868,8 +772,8 @@ public sealed class CloudRelayTransport : IDisposable
 
         async Task SendBatchAsync(int length)
         {
-            _sendWindow.Sent(length);
             long start = Environment.TickCount64;
+            if (_isHost) _sendWindow.Sent(length, start);
             await _ws.SendAsync(new ArraySegment<byte>(batchBuf, 0, length), WebSocketMessageType.Binary, true, ct);
             Interlocked.Add(ref _diagTxBytes, length);
             Volatile.Write(ref _diagMaxSendMs,
@@ -950,9 +854,7 @@ public sealed class CloudRelayTransport : IDisposable
                     while (offset < MaxBatchPayloadBytes &&
                            _ctrlQueue.IsEmpty &&
                            Volatile.Read(ref _queuedAudioCount) == 0 &&
-                           TryDequeueVideoChunk(Volatile.Read(ref _flowControl) && _isHost
-                               ? Math.Min(MaxBatchPayloadBytes, _sendWindow.Available) - offset
-                               : int.MaxValue, out var vid))
+                           TryDequeueVideoChunk(offset, out var vid))
                     {
                         try
                         {
@@ -1140,7 +1042,7 @@ public sealed class CloudRelayTransport : IDisposable
         long received = Interlocked.Add(ref _diagRxBytes, bytes) - _receivedAtRouteStart;
         if (_isHost || !Volatile.Read(ref _flowControl)) return;
         long now = Environment.TickCount64;
-        if (now - _lastAckMs < 20 && received - _lastAckBytes < 32 * 1024) return;
+        if (now - _lastAckMs < 12 && received - _lastAckBytes < 16 * 1024) return;
         _lastAckMs = now;
         _lastAckBytes = received;
         Interlocked.Exchange(ref _pendingAckBytes, received);
@@ -1156,14 +1058,12 @@ public sealed class CloudRelayTransport : IDisposable
         long txBytes = Interlocked.Read(ref _diagTxBytes);
         long rxBytes = Interlocked.Read(ref _diagRxBytes);
         long rxBatches = Interlocked.Read(ref _diagRxBatches);
-        long dropP = Interlocked.Read(ref _diagDropPFrames);
-        long evictK = Interlocked.Read(ref _diagEvictKeyframes);
+        var video = _videoQueue.TakeStats();
         long ov = Interlocked.Read(ref _diagRxOverflows);
         long pushFails = Interlocked.Read(ref _diagPushFails);
         long maxSendMs = Interlocked.Exchange(ref _diagMaxSendMs, 0);
-        int qBytes = Volatile.Read(ref _queuedVideoBytes);
         _log.Info(
-            $"CloudRelay diag ({EndpointLabel}): txBytes={txBytes}, rxBytes={rxBytes} (batches={rxBatches}), qVidB={qBytes}, flow={Volatile.Read(ref _flowControl)}, inFlight={(_isHost && Volatile.Read(ref _flowControl) ? _sendWindow.InFlight : 0)}, maxSendMs={maxSendMs}, dropP={dropP}, evictKey={evictK}, rxOverflow={ov}, pushFail={pushFails}");
+            $"CloudRelay diag ({EndpointLabel}): txBytes={txBytes}, rxBytes={rxBytes} (batches={rxBatches}), qVidB={video.Bytes}, flow={Volatile.Read(ref _flowControl)}, inFlight={(_isHost && Volatile.Read(ref _flowControl) ? _sendWindow.InFlight : 0)}, maxSendMs={maxSendMs}, dropP={video.Dropped}, evictKey={video.EvictedKeys}, rxOverflow={ov}, pushFail={pushFails}, windowB={_sendWindow.Limit}, ackMs={_sendWindow.AckMs}, maxQueueMs={video.PeakAgeMs}, budgetMs={_sendWindow.QueueBudgetMs}, expired={video.Expired}, needKey={video.NeedsKey}");
     }
 
     private bool CompletePeerReady(Func<bool> bindNative)
@@ -1218,17 +1118,7 @@ public sealed class CloudRelayTransport : IDisposable
             Volatile.Write(ref _queuedAudioCount, 0);
         }
 
-        lock (_videoQueueLock)
-        {
-            while (_videoQueue.Count > 0)
-            {
-                var vid = _videoQueue.Dequeue();
-                _queuedVideoBytes -= vid.Len;
-                ArrayPool<byte>.Shared.Return(vid.Buf);
-            }
-
-            _queuedVideoBytes = 0;
-        }
+        _videoQueue.Reset();
     }
 
     public void Dispose()

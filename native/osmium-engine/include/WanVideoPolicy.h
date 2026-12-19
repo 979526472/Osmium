@@ -45,6 +45,13 @@ namespace osmium::video
     class RelayRateGuard
     {
     public:
+        bool TakePressureSample(uint64_t eventMs)
+        {
+            if (eventMs <= lastPressureMs) return false;
+            lastPressureMs = eventMs;
+            return true;
+        }
+
         int Observe(uint64_t now, uint32_t rtt, uint32_t baseline, uint32_t loss, bool pressure, bool loaded)
         {
             if (now - lastSample > 1300) noisy = 0;
@@ -74,6 +81,7 @@ namespace osmium::video
     private:
         int noisy = 0;
         int safeLimit = 0;
+        uint64_t lastPressureMs = 0;
         uint64_t lastSample = 0;
         uint64_t holdUntil = 0;
     };

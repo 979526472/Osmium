@@ -2139,6 +2139,7 @@ namespace
                 ctx->lastKeyCache = {};
             }
             waitingForPipelineKeyframe = true;
+            lastRelayResyncMs = 0;
             ctx->videoFec.Reset();
             wanPacer.nextSendUs = 0;
             cancel.store(false, std::memory_order_release);
@@ -2183,7 +2184,8 @@ namespace
                 if (payload.empty()) continue;
                 if (waitingForPipelineKeyframe && !ep.isKeyFrame)
                 {
-                    ctx->Encoder().ForceKeyFrame();
+                    if (!isRelayRoute || !lastRelayResyncMs || NowMillis() - lastRelayResyncMs >= 100)
+                        ctx->Encoder().ForceKeyFrame();
                     continue;
                 }
                 uint32_t frameId = ctx->frameIdCounter.fetch_add(1);
@@ -2278,7 +2280,20 @@ namespace
                         memcpy(chunkBuf.data() + sizeof(proto::VideoChunkHeader), payload.data() + offset,
                                sliceLen);
 
-                        SendPacket(job, proto::AppPacketType::VideoChunk);
+                        if (!SendPacket(job, proto::AppPacketType::VideoChunk) && isRelayRoute)
+                        {
+                            waitingForPipelineKeyframe = true;
+                            ctx->idrRecoveryPending.store(true, std::memory_order_release);
+                            const auto now = NowMillis();
+                            if (!lastRelayResyncMs || now - lastRelayResyncMs >= 100)
+                            {
+                                lastRelayResyncMs = now;
+                                ctx->Encoder().ForceKeyFrame();
+                                OSM_LOG_WARN("Relay video frame %u rejected at chunk %zu/%zu, requesting local IDR",
+                                             frameId, ci + 1, totalChunks);
+                            }
+                            break;
+                        }
                     }
                     if (waitingForPipelineKeyframe && failures == failuresBeforePass &&
                         OnPath(job))
@@ -2329,6 +2344,11 @@ namespace
                 }
 
                 if (!OnPath(job)) break;
+                if (isRelayRoute && waitingForPipelineKeyframe)
+                {
+                    ctx->droppedFrames.fetch_add(1, std::memory_order_relaxed);
+                    continue;
+                }
                 if (waitingForPipelineKeyframe) ctx->Encoder().ForceKeyFrame();
                 if (job.updated && !sentAnyPacket) ctx->framesEncodedWindow.fetch_add(1);
                 ctx->totalEncodedFrames.fetch_add(1);
@@ -2377,6 +2397,11 @@ namespace
                 std::lock_guard lock(statsMutex);
                 stats.queued.Record(sendStartUs - job.encodedUs);
                 stats.send.Record(NowMicros() - sendStartUs);
+                stats.sendFailures += failures;
+            }
+            else if (failures)
+            {
+                std::lock_guard lock(statsMutex);
                 stats.sendFailures += failures;
             }
         }
@@ -2503,6 +2528,7 @@ namespace
 
         HostSessionContext* ctx;
         bool waitingForPipelineKeyframe = true;
+        uint64_t lastRelayResyncMs = 0;
         uint32_t failures = 0;
         ScopedHighResTimer timer;
         video::WanPacketPacer wanPacer;
@@ -3674,6 +3700,7 @@ namespace
             const uint64_t fbSeq = ctx->clientFeedbackSeq.load(std::memory_order_acquire);
             if (feedbackWarming) lastFeedbackSeq = fbSeq;
             if (relayRoute && !feedbackWarming && sendPressure && fbSeq == lastFeedbackSeq &&
+                (lastFeedbackMs || nowMs >= feedbackReadyMs + 900) &&
                 nowMs - lastFeedbackMs >= 900 && nowMs - lastCongestionCutMs >= 1400)
             {
                 lastCongestionCutMs = nowMs;
@@ -3776,8 +3803,10 @@ namespace
                 const bool fecOn = !relayRoute &&
                     ctx->clientSupportsFec.load(std::memory_order_relaxed) &&
                     GetAdvancedTuning().hostFecMode.load(std::memory_order_relaxed) != 1;
+                const bool relayPressure = relayRoute && sendPressure && relayGuard.TakePressureSample(
+                    std::max(lastRelayPressureMs, lastVideoSendFailureMs));
                 const int relaySeverity = relayRoute ? relayGuard.Observe(nowMs, rttMs, baselineRttMs,
-                    lossPermille, sendPressure, delayCanIndicateCongestion) : 0;
+                    lossPermille, relayPressure, delayCanIndicateCongestion) : 0;
                 const bool severeCongestion = relayRoute ? relaySeverity >= 2 : wanP2pRoute
                     ? (wanDelaySevere || wanLossPermille > 100U)
                     : (fecOn
@@ -3788,7 +3817,7 @@ namespace
                                (highRttSevereStreak >= 3U)));
                 const bool mildCongestion =
                     !severeCongestion &&
-                    (relayRoute ? (relaySeverity == 1 || lossPermille >= 6U || sendPressure) : wanP2pRoute
+                    (relayRoute ? (relaySeverity == 1 || lossPermille >= 6U || relayPressure) : wanP2pRoute
                          ? (wanDelayMild || wanLossPermille >= 20U)
                          : (fecOn
                                 ? ((lossPermille >= 50U) ||
@@ -6959,7 +6988,8 @@ namespace
 
             uint64_t nowMs = NowMillis();
             const uint64_t rttMs = ctx->transport->GetLastRttMs();
-            const uint64_t reorderGraceMs = std::clamp<uint64_t>(rttMs / 2ULL + 25ULL, 25ULL, 140ULL);
+            const uint64_t reorderGraceMs = VideoReorderWaitMs(
+                ctx->transport->GetTransportRoute() == static_cast<int32_t>(TransportRoute::CloudRelay), rttMs);
             const uint64_t lastRx = ctx->lastRecvAnyPktMs.load(std::memory_order_relaxed);
             if (hasRenderedFirstFrame && lastRx != 0 && nowMs > lastRx && nowMs - lastRx >= 2000ULL)
             {
@@ -9625,7 +9655,8 @@ OSMIUM_API int32_t Osmium_RunClientSession(
         }
 
         const uint64_t curRttMs = t->GetLastRttMs();
-        const uint64_t reorderGraceMs = std::clamp<uint64_t>(curRttMs / 2ULL + 25ULL, 25ULL, 140ULL);
+        const uint64_t reorderGraceMs = VideoReorderWaitMs(
+            t->GetTransportRoute() == static_cast<int32_t>(TransportRoute::CloudRelay), curRttMs);
         const uint64_t idrMinGapMs = std::clamp<uint64_t>(curRttMs + 140ULL, 220ULL, 900ULL);
         AssembledVideoFrame nextFrame;
         bool hasFrame = false;
