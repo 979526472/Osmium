@@ -2,9 +2,17 @@ import 'package:flutter/widgets.dart';
 
 abstract final class OsmiumTypography {
   static const lineHeight = 1.4;
+  static const fallback = ['OsmiumDesktop'];
 
-  static TextStyle apply(TextStyle style) => style.copyWith(
-    fontFamilyFallback: const ['OsmiumDesktop'],
+  static TextStyle withFallback(TextStyle style) {
+    final existing = style.fontFamilyFallback;
+    if (existing != null && existing.contains('OsmiumDesktop')) return style;
+    return style.copyWith(
+      fontFamilyFallback: [...?existing, 'OsmiumDesktop'],
+    );
+  }
+
+  static TextStyle apply(TextStyle style) => withFallback(style).copyWith(
     height: lineHeight,
     leadingDistribution: TextLeadingDistribution.even,
   );
@@ -42,10 +50,11 @@ class OsmiumText extends StatelessWidget {
     final effectiveStyle = style?.inherit == false
         ? style!
         : DefaultTextStyle.of(context).style.merge(style);
+    final resolvedStyle = OsmiumTypography.withFallback(effectiveStyle);
     return Text(
       data,
-      style: style,
-      strutStyle: OsmiumTypography.strut(effectiveStyle),
+      style: resolvedStyle,
+      strutStyle: OsmiumTypography.strut(resolvedStyle),
       textAlign: textAlign,
       maxLines: maxLines,
       overflow: overflow,

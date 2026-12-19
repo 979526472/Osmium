@@ -8,6 +8,8 @@
 #include "VideoStage.h"
 #include "SessionHealth.h"
 
+#include <dlfcn.h>
+
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavutil/opt.h>
@@ -21,6 +23,9 @@ extern "C" {
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <memory>
@@ -30,6 +35,7 @@ extern "C" {
 #include <string>
 #include <system_error>
 #include <thread>
+#include <vector>
 
 namespace proto = osmium::proto;
 namespace video = osmium::video;
@@ -137,6 +143,38 @@ VideoProfile ChooseProfile(const DisplayInfo& display, const CaptureLimits& limi
     };
 }
 
+namespace {
+// libyuv is used when the host has it (it is several times faster than
+// swscale for full-screen BGR0 -> I420 conversion); otherwise swscale remains
+// the fallback.  Resolve it at runtime so the engine does not gain a hard
+// dependency on libyuv.
+struct LibyuvApi {
+    using ArgvToI420Matrix = int (*)(const uint8_t*, int, uint8_t*, int, uint8_t*, int, uint8_t*, int,
+        const void*, int, int);
+    void* handle = nullptr;
+    ArgvToI420Matrix argbToI420Matrix = nullptr;
+    const void* argbH709 = nullptr;
+};
+
+const LibyuvApi& GetLibyuvApi() {
+    static const LibyuvApi api = [] {
+        LibyuvApi result;
+        result.handle = dlopen("libyuv.so.0", RTLD_NOW | RTLD_LOCAL);
+        if (!result.handle) result.handle = dlopen("libyuv.so", RTLD_NOW | RTLD_LOCAL);
+        if (!result.handle) return result;
+        result.argbToI420Matrix = reinterpret_cast<LibyuvApi::ArgvToI420Matrix>(
+            dlsym(result.handle, "ARGBToI420Matrix"));
+        result.argbH709 = dlsym(result.handle, "kArgbH709Constants");
+        if (!result.argbToI420Matrix || !result.argbH709) {
+            dlclose(result.handle);
+            result = LibyuvApi{};
+        }
+        return result;
+    }();
+    return api;
+}
+} // namespace
+
 class VideoEncoder {
 public:
     ~VideoEncoder() { Reset(); }
@@ -150,10 +188,15 @@ public:
 
     void Reset() {
         avcodec_free_context(&codec_);
-        av_frame_free(&frame_);
+        for (auto*& frame : frames_) av_frame_free(&frame);
         av_packet_free(&packet_);
         sws_freeContext(converter_);
         converter_ = nullptr;
+        for (auto& slice : slices_) sws_freeContext(slice.context);
+        slices_.clear();
+        sliceSourceWidth_ = sliceSourceHeight_ = 0;
+        sliceCodecWidth_ = sliceCodecHeight_ = 0;
+        sliceFormat_ = AV_PIX_FMT_NONE;
         nextPts_ = 0;
     }
 
@@ -163,18 +206,51 @@ public:
     }
 
     bool Send(const DesktopFrame& source, const DisplayInfo& display, bool forceKey) {
+        return Convert(source, display, 0) && SendConverted(0, forceKey);
+    }
+
+    bool SendConverted(int slot, bool forceKey) {
+        if (!codec_ || slot < 0 || slot >= static_cast<int>(frames_.size()) || !frames_[slot]) return false;
+        auto* frame = frames_[slot];
+        if (av_frame_make_writable(frame) < 0) return false;
+        frame->pts = nextPts_++;
+        frame->pict_type = forceKey ? AV_PICTURE_TYPE_I : AV_PICTURE_TYPE_NONE;
+        return avcodec_send_frame(codec_, frame) == 0;
+    }
+
+    // Colour conversion is the largest per-frame cost on CPU-only hosts.  At
+    // native resolution libyuv converts BGR0 -> I420 (BT.709 limited) in one
+    // call; when it is unavailable, independent per-slice swscale contexts
+    // convert rows in parallel.
+    bool Convert(const DesktopFrame& source, const DisplayInfo& display, int slot = 0) {
+        if (!codec_ || slot < 0 || slot >= static_cast<int>(frames_.size()) || !frames_[slot]) return false;
+        auto* frame = frames_[slot];
+        if (av_frame_make_writable(frame) < 0) return false;
+        const auto& libyuv = GetLibyuvApi();
+        if (display.width == codec_->width && display.height == codec_->height &&
+            (display.width & 1) == 0 && (display.height & 1) == 0 &&
+            source.format == AV_PIX_FMT_BGR0 && libyuv.argbToI420Matrix) {
+            if (libyuv.argbToI420Matrix(source.pixels.data(), source.stride,
+                    frame->data[0], frame->linesize[0], frame->data[1], frame->linesize[1],
+                    frame->data[2], frame->linesize[2], libyuv.argbH709,
+                    display.width, display.height) == 0) {
+                return true;
+            }
+        }
+        if (display.width == codec_->width && display.height == codec_->height &&
+            (display.height & 1) == 0 && PrepareSlices(source, display)) {
+            ConvertSlices(source, frame);
+            return true;
+        }
         converter_ = sws_getCachedContext(converter_, display.width, display.height, source.format,
             codec_->width, codec_->height, codec_->pix_fmt, SWS_FAST_BILINEAR, nullptr, nullptr, nullptr);
-        if (!converter_ || av_frame_make_writable(frame_) < 0) return false;
+        if (!converter_) return false;
         const auto* color = sws_getCoefficients(SWS_CS_ITU709);
         sws_setColorspaceDetails(converter_, color, 1, color, 0, 0, 1 << 16, 1 << 16);
         const uint8_t* pixels[4] = {source.pixels.data()};
         const int stride[4] = {source.stride};
-        if (sws_scale(converter_, pixels, stride, 0, display.height, frame_->data, frame_->linesize)
-            != codec_->height) return false;
-        frame_->pts = nextPts_++;
-        frame_->pict_type = forceKey ? AV_PICTURE_TYPE_I : AV_PICTURE_TYPE_NONE;
-        return avcodec_send_frame(codec_, frame_) == 0;
+        return sws_scale(converter_, pixels, stride, 0, display.height, frame->data, frame->linesize)
+            == codec_->height;
     }
 
     const AVPacket* Receive() {
@@ -183,13 +259,68 @@ public:
     }
 
 private:
+    struct Slice {
+        SwsContext* context = nullptr;
+        int y = 0;
+        int rows = 0;
+    };
+
+    bool PrepareSlices(const DesktopFrame& source, const DisplayInfo& display) {
+        if (sliceSourceWidth_ == display.width && sliceSourceHeight_ == display.height &&
+            sliceCodecWidth_ == codec_->width && sliceCodecHeight_ == codec_->height &&
+            sliceFormat_ == source.format) return !slices_.empty();
+        for (auto& slice : slices_) sws_freeContext(slice.context);
+        slices_.clear();
+        sliceSourceWidth_ = display.width;
+        sliceSourceHeight_ = display.height;
+        sliceCodecWidth_ = codec_->width;
+        sliceCodecHeight_ = codec_->height;
+        sliceFormat_ = source.format;
+        const unsigned cores = std::thread::hardware_concurrency();
+        int count = std::clamp(static_cast<int>(cores > 0 ? cores : 1U), 1, 4);
+        count = std::max(1, std::min(count, display.height / 2));
+        const auto* color = sws_getCoefficients(SWS_CS_ITU709);
+        for (int i = 0; i < count; ++i) {
+            const int y0 = i == 0 ? 0 : ((i * display.height / count) & ~1);
+            const int y1 = i + 1 == count ? display.height : (((i + 1) * display.height / count) & ~1);
+            if (y1 <= y0) continue;
+            auto* context = sws_getContext(display.width, y1 - y0, source.format,
+                codec_->width, y1 - y0, codec_->pix_fmt, SWS_FAST_BILINEAR, nullptr, nullptr, nullptr);
+            if (!context) continue;
+            sws_setColorspaceDetails(context, color, 1, color, 0, 0, 1 << 16, 1 << 16);
+            slices_.push_back({context, y0, y1 - y0});
+        }
+        return !slices_.empty();
+    }
+
+    void ConvertSlices(const DesktopFrame& source, AVFrame* frame) {
+        const auto run = [this, &source, frame](size_t index) {
+            const auto& slice = slices_[index];
+            const uint8_t* pixels[4] = {source.pixels.data() + static_cast<size_t>(slice.y) * source.stride};
+            const int stride[4] = {source.stride};
+            uint8_t* data[4] = {
+                frame->data[0] + static_cast<ptrdiff_t>(slice.y) * frame->linesize[0],
+                frame->data[1] + static_cast<ptrdiff_t>(slice.y / 2) * frame->linesize[1],
+                frame->data[2] + static_cast<ptrdiff_t>(slice.y / 2) * frame->linesize[2],
+                nullptr,
+            };
+            sws_scale(slice.context, pixels, stride, 0, slice.rows, data, frame->linesize);
+        };
+        std::vector<std::thread> workers;
+        workers.reserve(slices_.size() > 1 ? slices_.size() - 1 : 0);
+        for (size_t i = 1; i < slices_.size(); ++i) workers.emplace_back(run, i);
+        run(0);
+        for (auto& worker : workers) worker.join();
+    }
+
     bool OpenCodec(const VideoProfile& profile, const char* name) {
         const auto* encoder = avcodec_find_encoder_by_name(name);
         if (!encoder) return false;
         codec_ = avcodec_alloc_context3(encoder);
-        frame_ = av_frame_alloc();
+        frames_[0] = av_frame_alloc();
+        frames_[1] = av_frame_alloc();
         packet_ = av_packet_alloc();
-        if (!codec_ || !frame_ || !packet_) return false;
+        if (!codec_ || !frames_[0] || !frames_[1] || !packet_) return false;
         codec_->width = profile.width;
         codec_->height = profile.height;
         codec_->time_base = AVRational{1, profile.fps};
@@ -206,7 +337,7 @@ private:
         codec_->gop_size = profile.fps * 2;
         const bool highThroughput = profile.fps > 60 || profile.width * profile.height > 1920 * 1080;
         const unsigned int cores = std::thread::hardware_concurrency();
-        const unsigned int workers = highThroughput && cores > 8 ? std::min(cores / 2, 12U) : 4U;
+        const unsigned int workers = highThroughput ? std::clamp(cores, 4U, 8U) : 4U;
         codec_->thread_count = static_cast<int>(workers);
         AVDictionary* opts = nullptr;
         av_dict_set(&opts, "preset", "ultrafast", 0);
@@ -223,18 +354,27 @@ private:
         const int result = avcodec_open2(codec_, encoder, &opts);
         av_dict_free(&opts);
         if (result < 0) return false;
-        frame_->format = codec_->pix_fmt;
-        frame_->width = codec_->width;
-        frame_->height = codec_->height;
-        frame_->color_range = codec_->color_range;
-        frame_->colorspace = codec_->colorspace;
-        return av_frame_get_buffer(frame_, 32) == 0;
+        for (auto* frame : frames_) {
+            frame->format = codec_->pix_fmt;
+            frame->width = codec_->width;
+            frame->height = codec_->height;
+            frame->color_range = codec_->color_range;
+            frame->colorspace = codec_->colorspace;
+            if (av_frame_get_buffer(frame, 32) < 0) return false;
+        }
+        return true;
     }
 
     AVCodecContext* codec_ = nullptr;
-    AVFrame* frame_ = nullptr;
+    std::array<AVFrame*, 2> frames_{};
     AVPacket* packet_ = nullptr;
     SwsContext* converter_ = nullptr;
+    std::vector<Slice> slices_;
+    int sliceSourceWidth_ = 0;
+    int sliceSourceHeight_ = 0;
+    int sliceCodecWidth_ = 0;
+    int sliceCodecHeight_ = 0;
+    AVPixelFormat sliceFormat_ = AV_PIX_FMT_NONE;
     int64_t nextPts_ = 0;
 };
 
@@ -320,6 +460,7 @@ private:
     std::atomic<bool> stop_{false};
     const bool wayland_ = IsWaylandSession();
     std::unique_ptr<HostDesktop> desktop_;
+    std::mutex desktopMutex_;
     video::VideoControlOrder videoControls_;
     // Protects display selection and layout, requested video parameters, and cursor visibility.
     std::mutex videoSettingsMutex_;
@@ -407,8 +548,12 @@ void Host::Run() {
 }
 
 bool Host::RefreshDisplays(bool waitForFrame) {
-    if (!desktop_->Available()) return false;
-    auto current = desktop_->Displays();
+    std::vector<DisplayInfo> current;
+    {
+        std::lock_guard desktopLock(desktopMutex_);
+        if (!desktop_->Available()) return false;
+        current = desktop_->Displays();
+    }
     if (current.empty()) return false;
     std::lock_guard lock(videoSettingsMutex_);
     const auto& previous = displays_[displayIndex_];
@@ -447,6 +592,68 @@ void Host::RunVideo() {
     video::VideoStage<Delivery> sender([this](Delivery& job) {
         SendFrame(*job.packet, job.capturedAt, job.paired, job.route, job.codecId);
     });
+    // Capture runs on its own thread so the X11/PipeWire readback overlaps with
+    // colour conversion and encoding instead of adding to each frame's latency.
+    struct CaptureState {
+        std::mutex mutex;
+        std::condition_variable cv;
+        DisplayInfo display;
+        std::vector<DisplayInfo> displays;
+        std::optional<DisplayInfo> pair;
+        bool withCursor = true;
+        bool request = false;
+        bool consumed = true;
+        bool stop = false;
+        uint64_t generation = 0;
+        uint64_t seq = 0;
+        uint64_t capturedAt = 0;
+        DesktopFrame frame;
+        DesktopFrame pairSource;
+    } capture;
+    std::thread captureThread([&]() {
+        std::unique_lock lock(capture.mutex);
+        for (;;) {
+            capture.cv.wait(lock, [&] { return capture.stop || (capture.request && capture.consumed); });
+            if (capture.stop) break;
+            capture.consumed = false;
+            const uint64_t generation = capture.generation;
+            const auto display = capture.display;
+            const auto displays = capture.displays;
+            const auto pair = capture.pair;
+            const bool withCursor = capture.withCursor;
+            lock.unlock();
+            DesktopFrame frame;
+            DesktopFrame pairSource;
+            const uint64_t capturedAt = MobileTransport::NowMicros();
+            bool ok;
+            {
+                std::lock_guard desktopLock(desktopMutex_);
+                ok = pair ? CaptureDesktopPair(*desktop_, displays, *pair, frame, pairSource)
+                          : desktop_->Capture(display, withCursor, frame);
+            }
+            lock.lock();
+            if (capture.generation == generation) {
+                if (ok) {
+                    capture.frame = std::move(frame);
+                    capture.pairSource = std::move(pairSource);
+                    capture.capturedAt = capturedAt;
+                    ++capture.seq;
+                } else {
+                    capture.consumed = true;
+                }
+                capture.cv.notify_all();
+            } else {
+                capture.consumed = true;
+                capture.cv.notify_all();
+            }
+            if (!ok) {
+                lock.unlock();
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                lock.lock();
+            }
+        }
+    });
+    uint64_t lastCaptureSeq = 0;
     auto nextStatus = Clock::time_point{};
     auto nextFrame = Clock::now();
     int lastDisplay = -1;
@@ -456,12 +663,96 @@ void Host::RunVideo() {
     bool lastDesktopPair = false;
     DesktopFrame pixels;
     DesktopFrame pairSource;
+    const bool timing = std::getenv("OSMIUM_HOST_TIMING") != nullptr;
+    auto timingStart = Clock::now();
+    int timingFrames = 0;
+    double captureMs = 0;
+    double convertMs = 0;
+    double sendMs = 0;
+    double submitMs = 0;
+    double sleepMs = 0;
+    double overheadMs = 0;
+    double captureWaitMs = 0;
+    double overheadRefreshMs = 0;
+    double overheadStatusMs = 0;
+    double overheadLockMs = 0;
+    double overheadConfigMs = 0;
+    int timingDrops = 0;
+    // Colour conversion runs on a worker thread while this loop feeds the
+    // encoder.  With two frame slots the conversion of frame N+1 overlaps the
+    // encode of frame N; one converted frame is kept in reserve so a slow
+    // conversion never serialises with x264.
+    struct ConvertJob {
+        DesktopFrame source;
+        DisplayInfo display;
+        uint64_t capturedAt = 0;
+        bool paired = false;
+        int route = 0;
+        uint8_t codecId = 0;
+        bool forceKey = false;
+        int slot = 0;
+    };
+    struct ConvertResult {
+        bool ok = false;
+        double convertMs = 0;
+        uint64_t capturedAt = 0;
+        bool paired = false;
+        int route = 0;
+        uint8_t codecId = 0;
+        bool forceKey = false;
+        int slot = 0;
+    };
+    std::mutex conversionMutex;
+    std::condition_variable conversionCv;
+    std::deque<ConvertJob> conversionJobs;
+    std::deque<ConvertResult> conversionResults;
+    bool conversionBusy = false;
+    bool conversionStop = false;
+    std::thread convertThread([&]() {
+        std::unique_lock lock(conversionMutex);
+        for (;;) {
+            conversionCv.wait(lock, [&] { return conversionStop || !conversionJobs.empty(); });
+            if (conversionStop) break;
+            auto job = std::move(conversionJobs.front());
+            conversionJobs.pop_front();
+            conversionBusy = true;
+            lock.unlock();
+            const auto start = Clock::now();
+            ConvertResult result;
+            result.ok = encoder_.Convert(job.source, job.display, job.slot);
+            result.convertMs = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+            result.capturedAt = job.capturedAt;
+            result.paired = job.paired;
+            result.route = job.route;
+            result.codecId = job.codecId;
+            result.forceKey = job.forceKey;
+            result.slot = job.slot;
+            lock.lock();
+            conversionBusy = false;
+            conversionResults.push_back(result);
+            conversionCv.notify_all();
+        }
+    });
+    int pendingConversions = 0;
+    int nextSlot = 0;
+    const auto drainConversion = [&]() {
+        std::unique_lock lock(conversionMutex);
+        conversionCv.wait(lock, [&] { return !conversionBusy && conversionJobs.empty(); });
+        conversionResults.clear();
+        pendingConversions = 0;
+    };
     while (!Stopping()) {
+        const auto sleepStart = Clock::now();
         std::this_thread::sleep_until(nextFrame);
+        const auto loopWake = Clock::now();
         if (Stopping()) break;
         const bool refresh = Clock::now() >= nextStatus;
         // On the final retry, use a ready screen instead of waiting on a stalled stream.
-        if (refresh && !RefreshDisplays(captureFailures + 1 < maxCaptureFailures)) break;
+        if (refresh) {
+            const auto start = Clock::now();
+            if (!RefreshDisplays(captureFailures + 1 < maxCaptureFailures)) break;
+            if (timing) overheadRefreshMs += std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+        }
 
         const int route = transport.GetRoute();
         const bool relay = route == static_cast<int>(TransportRoute::CloudRelay);
@@ -469,6 +760,7 @@ void Host::RunVideo() {
         bool withCursor;
         VideoProfile requested;
         std::optional<DisplayInfo> pair;
+        const auto settingsStart = Clock::now();
         {
             std::lock_guard lock(videoSettingsMutex_);
             displayIndex = displayIndex_;
@@ -483,10 +775,23 @@ void Host::RunVideo() {
             }
             requested = ChooseProfile(pair ? *pair : displays_[displayIndex], limits_, request, relay);
         }
+        if (timing) overheadLockMs += std::chrono::duration<double, std::milli>(Clock::now() - settingsStart).count();
         const bool paired = pair.has_value();
         const bool screenChanged = displayIndex != lastDisplay || paired != lastDesktopPair;
         const bool changed = screenChanged || route != lastRoute || requested != requestedProfile_;
-        if (changed) sender.Wait();
+        if (changed && timing) {
+            std::fprintf(stderr,
+                "[host] video change: %dx%d@%d bitrate=%d route=%d desired=%dx%d@%d/%d\n",
+                requested.width, requested.height, requested.fps, requested.bitrate, route,
+                request_.desiredWidth, request_.desiredHeight, request_.desiredFps,
+                request_.desiredBitrateKbps);
+        }
+        if (changed) {
+            const auto start = Clock::now();
+            drainConversion();
+            sender.Wait();
+            if (timing) overheadConfigMs += std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+        }
         if (!ConfigureVideo(requested)) {
             if (!paired) break;
             std::lock_guard lock(videoSettingsMutex_);
@@ -498,25 +803,102 @@ void Host::RunVideo() {
         desktopPairActive_.store(paired);
         if (refresh || changed) {
             if (screenChanged) displayFirstFrameId_ = frameId_ + 1;
+            const auto start = Clock::now();
             SendStatus(displayIndex, route, paired);
+            if (timing) overheadStatusMs += std::chrono::duration<double, std::milli>(Clock::now() - start).count();
             nextStatus = Clock::now() + std::chrono::seconds(2);
             lastDisplay = displayIndex;
             lastRoute = route;
             lastDesktopPair = paired;
         }
 
+        if (timing) {
+            sleepMs += std::chrono::duration<double, std::milli>(loopWake - sleepStart).count();
+            overheadMs += std::chrono::duration<double, std::milli>(Clock::now() - loopWake).count();
+        }
         const auto interval = std::chrono::duration_cast<Clock::duration>(
             std::chrono::nanoseconds(1'000'000'000 / profile_.fps));
-        const auto now = Clock::now();
-        if (changed || now >= nextFrame + interval) nextFrame = now;
-        nextFrame += interval;
-        const auto capturedAt = MobileTransport::NowMicros();
+        if (changed || loopWake >= nextFrame + interval) {
+            // Behind schedule (or reconfigured): skip the missed slots instead
+            // of sleeping a whole extra interval after this frame's work.
+            nextFrame = loopWake;
+        } else {
+            nextFrame += interval;
+        }
         const auto& display = pair ? *pair : displays_[displayIndex];
         const bool keyFrame = forceKey_.exchange(false) || changed;
-        const bool captured = pair ? CaptureDesktopPair(*desktop_, displays_, *pair, pixels, pairSource)
-                                   : desktop_->Capture(display, withCursor, pixels);
-        if (!captured || !encoder_.Send(pixels, display, keyFrame)) {
-            if (keyFrame) forceKey_.store(true);
+        {
+            std::lock_guard lock(capture.mutex);
+            if (changed) {
+                ++capture.generation;
+                // Discard any frame captured with the previous display/route settings.
+                lastCaptureSeq = capture.seq;
+                capture.consumed = true;
+            }
+            capture.display = display;
+            capture.displays = displays_;
+            capture.pair = pair;
+            capture.withCursor = withCursor;
+            capture.request = true;
+        }
+        capture.cv.notify_all();
+        const auto captureStart = Clock::now();
+        bool captured = false;
+        uint64_t capturedAt = 0;
+        {
+            std::unique_lock lock(capture.mutex);
+            capture.cv.wait_for(lock, std::chrono::milliseconds(200), [&] {
+                return capture.seq > lastCaptureSeq || capture.stop;
+            });
+            if (capture.seq > lastCaptureSeq) {
+                lastCaptureSeq = capture.seq;
+                pixels = std::move(capture.frame);
+                pairSource = std::move(capture.pairSource);
+                capturedAt = capture.capturedAt;
+                captured = true;
+                capture.consumed = true;
+                capture.cv.notify_all();
+            }
+        }
+        const auto captureEnd = Clock::now();
+        if (timing) captureWaitMs += std::chrono::duration<double, std::milli>(captureEnd - captureStart).count();
+
+        if (captured) {
+            ConvertJob job;
+            job.source = std::move(pixels);
+            job.display = display;
+            job.capturedAt = capturedAt;
+            job.paired = paired;
+            job.route = route;
+            job.codecId = encoder_.CodecId();
+            job.forceKey = keyFrame;
+            job.slot = nextSlot;
+            nextSlot ^= 1;
+            {
+                std::lock_guard lock(conversionMutex);
+                conversionJobs.push_back(std::move(job));
+            }
+            conversionCv.notify_all();
+            ++pendingConversions;
+        }
+        ConvertResult result;
+        bool haveResult = false;
+        if (pendingConversions >= 2 || (!captured && pendingConversions >= 1)) {
+            std::unique_lock lock(conversionMutex);
+            conversionCv.wait(lock, [&] { return !conversionResults.empty() || conversionStop; });
+            if (!conversionResults.empty()) {
+                result = std::move(conversionResults.front());
+                conversionResults.pop_front();
+                haveResult = true;
+            }
+            --pendingConversions;
+        }
+        const auto encodeStart = Clock::now();
+        const bool encodedOk = haveResult && result.ok && encoder_.SendConverted(result.slot, result.forceKey);
+        const auto sendEnd = Clock::now();
+        if (!captured || (haveResult && !encodedOk)) {
+            if (timing) ++timingDrops;
+            if (haveResult && result.forceKey) forceKey_.store(true);
             nextStatus = Clock::time_point{};
             if (++captureFailures >= maxCaptureFailures) {
                 if (!paired) break;
@@ -525,20 +907,61 @@ void Host::RunVideo() {
                 desktopPairActive_.store(false);
                 captureFailures = 0;
             }
-            continue;
         }
-        captureFailures = 0;
-        const auto codecId = encoder_.CodecId();
+        if (!encodedOk) continue;
+        if (captured) captureFailures = 0;
+        const auto codecId = result.codecId;
         while (const auto* output = encoder_.Receive()) {
             std::unique_ptr<AVPacket, FreePacket> packet(sender.Threaded() ? av_packet_clone(output) : nullptr);
             if (packet) {
-                sender.Submit({std::move(packet), capturedAt, paired, route, codecId});
+                sender.Submit({std::move(packet), result.capturedAt, result.paired, result.route, codecId});
             } else {
                 sender.Wait();
-                SendFrame(*output, capturedAt, paired, route, codecId);
+                SendFrame(*output, result.capturedAt, result.paired, result.route, codecId);
+            }
+        }
+        if (timing) {
+            const auto submitEnd = Clock::now();
+            captureMs += std::chrono::duration<double, std::milli>(captureEnd - captureStart).count();
+            convertMs += result.convertMs;
+            sendMs += std::chrono::duration<double, std::milli>(sendEnd - encodeStart).count();
+            submitMs += std::chrono::duration<double, std::milli>(submitEnd - sendEnd).count();
+            ++timingFrames;
+            if (submitEnd - timingStart >= std::chrono::seconds(2)) {
+                const double elapsed = std::chrono::duration<double>(submitEnd - timingStart).count();
+                const double frames = timingFrames > 0 ? timingFrames : 1;
+                const double all = frames + timingDrops;
+                std::fprintf(stderr,
+                    "[host] video timing: fps=%.1f frames=%d drops=%d sleep=%.2fms overhead=%.2fms "
+                    "refresh=%.2fms lock=%.2fms config=%.2fms status=%.2fms "
+                    "captureWait=%.2fms capture=%.2fms convert=%.2fms encode=%.2fms submit=%.2fms "
+                    "profile=%dx%d@%d desired=%dx%d@%d route=%d\n",
+                    timingFrames / elapsed, timingFrames, timingDrops, sleepMs / all, overheadMs / all,
+                    overheadRefreshMs / all, overheadLockMs / all, overheadConfigMs / all, overheadStatusMs / all,
+                    captureWaitMs / all, captureMs / frames, convertMs / frames, sendMs / frames,
+                    submitMs / frames, profile_.width, profile_.height, profile_.fps,
+                    request_.desiredWidth, request_.desiredHeight, request_.desiredFps, route);
+                timingStart = submitEnd;
+                timingFrames = 0;
+                captureMs = convertMs = sendMs = submitMs = 0;
+                sleepMs = overheadMs = captureWaitMs = 0;
+                overheadRefreshMs = overheadLockMs = overheadConfigMs = overheadStatusMs = 0;
+                timingDrops = 0;
             }
         }
     }
+    {
+        std::lock_guard lock(conversionMutex);
+        conversionStop = true;
+    }
+    conversionCv.notify_all();
+    convertThread.join();
+    {
+        std::lock_guard lock(capture.mutex);
+        capture.stop = true;
+    }
+    capture.cv.notify_all();
+    captureThread.join();
     sender.Wait();
     if (!Stopping()) status.store(-2);
     stop_.store(true);

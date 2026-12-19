@@ -7,6 +7,7 @@
 #include <X11/extensions/Xrandr.h>
 #include <X11/keysym.h>
 #include <xcb/xcb.h>
+#include <xcb/shm.h>
 
 #include <algorithm>
 #include <cmath>
@@ -14,6 +15,8 @@
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <sys/ipc.h>
+#include <sys/shm.h>
 
 namespace osmium::linux_desktop {
 
@@ -113,10 +116,64 @@ void DrawCursor(DesktopFrame& frame, const DisplayInfo& screen, const XFixesCurs
 } // namespace
 
 struct X11Desktop::Connection {
-    ~Connection() { if (display) XCloseDisplay(display); }
+    ~Connection() {
+        ReleaseShm();
+        if (display) XCloseDisplay(display);
+    }
+
+    void ReleaseShm() {
+        if (shmAttached) {
+            const auto cookie = xcb_shm_detach_checked(xcb, shmSeg);
+            std::free(xcb_request_check(xcb, cookie));
+            shmAttached = false;
+        }
+        if (shmAddr) {
+            shmdt(shmAddr);
+            shmAddr = nullptr;
+        }
+        shmSize = 0;
+        shmWidth = 0;
+        shmHeight = 0;
+    }
+
+    bool EnsureShm(int width, int height) {
+        if (shmAttached && shmWidth == width && shmHeight == height) return true;
+        ReleaseShm();
+        const int pad = padding;
+        const int stride = ((width * bits + pad - 1) / pad) * (pad / 8);
+        const size_t size = static_cast<size_t>(stride) * height;
+        const int shmid = shmget(IPC_PRIVATE, size, IPC_CREAT | 0600);
+        if (shmid < 0) return false;
+        void* addr = shmat(shmid, nullptr, 0);
+        if (addr == reinterpret_cast<void*>(-1)) {
+            shmctl(shmid, IPC_RMID, nullptr);
+            return false;
+        }
+        const auto seg = xcb_generate_id(xcb);
+        xcb_generic_error_t* error = xcb_request_check(xcb, xcb_shm_attach_checked(xcb, seg, shmid, 0));
+        if (error) {
+            std::free(error);
+            shmdt(addr);
+            shmctl(shmid, IPC_RMID, nullptr);
+            return false;
+        }
+        // The server keeps the segment alive until it detaches; removing the
+        // name now means the kernel frees it once both sides are done.
+        shmctl(shmid, IPC_RMID, nullptr);
+        shmAddr = static_cast<char*>(addr);
+        shmSize = size;
+        shmSeg = seg;
+        shmAttached = true;
+        shmWidth = width;
+        shmHeight = height;
+        return true;
+    }
+
     Display* display = nullptr;
     xcb_connection_t* xcb = nullptr;
     Window root = 0;
+    int rootWidth = 0;
+    int rootHeight = 0;
     int screen = 0;
     int bits = 0;
     int padding = 0;
@@ -124,6 +181,13 @@ struct X11Desktop::Connection {
     bool test = false;
     bool fixes = false;
     bool monitors = false;
+    bool shm = false;
+    xcb_shm_seg_t shmSeg = 0;
+    char* shmAddr = nullptr;
+    size_t shmSize = 0;
+    int shmWidth = 0;
+    int shmHeight = 0;
+    bool shmAttached = false;
 };
 
 X11Desktop::X11Desktop() = default;
@@ -139,6 +203,10 @@ bool X11Desktop::Open() {
     if (!conn->xcb || xcb_connection_has_error(conn->xcb)) return false;
     conn->screen = DefaultScreen(display);
     conn->root = RootWindow(display, conn->screen);
+    XWindowAttributes attributes{};
+    if (!XGetWindowAttributes(display, conn->root, &attributes)) return false;
+    conn->rootWidth = attributes.width;
+    conn->rootHeight = attributes.height;
     const auto* visual = DefaultVisual(display, conn->screen);
     const int depth = DefaultDepth(display, conn->screen);
     int count = 0;
@@ -156,6 +224,8 @@ bool X11Desktop::Open() {
     conn->test = XTestQueryExtension(display, &event, &error, &major, &minor);
     conn->fixes = XFixesQueryExtension(display, &event, &error);
     conn->monitors = XRRQueryVersion(display, &major, &minor) && (major > 1 || (major == 1 && minor >= 5));
+    const auto* shm = xcb_get_extension_data(conn->xcb, &xcb_shm_id);
+    conn->shm = shm && shm->present;
     x_ = std::move(conn);
     return true;
 }
@@ -196,21 +266,41 @@ std::vector<DisplayInfo> X11Desktop::Displays() {
 bool X11Desktop::Capture(const DisplayInfo& screen, bool withCursor, DesktopFrame& frame) {
     if (!x_ || screen.width > 16384 || screen.height > 16384 ||
         static_cast<int64_t>(screen.width) * screen.height > 32 * 1024 * 1024) return false;
-    const auto cookie = xcb_get_image(x_->xcb, XCB_IMAGE_FORMAT_Z_PIXMAP, x_->root,
-        screen.x, screen.y, screen.width, screen.height, UINT32_MAX);
-    xcb_generic_error_t* error = nullptr;
-    const std::unique_ptr<xcb_get_image_reply_t, decltype(&std::free)> reply(
-        xcb_get_image_reply(x_->xcb, cookie, &error), std::free);
-    std::free(error);
-    if (!reply) return false;
     frame.format = x_->format;
     const int pad = x_->padding;
     frame.stride = ((screen.width * x_->bits + pad - 1) / pad) * (pad / 8);
     const auto bytes = frame.stride * screen.height;
-    if (xcb_get_image_data_length(reply.get()) < bytes) return false;
-    const auto* pixels = xcb_get_image_data(reply.get());
-    frame.pixels.assign(pixels, pixels + bytes);
-    frame.pixels.resize(bytes + 64);
+    bool captured = false;
+    const bool insideRoot = screen.x >= 0 && screen.y >= 0 &&
+        screen.x + screen.width <= x_->rootWidth && screen.y + screen.height <= x_->rootHeight;
+    if (x_->shm && insideRoot && x_->EnsureShm(screen.width, screen.height)) {
+        const auto cookie = xcb_shm_get_image(x_->xcb, x_->root,
+            static_cast<int16_t>(screen.x), static_cast<int16_t>(screen.y),
+            static_cast<uint16_t>(screen.width), static_cast<uint16_t>(screen.height),
+            UINT32_MAX, XCB_IMAGE_FORMAT_Z_PIXMAP, x_->shmSeg, 0);
+        xcb_generic_error_t* error = nullptr;
+        const std::unique_ptr<xcb_shm_get_image_reply_t, decltype(&std::free)> reply(
+            xcb_shm_get_image_reply(x_->xcb, cookie, &error), std::free);
+        std::free(error);
+        if (reply && reply->size >= static_cast<uint32_t>(bytes)) {
+            frame.pixels.resize(bytes + 64);
+            std::memcpy(frame.pixels.data(), x_->shmAddr, bytes);
+            captured = true;
+        }
+    }
+    if (!captured) {
+        const auto cookie = xcb_get_image(x_->xcb, XCB_IMAGE_FORMAT_Z_PIXMAP, x_->root,
+            screen.x, screen.y, screen.width, screen.height, UINT32_MAX);
+        xcb_generic_error_t* error = nullptr;
+        const std::unique_ptr<xcb_get_image_reply_t, decltype(&std::free)> reply(
+            xcb_get_image_reply(x_->xcb, cookie, &error), std::free);
+        std::free(error);
+        if (!reply) return false;
+        if (xcb_get_image_data_length(reply.get()) < bytes) return false;
+        const auto* pixels = xcb_get_image_data(reply.get());
+        frame.pixels.assign(pixels, pixels + bytes);
+        frame.pixels.resize(bytes + 64);
+    }
     if (withCursor && x_->fixes) {
         auto* cursor = XFixesGetCursorImage(x_->display);
         if (cursor) DrawCursor(frame, screen, *cursor);
