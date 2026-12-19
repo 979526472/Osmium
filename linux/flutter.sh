@@ -11,6 +11,37 @@ for name in pubspec.yaml pubspec.lock analysis_options.yaml l10n.yaml; do
     cp -- "$shared/$name" "$project/$name"
   fi
 done
+# Flutter's Linux engine does not fall back to system CJK fonts for the
+# macOS/Cupertino family names used by macos_ui, macos_glass and Cupertino
+# widgets, so point those families at the bundled CJK font in this workspace
+# only (macOS keeps its system fonts).
+python3 - "$project/pubspec.yaml" <<'PY'
+import sys
+
+path = sys.argv[1]
+with open(path, encoding='utf-8') as f:
+    text = f.read()
+families = (
+    '.AppleSystemUIFont',
+    'CupertinoSystemText',
+    'CupertinoSystemDisplay',
+    'Roboto',
+)
+missing = [family for family in families if f'family: {family}\n' not in text]
+if missing:
+    anchor = '        - asset: assets/fonts/zh-cn-l.ttf\n'
+    if anchor not in text:
+        raise SystemExit('OsmiumDesktop font block not found in pubspec.yaml')
+    addition = ''.join(
+        f'    - family: {family}\n'
+        '      fonts:\n'
+        '        - asset: assets/fonts/zh-cn-l.ttf\n'
+        for family in missing
+    )
+    text = text.replace(anchor, anchor + addition, 1)
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(text)
+PY
 ln -sfnT -- "$shared/../shared" "$project/../shared"
 for name in assets lib; do
   ln -sfnT -- "$shared/$name" "$project/$name"
