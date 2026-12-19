@@ -2,13 +2,13 @@
 
 #include "OsmiumCommon.h"
 #include "HostSystemAgent.h"
+#include "HostVideoProgress.h"
 #include <d3d11_1.h>
 #include <dxgi1_6.h>
 #include <wrl/client.h>
 #include <algorithm>
 #include <atomic>
 #include <array>
-#include <functional>
 #include <memory>
 #include <span>
 #include <string>
@@ -58,21 +58,37 @@ namespace osmium
         void SetCaptureCursor(bool captureCursor) { m_CaptureCursor.store(captureCursor, std::memory_order_relaxed); }
 
         void SetYuv420OutputSize(int width, int height, DXGI_FORMAT format, ID3D11Device* encoderDevice,
-                                 bool releaseAfterGpuCopy)
+                                 bool boundReadback)
         {
+            if (m_LastFrameIsYuv420 && (m_Yuv420Width != width || m_Yuv420Height != height ||
+                m_Yuv420Format != format || (m_LastFrameInGpu && encoderDevice != m_Device.Get())))
+            {
+                m_HasLastFrame = false;
+                m_TimeoutsSinceFrame = 0;
+            }
             m_Yuv420Width = width;
             m_Yuv420Height = height;
             m_Yuv420Format = format;
             m_EncoderDevice = encoderDevice;
-            m_ReleaseAfterGpuCopy = releaseAfterGpuCopy;
+            m_BoundReadback = boundReadback;
         }
 
         ID3D11Device* GetDevice() const { return m_Device.Get(); }
+        uint64_t DuplicationGeneration() const { return m_DuplicationGeneration; }
+        bool HasDuplicationFrame() const { return m_Duplication && m_HasLastFrame && !OnSecureDesktop(); }
+        bool WaitingForDesktop() const
+        {
+            return !IsDesktopPair() && !OnSecureDesktop() && (!m_Duplication ||
+                (m_MissingFrameSinceMs && (m_EncoderDevice != m_Device.Get() ||
+                    NowMillis() - m_MissingFrameSinceMs >= 250)));
+        }
+        HostVideoProgress::Sample Progress(uint64_t nowMs) const { return m_Progress.Read(nowMs); }
+        void ReleaseDuplicationFrame();
         void SetMirror(HostDisplayMirror* mirror) { m_Mirror = mirror; }
         void PresentMirror(uint64_t deadlineUs);
         bool CaptureNextFrame(CapturedFrame& outFrame, int initialWaitMs, bool preferPqHdr = false,
                               const std::atomic<bool>* privacyScreenActive = nullptr, int cachedFrameWaitMs = -1,
-                              uint64_t pairDeadlineMs = 0, const std::function<void()>& beforeBlockingAcquire = {});
+                              uint64_t pairDeadlineMs = 0);
         CapturedCursorShape GetCursorShape(HCURSOR cursor) const;
         bool OnSecureDesktop() const { return m_OnSecureDesktop.load(std::memory_order_relaxed); }
         bool HasDesktopDuplication() const
@@ -107,7 +123,7 @@ namespace osmium
         static constexpr int kMaxCursorBoxSize = 512;
 
         bool InitDuplication();
-        void ReleaseDuplicationFrame();
+        uint32_t RecordDuplicationFailure();
         void ReleaseD3DResources();
         bool EnsureCursorScratch(int minSize);
         void ReleaseCursorScratch();
@@ -119,6 +135,8 @@ namespace osmium
         bool DrawGpuCursorOntoInput(bool freshFrame, bool& outChanged);
         bool RefreshCachedYuv420Cursor(bool keepOnGpu, bool captureCursor);
         bool RefreshMonitorBoundsForGdi();
+        bool EnsureGdiBitmap(HDC screen);
+        void ReleaseGdiBitmap();
         bool CaptureViaGdi(CapturedFrame& outFrame, bool captureCursor, bool requireSecure = false);
         bool CaptureSecureDesktop(CapturedFrame& outFrame, bool captureCursor);
         void OverlayCursor(CapturedFrame& frame);
@@ -166,7 +184,17 @@ namespace osmium
         float m_SdrWhiteScale = 1.0f;
         uint64_t m_LastWhiteQueryMs = 0;
         uint64_t m_LastDuplRetryMs = 0;
+        HostVideoProgress m_Progress;
+        uint64_t m_DuplicationGeneration = 0;
+        uint64_t m_LastDuplFailureMs = 0;
+        uint64_t m_MissingFrameSinceMs = 0;
+        uint64_t m_NextFrameRetryMs = 0;
+        uint32_t m_FrameRetries = 0;
         uint64_t m_GdiFallbackUntilMs = 0;
+        HBITMAP m_GdiBitmap = nullptr;
+        void* m_GdiBits = nullptr;
+        int m_GdiWidth = 0;
+        int m_GdiHeight = 0;
         uint64_t m_LastDxgiFrameOrGdiProbeMs = 0;
         uint32_t m_InitialHdrTimeouts = 0;
         uint32_t m_ConsecutiveDuplFailures = 0;
@@ -177,6 +205,11 @@ namespace osmium
         uint32_t m_DiagTimeouts = 0;
         uint32_t m_DiagPointerOnly = 0;
         uint32_t m_DiagNewFrames = 0;
+        uint32_t m_DiagCachedFrames = 0;
+        uint32_t m_DiagGdiFrames = 0;
+        uint32_t m_DiagGdiErrors = 0;
+        uint64_t m_DiagGdiUs = 0;
+        uint64_t m_DiagMaxGdiUs = 0;
         uint64_t m_DiagDesktopUpdates = 0;
         uint64_t m_DiagMergedUpdates = 0;
         uint64_t m_DiagAcquireUs = 0;
@@ -228,7 +261,7 @@ namespace osmium
         int m_Yuv420Height = 0;
         DXGI_FORMAT m_Yuv420Format = DXGI_FORMAT_UNKNOWN;
         ID3D11Device* m_EncoderDevice = nullptr;
-        bool m_ReleaseAfterGpuCopy = false;
+        bool m_BoundReadback = false;
 
         struct Yuv420Conversion
         {

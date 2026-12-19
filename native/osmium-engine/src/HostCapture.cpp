@@ -656,8 +656,19 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
     void HostCapture::ReleaseDuplicationFrame()
     {
         if (!m_DuplicationFrameHeld) return;
-        m_Duplication->ReleaseFrame();
+        HostVideoProgress::Scope step(m_Progress, "dxgi-release");
+        const HRESULT hr = m_Duplication->ReleaseFrame();
         m_DuplicationFrameHeld = false;
+        if (FAILED(hr))
+            OSM_LOG_WARN("DXGI ReleaseFrame failed (hr=0x%08X, generation=%llu)", hr, m_DuplicationGeneration);
+    }
+
+    uint32_t HostCapture::RecordDuplicationFailure()
+    {
+        const auto nowMs = NowMillis();
+        if (nowMs - m_LastDuplFailureMs > 2000) m_ConsecutiveDuplFailures = 0;
+        m_LastDuplFailureMs = nowMs;
+        return ++m_ConsecutiveDuplFailures;
     }
 
     void HostCapture::ReleaseD3DResources()
@@ -716,6 +727,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
         m_DesktopPairDirty = false;
         ReleaseD3DResources();
         ReleaseCursorScratch();
+        ReleaseGdiBitmap();
         m_OnSecureDesktop = false;
         m_LastSecureCheckMs = 0;
         m_LastSecureFrameMs = 0;
@@ -728,6 +740,10 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
         m_ConsecutiveDuplFailures = 0;
         m_TimeoutsSinceFrame = 0;
         m_GdiFallbackUntilMs = 0;
+        m_LastDuplFailureMs = 0;
+        m_LastDuplRetryMs = 0;
+        m_MissingFrameSinceMs = m_NextFrameRetryMs = 0;
+        m_FrameRetries = 0;
         m_RefreshRateHz = 0;
     }
 
@@ -1400,6 +1416,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
 
     bool HostCapture::InitDuplication()
     {
+        HostVideoProgress::Scope step(m_Progress, "dxgi-init");
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         ReleaseD3DResources();
         if (GetAdvancedTuning().hostCaptureMode.load(std::memory_order_relaxed) == 1) return false;
@@ -1538,9 +1555,10 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
         m_LastDxgiFrameOrGdiProbeMs = 0;
         m_InitialHdrTimeouts = 0;
         m_TimeoutsSinceFrame = 0;
-        OSM_LOG_INFO("HostCapture DXGI duplication ready (%dx%d@%dHz, cs=%d, hdr=%d, sdrWhite=%.2fx)",
+        ++m_DuplicationGeneration;
+        OSM_LOG_INFO("HostCapture DXGI duplication opened (%dx%d@%dHz, cs=%d, hdr=%d, sdrWhite=%.2fx, generation=%llu)",
                      m_Width, m_Height, m_RefreshRateHz, static_cast<int>(m_OutputColorSpace),
-                     m_OutputIsHdr ? 1 : 0, m_SdrWhiteScale);
+                     m_OutputIsHdr ? 1 : 0, m_SdrWhiteScale, m_DuplicationGeneration);
         return true;
     }
 
@@ -1725,6 +1743,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
 
     bool HostCapture::BlitYuv420()
     {
+        HostVideoProgress::Scope step(m_Progress, "gpu-convert");
         auto& yuv420 = m_Yuv420;
         if (!yuv420.IsP010())
         {
@@ -2267,12 +2286,34 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
 
     bool HostCapture::ReadStagingPixels(ID3D11Texture2D* texture, size_t rowBytes, size_t rows)
     {
-        return SUCCEEDED(MapStagingPixels(texture, rowBytes, rows, 0));
+        if (!m_BoundReadback && !m_ConsecutiveDuplFailures && !m_MissingFrameSinceMs)
+            return SUCCEEDED(MapStagingPixels(texture, rowBytes, rows, 0));
+        const auto startUs = NowMicros();
+        auto hr = MapStagingPixels(texture, rowBytes, rows, D3D11_MAP_FLAG_DO_NOT_WAIT);
+        if (hr == DXGI_ERROR_WAS_STILL_DRAWING)
+        {
+            HostVideoProgress::Scope step(m_Progress, "gpu-readback-wait");
+            m_Context->Flush();
+            do
+            {
+                const auto elapsedUs = NowMicros() - startUs;
+                if (elapsedUs >= 200000)
+                {
+                    OSM_LOG_WARN("GPU readback timeout after %lluus (generation=%llu)", elapsedUs, m_DuplicationGeneration);
+                    return false;
+                }
+                if (elapsedUs >= 1000) Sleep(1);
+                else SwitchToThread();
+                hr = MapStagingPixels(texture, rowBytes, rows, D3D11_MAP_FLAG_DO_NOT_WAIT);
+            } while (hr == DXGI_ERROR_WAS_STILL_DRAWING);
+        }
+        return SUCCEEDED(hr);
     }
 
     HRESULT HostCapture::MapStagingPixels(ID3D11Texture2D* texture, size_t rowBytes, size_t rows, UINT flags)
     {
         D3D11_MAPPED_SUBRESOURCE mapped{};
+        HostVideoProgress::Scope step(m_Progress, "gpu-readback");
         const HRESULT hr = m_Context->Map(texture, 0, D3D11_MAP_READ, flags, &mapped);
         if (FAILED(hr)) return hr;
         if (mapped.RowPitch < rowBytes)
@@ -2356,8 +2397,9 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
 
     bool HostCapture::CaptureNextFrame(CapturedFrame& outFrame, int initialWaitMs, bool preferPqHdr,
                                        const std::atomic<bool>* privacyScreenActive, int cachedFrameWaitMs,
-                                       uint64_t pairDeadlineMs, const std::function<void()>& beforeBlockingAcquire)
+                                       uint64_t pairDeadlineMs)
     {
+        HostVideoProgress::Scope captureStep(m_Progress, "desktop");
         if (IsDesktopPair())
         {
             const int budgetMs = m_HasLastFrame && cachedFrameWaitMs >= 0 ? cachedFrameWaitMs : initialWaitMs;
@@ -2371,20 +2413,28 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
             {
                 const double secs = static_cast<double>(diagNow - m_DiagLastLogMs) / 1000.0;
                 OSM_LOG_INFO("[diag] capture calls=%.1f/s timeout=%.1f/s pointerOnly=%.1f/s newFrames=%.1f/s waitMs=%d dupl=%d held=%d "
-                             "desktopUpdates=%.1f/s merged=%.1f/s acquire=%.2f/%.2f ms (per call/max)",
+                             "desktopUpdates=%.1f/s merged=%.1f/s acquire=%.2f/%.2f ms (per call/max) "
+                             "cached=%.1f/s gdi=%.1f/s gdiErrors=%u gdiMs=%.2f/%.2f generation=%llu missingMs=%llu",
                              m_DiagCalls / secs, m_DiagTimeouts / secs, m_DiagPointerOnly / secs,
                              m_DiagNewFrames / secs, m_DiagLastWaitMs, m_Duplication ? 1 : 0,
                              m_DuplicationFrameHeld ? 1 : 0, m_DiagDesktopUpdates / secs, m_DiagMergedUpdates / secs,
-                             m_DiagCalls ? m_DiagAcquireUs / (1000.0 * m_DiagCalls) : 0.0, m_DiagMaxAcquireUs / 1000.0);
+                             m_DiagCalls ? m_DiagAcquireUs / (1000.0 * m_DiagCalls) : 0.0, m_DiagMaxAcquireUs / 1000.0,
+                             m_DiagCachedFrames / secs, m_DiagGdiFrames / secs, m_DiagGdiErrors,
+                             m_DiagGdiUs / (1000.0 * std::max(1u, m_DiagGdiFrames + m_DiagGdiErrors)),
+                             m_DiagMaxGdiUs / 1000.0, m_DuplicationGeneration,
+                             m_MissingFrameSinceMs ? diagNow - m_MissingFrameSinceMs : 0ULL);
                 m_DiagCalls = 0;
                 m_DiagTimeouts = 0;
                 m_DiagPointerOnly = 0;
                 m_DiagNewFrames = 0;
+                m_DiagCachedFrames = m_DiagGdiFrames = m_DiagGdiErrors = 0;
+                m_DiagGdiUs = m_DiagMaxGdiUs = 0;
                 m_DiagDesktopUpdates = m_DiagMergedUpdates = 0;
                 m_DiagAcquireUs = m_DiagMaxAcquireUs = 0;
                 m_DiagLastLogMs = diagNow;
             }
             ++m_DiagCalls;
+            m_DiagLastWaitMs = 0;
         }
         const bool captureCursor = m_CaptureCursor.load(std::memory_order_relaxed);
         const auto privacyActive = [&] { return privacyScreenActive && privacyScreenActive->load(); };
@@ -2392,8 +2442,40 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
         {
             // Only the duplication path is used while the excluded overlay is visible.
             if (privacyActive()) return false;
-            if (refreshBounds && !RefreshMonitorBoundsForGdi()) return false;
-            return CaptureViaGdi(outFrame, captureCursor) && !privacyActive();
+            ReleaseDuplicationFrame();
+            HostVideoProgress::Scope step(m_Progress, "gdi");
+            const auto startUs = NowMicros();
+            const bool ok = (!refreshBounds || RefreshMonitorBoundsForGdi()) &&
+                CaptureViaGdi(outFrame, captureCursor) && !privacyActive();
+            const auto elapsedUs = NowMicros() - startUs;
+            m_DiagGdiUs += elapsedUs;
+            m_DiagMaxGdiUs = std::max(m_DiagMaxGdiUs, elapsedUs);
+            if (ok) ++m_DiagGdiFrames;
+            else ++m_DiagGdiErrors;
+            return ok;
+        };
+        const auto waitForDesktop = [&]
+        {
+            if (m_HdrReadbackQueuedUs) return false;
+            m_HasLastFrame = false;
+            const auto now = NowMillis();
+            if (!m_MissingFrameSinceMs)
+            {
+                m_MissingFrameSinceMs = now;
+                m_NextFrameRetryMs = now + 500;
+            }
+            else if (now >= m_NextFrameRetryMs)
+            {
+                ++m_FrameRetries;
+                OSM_LOG_WARN("DXGI first frame missing for %llums (generation=%llu, retry=%u, privacy=%d)",
+                             now - m_MissingFrameSinceMs, m_DuplicationGeneration, m_FrameRetries, privacyActive() ? 1 : 0);
+                const auto retryDelay = 500ULL << std::min(m_FrameRetries, 3u);
+                const bool opened = InitDuplication();
+                m_LastDuplRetryMs = NowMillis();
+                m_NextFrameRetryMs = m_LastDuplRetryMs + retryDelay;
+                if (!opened) m_GdiFallbackUntilMs = m_NextFrameRetryMs;
+            }
+            return captureGdi(!m_Duplication);
         };
         outFrame.captureTimeUs = NowMicros();
         outFrame.isHdr10Pq = false;
@@ -2430,10 +2512,15 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
 
         if (!m_Duplication)
         {
-            if (nowMs - m_LastDuplRetryMs >= 250)
+            if (nowMs - m_LastDuplRetryMs >= 250 &&
+                GetAdvancedTuning().hostCaptureMode.load(std::memory_order_relaxed) != 1)
             {
                 m_LastDuplRetryMs = nowMs;
-                InitDuplication();
+                if (!InitDuplication() && m_MissingFrameSinceMs)
+                {
+                    m_GdiFallbackUntilMs = NowMillis() + 4000;
+                    m_NextFrameRetryMs = m_GdiFallbackUntilMs + 500;
+                }
             }
             if (!m_Duplication)
             {
@@ -2467,6 +2554,15 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
         };
         auto copyCachedFrame = [&](bool updated)
         {
+            if (m_GdiBitmap) ReleaseGdiBitmap();
+            if (!updated) ++m_DiagCachedFrames;
+            if (m_MissingFrameSinceMs && m_HasLastFrame)
+            {
+                OSM_LOG_INFO("DXGI first frame recovered after %llums (generation=%llu, retries=%u)",
+                             NowMillis() - m_MissingFrameSinceMs, m_DuplicationGeneration, m_FrameRetries);
+                m_MissingFrameSinceMs = m_NextFrameRetryMs = 0;
+                m_FrameRetries = 0;
+            }
             if (m_LastFrameIsYuv420 && !updated)
             {
                 RefreshCachedYuv420Cursor(m_LastFrameInGpu, captureCursor);
@@ -2475,7 +2571,6 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
             if (m_LastFrameInGpu)
             {
                 outFrame.yuv420Texture = m_Yuv420.output;
-                if (m_ReleaseAfterGpuCopy && outFrame.yuv420Texture) ReleaseDuplicationFrame();
             }
             else if (revision == 0 || revision != outFrame.pixelRevision)
             {
@@ -2519,11 +2614,10 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
             const int steps = std::min<int>(static_cast<int>(m_TimeoutsSinceFrame), 3);
             waitMs = std::max(waitMs, std::min(33, std::max(waitMs, 4) << steps));
         }
-        if (newHdrFrame) waitMs = 0;
+        if (newHdrFrame || (!m_HasLastFrame && m_MissingFrameSinceMs)) waitMs = 0;
         m_DiagLastWaitMs = waitMs;
 
         const uint64_t waitDeadlineMs = waitStartMs + static_cast<uint64_t>(waitMs);
-        bool pollFirst = m_ReleaseAfterGpuCopy && wantGpuFrame && beforeBlockingAcquire && waitMs > 0;
         int pointerOnlyDrains = 0;
         constexpr int kMaxPointerOnlyDrains = 32;
         bool drainedPointerOnlyToDeadline = false;
@@ -2551,13 +2645,8 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
             desktopRes.Reset();
             frameInfo = {};
             const auto acquireStartUs = NowMicros();
-            hr = m_Duplication->AcquireNextFrame(pollFirst ? 0 : remainingMs, &frameInfo, &desktopRes);
-            if (pollFirst && hr == DXGI_ERROR_WAIT_TIMEOUT)
             {
-                pollFirst = false;
-                beforeBlockingAcquire();
-                const uint64_t now = NowMillis();
-                remainingMs = now < waitDeadlineMs ? static_cast<UINT>(waitDeadlineMs - now) : 0;
+                HostVideoProgress::Scope step(m_Progress, "dxgi-acquire");
                 hr = m_Duplication->AcquireNextFrame(remainingMs, &frameInfo, &desktopRes);
             }
             const auto acquireUs = NowMicros() - acquireStartUs;
@@ -2713,14 +2802,14 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
             {
                 return false;
             }
-            return captureGdi(true);
+            return waitForDesktop();
         }
 
         if (FAILED(hr))
         {
-            m_ConsecutiveDuplFailures++;
-            OSM_LOG_WARN("AcquireNextFrame failed (hr=0x%08X, count=%u); reinitializing duplication",
-                         hr, m_ConsecutiveDuplFailures);
+            RecordDuplicationFailure();
+            OSM_LOG_WARN("AcquireNextFrame failed (hr=0x%08X, count=%u, generation=%llu, device=0x%08X)",
+                         hr, m_ConsecutiveDuplFailures, m_DuplicationGeneration, m_Device->GetDeviceRemovedReason());
             m_LastDuplRetryMs = NowMillis();
             if (m_ConsecutiveDuplFailures >= 3)
             {
@@ -2730,19 +2819,17 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
                 m_ConsecutiveDuplFailures = 0;
                 return captureGdi(true);
             }
-            InitDuplication();
-            if (!m_Duplication || !m_HasLastFrame)
-            {
-                return captureGdi(true);
-            }
-            return false;
+            if (InitDuplication()) return false;
+            return captureGdi(true);
         }
 
         if (frameInfo.LastPresentTime.QuadPart == 0 && !m_HasLastFrame)
         {
-            return m_HdrReadbackQueuedUs == 0 && captureGdi(true);
+            desktopRes.Reset();
+            return waitForDesktop();
         }
 
+        HostVideoProgress::Scope pixels(m_Progress, "dxgi-pixels");
         bool mapSucceeded = false;
         ComPtr<ID3D11Texture2D> acquiredTex;
         if (SUCCEEDED(desktopRes.As(&acquiredTex)))
@@ -2849,8 +2936,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
 
         if (!mapSucceeded)
         {
-            m_ConsecutiveDuplFailures++;
-            if (m_ConsecutiveDuplFailures >= 3)
+            if (RecordDuplicationFailure() >= 3)
             {
                 OSM_LOG_WARN("DXGI frame readback failed %u times; falling back to GDI for 5s",
                              m_ConsecutiveDuplFailures);
@@ -2868,8 +2954,41 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
         return copyCachedFrame(true);
     }
 
+    void HostCapture::ReleaseGdiBitmap()
+    {
+        if (m_GdiBitmap) DeleteObject(m_GdiBitmap);
+        m_GdiBitmap = nullptr;
+        m_GdiBits = nullptr;
+        m_GdiWidth = m_GdiHeight = 0;
+    }
+
+    bool HostCapture::EnsureGdiBitmap(HDC screen)
+    {
+        if (m_GdiBitmap && m_GdiWidth == m_Width && m_GdiHeight == m_Height) return true;
+        ReleaseGdiBitmap();
+        BITMAPINFO bmi{};
+        bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        bmi.bmiHeader.biWidth = m_Width;
+        bmi.bmiHeader.biHeight = -m_Height;
+        bmi.bmiHeader.biPlanes = 1;
+        bmi.bmiHeader.biBitCount = 32;
+        bmi.bmiHeader.biCompression = BI_RGB;
+        m_GdiBitmap = CreateDIBSection(screen, &bmi, DIB_RGB_COLORS, &m_GdiBits, nullptr, 0);
+        if (!m_GdiBitmap || !m_GdiBits)
+        {
+            ReleaseGdiBitmap();
+            return false;
+        }
+        m_GdiWidth = m_Width;
+        m_GdiHeight = m_Height;
+        return true;
+    }
+
     bool HostCapture::CaptureViaGdi(CapturedFrame& outFrame, bool captureCursor, bool requireSecure)
     {
+        HostVideoProgress::Scope step(m_Progress, requireSecure ? "secure-gdi" : "gdi-capture");
+        const auto previousDesktop = m_CaptureDesk;
+        const auto previousRevision = outFrame.pixelRevision;
         outFrame.pixelRevision = 0;
         outFrame.width = m_Width;
         outFrame.height = m_Height;
@@ -2882,6 +3001,9 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
         // Windows renames/moves input during the lock and logon transitions (issue #39).
         if (!HostSystemAgent::SyncThreadDesktopToInput(&m_CaptureDesk) ||
             (!requireSecure && HostSystemAgent::IsInputDesktopSecure())) return false;
+        if (previousDesktop != m_CaptureDesk) ReleaseGdiBitmap();
+        const bool compare = !requireSecure && m_GdiBitmap && m_GdiWidth == m_Width && m_GdiHeight == m_Height &&
+            previousRevision == 0;
         HDC hScreen = GetDC(nullptr);
         if (!hScreen) return false;
 
@@ -2892,31 +3014,22 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
             return false;
         }
 
-        BITMAPINFO bmi{};
-        bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-        bmi.bmiHeader.biWidth = m_Width;
-        bmi.bmiHeader.biHeight = -m_Height;
-        bmi.bmiHeader.biPlanes = 1;
-        bmi.bmiHeader.biBitCount = 32;
-        bmi.bmiHeader.biCompression = BI_RGB;
-
-        void* bits = nullptr;
-        HBITMAP hBmp = CreateDIBSection(hScreen, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
-        if (!hBmp || !bits)
+        if (!EnsureGdiBitmap(hScreen))
         {
             DeleteDC(hMem);
             ReleaseDC(nullptr, hScreen);
             return false;
         }
 
-        HGDIOBJ oldObj = SelectObject(hMem, hBmp);
-        if (!BitBlt(hMem, 0, 0, m_Width, m_Height, hScreen, m_DesktopRect.left, m_DesktopRect.top,
+        m_Progress.Set("gdi-bitblt");
+        HGDIOBJ oldObj = SelectObject(hMem, m_GdiBitmap);
+        if (!oldObj || oldObj == HGDI_ERROR ||
+            !BitBlt(hMem, 0, 0, m_Width, m_Height, hScreen, m_DesktopRect.left, m_DesktopRect.top,
                     SRCCOPY | CAPTUREBLT))
         {
-            SelectObject(hMem, oldObj);
-            DeleteObject(hBmp);
             DeleteDC(hMem);
             ReleaseDC(nullptr, hScreen);
+            ReleaseGdiBitmap();
             return false;
         }
 
@@ -2937,15 +3050,24 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
             }
         }
 
-        const size_t totalBytes = static_cast<size_t>(m_Width) * static_cast<size_t>(m_Height) * 4;
-        outFrame.pixels.resize(totalBytes);
-        memcpy(outFrame.pixels.data(), bits, totalBytes);
-        outFrame.updated = true;
-
+        m_Progress.Set("gdi-flush");
+        const bool ready = GdiFlush() != FALSE;
         SelectObject(hMem, oldObj);
-        DeleteObject(hBmp);
         DeleteDC(hMem);
         ReleaseDC(nullptr, hScreen);
+        if (!ready)
+        {
+            ReleaseGdiBitmap();
+            return false;
+        }
+        const size_t totalBytes = static_cast<size_t>(m_Width) * static_cast<size_t>(m_Height) * 4;
+        outFrame.updated = !compare || outFrame.pixels.size() != totalBytes ||
+            std::memcmp(outFrame.pixels.data(), m_GdiBits, totalBytes) != 0;
+        if (outFrame.updated)
+        {
+            outFrame.pixels.resize(totalBytes);
+            memcpy(outFrame.pixels.data(), m_GdiBits, totalBytes);
+        }
         return true;
     }
 
@@ -2988,6 +3110,9 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
                 m_SecureCaptureFailureLogged = false;
                 m_SecureCaptureAttempts = 0;
                 ReleaseCursorScratch();
+                ReleaseGdiBitmap();
+                m_MissingFrameSinceMs = m_NextFrameRetryMs = 0;
+                m_FrameRetries = 0;
                 if (secure)
                 {
                     m_SecureEnteredMs = nowMs;

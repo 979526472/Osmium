@@ -72,6 +72,9 @@
     <ClInclude Include="src\HostVideoEncoder.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="src\HostVideoProgress.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="src\KeyboardInput.h">
       <Filter>Header Files</Filter>
     </ClInclude>

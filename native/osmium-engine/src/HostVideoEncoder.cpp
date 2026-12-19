@@ -29,6 +29,22 @@ namespace osmium
         std::mutex g_WorkingEncoderCacheMutex;
         std::unordered_map<std::string, WorkingEncoderEntry> g_WorkingEncoderCache;
 
+        struct NvencRecovery
+        {
+            uint64_t untilMs = 0;
+            uint32_t outstanding = 0;
+
+            bool Active(uint64_t nowMs) const { return outstanding || nowMs < untilMs; }
+        };
+
+        struct NvencGpuHealth
+        {
+            NvencRecovery d3d;
+            NvencRecovery systemMemory;
+        };
+
+        std::unordered_map<std::string, NvencGpuHealth> g_NvencHealth;
+
         std::string MakeEncoderCacheKey(
             int codecPref,
             int encoderPref,
@@ -433,8 +449,28 @@ namespace osmium
         m_ActiveBitrateKbps = clamped;
     }
 
+    void HostVideoEncoder::ReportNvencStall(bool d3dOnly)
+    {
+        std::string gpu;
+        bool d3d;
+        {
+            std::lock_guard lock(g_WorkingEncoderCacheMutex);
+            if (m_WatchedNvencGpu.empty() || m_ReportedStall || (d3dOnly && !m_WatchedD3dInput)) return;
+            gpu = m_WatchedNvencGpu;
+            d3d = m_WatchedD3dInput;
+            auto& health = g_NvencHealth[gpu];
+            auto& path = d3d ? health.d3d : health.systemMemory;
+            ++path.outstanding;
+            path.untilMs = NowMillis() + 300000;
+            m_ReportedStall = true;
+        }
+        OSM_LOG_WARN("NVENC stall guard gpu=%s input=%s, avoiding this path until released and for at least 5 min",
+                     gpu.c_str(), d3d ? "D3D11" : "system-memory");
+    }
+
     void HostVideoEncoder::Shutdown()
     {
+        HostVideoProgress::Scope step(m_Progress, "encoder-close");
         m_LastCodecError = 0;
         m_ConvertedPixelRevision = 0;
         if (m_SwsCtx)
@@ -475,6 +511,17 @@ namespace osmium
         m_ActiveGpuName.clear();
         m_ActiveGpuId.clear();
         m_CachedParamSets.clear();
+        {
+            std::lock_guard lock(g_WorkingEncoderCacheMutex);
+            if (m_ReportedStall)
+            {
+                auto& health = g_NvencHealth.at(m_WatchedNvencGpu);
+                auto& path = m_WatchedD3dInput ? health.d3d : health.systemMemory;
+                --path.outstanding;
+                m_ReportedStall = false;
+            }
+            m_WatchedNvencGpu.clear();
+        }
     }
 
     bool HostVideoEncoder::Initialize(
@@ -494,6 +541,7 @@ namespace osmium
         bool isWanRoute,
         bool allowIntraRefresh)
     {
+        HostVideoProgress::Scope step(m_Progress, "encoder-open");
         Shutdown();
 
         m_SrcWidth = srcWidth;
@@ -602,6 +650,11 @@ namespace osmium
             {
                 std::lock_guard<std::mutex> cl(g_WorkingEncoderCacheMutex);
                 g_WorkingEncoderCache[encCacheKey] = {cand.ffmpegName, activeGpuId};
+                if (m_IsNvenc)
+                {
+                    m_WatchedNvencGpu = activeGpuId;
+                    m_WatchedD3dInput = m_CodecCtx->hw_frames_ctx != nullptr;
+                }
             }
             m_YuvFrame = av_frame_alloc();
             if (m_CodecCtx->hw_frames_ctx) m_HardwareFrame = av_frame_alloc();
@@ -770,6 +823,27 @@ namespace osmium
                 }
                 if (gpuCandidates.empty()) continue;
 
+                bool useHardwareFrames = allowHardwareFrames;
+                if (gpu.vendorId == 0x10DE)
+                {
+                    NvencGpuHealth health;
+                    {
+                        std::lock_guard lock(g_WorkingEncoderCacheMutex);
+                        const auto it = g_NvencHealth.find(gpu.id);
+                        if (it != g_NvencHealth.end()) health = it->second;
+                    }
+                    const auto now = NowMillis();
+                    if (health.systemMemory.Active(now))
+                    {
+                        OSM_LOG_WARN("Skipping stalled NVENC on %s, trying another encoder", gpu.name.c_str());
+                        continue;
+                    }
+                    if (health.d3d.Active(now))
+                    {
+                        useHardwareFrames = false;
+                        OSM_LOG_WARN("NVENC compatibility on %s, using system-memory input", gpu.name.c_str());
+                    }
+                }
 
                 if (!cachedEntry.ffmpegName.empty() &&
                     (cachedEntry.gpuId.empty() || cachedEntry.gpuId == gpu.id))
@@ -827,7 +901,7 @@ namespace osmium
                 for (const auto& cand : gpuCandidates)
                 {
                     if (TryOpenCandidate(cand, fps, bitrateKbps, enableHdr, enableYuv444,
-                                         &target, allowHardwareFrames))
+                                         &target, useHardwareFrames))
                     {
                         if (hasCustomGpuRequest && !isUserPreferred && !preferredGpuUnavailable)
                         {
@@ -1344,6 +1418,7 @@ namespace osmium
 
     bool HostVideoEncoder::PrepareHardwareFrame(ID3D11Texture2D* yuv420Texture)
     {
+        HostVideoProgress::Scope step(m_Progress, yuv420Texture ? "gpu-copy" : "gpu-upload");
         auto copyTextureToD3dFrame = [&](AVBufferRef* d3dFramesRef, AVFrame* d3dFrame) -> bool
         {
             auto* frames = reinterpret_cast<AVHWFramesContext*>(d3dFramesRef->data);
@@ -1436,6 +1511,8 @@ namespace osmium
     bool HostVideoEncoder::PrepareFrame(const uint8_t* pixels, int srcStride, AVPixelFormat inputFormat,
                                         uint64_t pixelRevision, ID3D11Texture2D* yuv420Texture)
     {
+        HostVideoProgress::Scope step(m_Progress, "prepare");
+        m_LastSubmitUs = m_LastReceiveUs = 0;
         m_LastCodecError = 0;
         if (!m_CodecCtx || !m_YuvFrame || (yuv420Texture ? !m_HardwareFrame : !pixels)) return false;
 
@@ -1505,6 +1582,7 @@ namespace osmium
 
     bool HostVideoEncoder::EncodePreparedFrame(std::vector<EncodedPacket>& outPackets, bool retainBuffers)
     {
+        HostVideoProgress::Scope step(m_Progress, "encode");
         const bool forcedIdr = m_ForceIdr.exchange(false);
         AVFrame* submitFrame = m_HardwareFrame ? m_HardwareFrame : m_YuvFrame;
         submitFrame->pts = m_Pts++;
@@ -1520,11 +1598,25 @@ namespace osmium
             submitFrame->flags &= ~AV_FRAME_FLAG_KEY;
         }
 
+        auto submit = [&]
+        {
+            const auto beginUs = NowMicros();
+            HostVideoProgress::Scope sending(m_Progress, "avcodec_send_frame");
+            const int result = avcodec_send_frame(m_CodecCtx, submitFrame);
+            m_LastSubmitUs += NowMicros() - beginUs;
+            return result;
+        };
         auto drainPackets = [&]() -> bool
         {
             while (true)
             {
-                int r = avcodec_receive_packet(m_CodecCtx, m_Pkt);
+                int r;
+                {
+                    const auto beginUs = NowMicros();
+                    HostVideoProgress::Scope receiving(m_Progress, "avcodec_receive_packet");
+                    r = avcodec_receive_packet(m_CodecCtx, m_Pkt);
+                    m_LastReceiveUs += NowMicros() - beginUs;
+                }
                 if (r == AVERROR(EAGAIN))
                 {
                     return true;
@@ -1609,7 +1701,7 @@ namespace osmium
             }
         };
 
-        int err = avcodec_send_frame(m_CodecCtx, submitFrame);
+        int err = submit();
         if (err == AVERROR(EAGAIN))
         {
             if (!drainPackets())
@@ -1617,7 +1709,7 @@ namespace osmium
                 if (forcedIdr) m_ForceIdr.store(true);
                 return false;
             }
-            err = avcodec_send_frame(m_CodecCtx, submitFrame);
+            err = submit();
         }
         if (err < 0)
         {

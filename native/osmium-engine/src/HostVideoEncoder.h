@@ -2,6 +2,7 @@
 
 #include "OsmiumCommon.h"
 #include "OsmiumProtocol.h"
+#include "HostVideoProgress.h"
 
 #include <atomic>
 #include <memory>
@@ -96,6 +97,11 @@ namespace osmium
         bool EncodePreparedFrame(std::vector<EncodedPacket>& outPackets, bool retainBuffers);
         void ExcludeEncoderForSession(const std::string& ffmpegName);
         void ClearExcludedEncoders() { m_ExcludedEncoders.clear(); }
+        void InheritCompatibility(const HostVideoEncoder& previous)
+        {
+            m_ExcludedEncoders = previous.m_ExcludedEncoders;
+            m_QsvCompatibility = previous.m_QsvCompatibility;
+        }
 
         bool EncodeFrame(
             const uint8_t* pixels,
@@ -126,6 +132,11 @@ namespace osmium
         bool IsHardwareEncoder() const { return m_IsHardware; }
         bool SupportsRuntimeBitrate() const { return m_RuntimeBitrate; }
         bool IsUsingQsv() const { return m_UsingQsv.load(std::memory_order_relaxed); }
+        bool IsNvenc() const { return m_IsNvenc; }
+        void ReportNvencStall(bool d3dOnly);
+        HostVideoProgress::Sample Progress(uint64_t nowMs) const { return m_Progress.Read(nowMs); }
+        uint64_t LastSubmitUs() const { return m_LastSubmitUs; }
+        uint64_t LastReceiveUs() const { return m_LastReceiveUs; }
         bool RequiresImmediateRecovery() const;
         bool EnableQsvCompatibility();
 
@@ -195,6 +206,12 @@ namespace osmium
         proto::VideoCodecId m_CodecId = proto::VideoCodecId::H264;
         bool m_IsHardware = false;
         bool m_IsNvenc = false;
+        HostVideoProgress m_Progress;
+        uint64_t m_LastSubmitUs = 0;
+        uint64_t m_LastReceiveUs = 0;
+        std::string m_WatchedNvencGpu;
+        bool m_WatchedD3dInput = false;
+        bool m_ReportedStall = false;
         bool m_IsWanRoute = false;
         bool m_AllowIntraRefresh = false;
         bool m_HdrActive = false;
