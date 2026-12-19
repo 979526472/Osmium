@@ -49,7 +49,8 @@ namespace osmium
 
         void OnWindowResized(int width, int height, float dpiScale = 1.0f);
         // True only when a cached frame reaches the swap chain for the first time.
-        bool RepaintIfResized(int32_t& width, int32_t& height, uint32_t* frameId = nullptr);
+        bool PresentPending(int32_t& width, int32_t& height, uint32_t* frameId = nullptr);
+        int RenderWaitMs(int idleMs) const;
         void SetVsync(bool enableVsync) { m_Vsync.store(enableVsync); }
 
         void SetHdrRequested(bool hdr)
@@ -110,7 +111,7 @@ namespace osmium
             double& outDecodeMs,
             bool& outVideoFailure,
             FrameOutput& output,
-            bool forceImmediatePresent = false,
+            bool newerFrameReady = false,
             uint32_t frameId = 0);
 
         void UpdateOverlayStats(const OsmiumClientStats& statsSnapshot);
@@ -136,6 +137,7 @@ namespace osmium
             int32_t lastRecvErr = 0;
             uint32_t lastPresentHr = 0;
             uint32_t lastResizeHr = 0;
+            bool nonblocking = false;
             bool needsKeyframeNow = false;
         };
 
@@ -165,7 +167,8 @@ namespace osmium
         bool EnsureVideoIntermediate(int w, int h, DXGI_FORMAT format);
         bool InitQuadRenderer();
         bool EnsureDecoder(proto::VideoCodecId codecId, int width, int height, uint8_t colorFlags, bool isKeyFrame);
-        bool PresentSwapChainLocked(UINT syncInterval, bool newerFrameReady = false);
+        enum class PresentKind { Repaint, Latest, CatchUp };
+        bool PresentSwapChainLocked(PresentKind kind);
         uint32_t DecodedFrameId() const
         {
             // Use the decoder output even when rendering a cross-GPU staging copy without timestamps.
@@ -218,6 +221,8 @@ namespace osmium
         Microsoft::WRL::ComPtr<IDXGISwapChain1> m_SwapChain;
         bool m_NonblockingPresent = true;
         bool m_PresentDeferred = false;
+        uint32_t m_DeferredFrameId = 0;
+        uint64_t m_DeferredSinceUs = 0;
         bool m_HasPresented = false;
         Microsoft::WRL::ComPtr<ID3D11RenderTargetView> m_BackbufferRtv;
         std::string m_PreferredGpuId;
@@ -323,7 +328,7 @@ namespace osmium
         bool m_RenderDesktopPair = false;
         bool m_NeedsResize = false;
         bool m_NeedsKeyframe = true;
-        int m_ConsecutiveNoOutput = 0;
+        uint32_t m_ConsecutiveNoOutput = 0;
         bool m_IsHardware = false;
         std::string m_DecoderName = "Uninitialized";
         std::string m_CodecName = "H.264";

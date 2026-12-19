@@ -5251,6 +5251,7 @@ namespace
         int height = 0;
         uint8_t colorFlags = 0;
         uint64_t captureTimeUs = 0;
+        uint64_t assembledUs = 0;
         std::vector<uint8_t> payload;
     };
 
@@ -6364,6 +6365,7 @@ namespace
                     }
                     if (assembled)
                     {
+                        frame.assembledUs = NowMicros();
                         ctx->receivedFrames.fetch_add(1);
                         uint32_t queueDropped;
                         {
@@ -6932,14 +6934,38 @@ namespace
         uint64_t lastDiagMs = lastStatsMs;
         uint64_t lastWaitKeyLogMs = 0;
         uint32_t diagPrevRendered = 0;
-        video::StageTiming clientProcessing, clientPresent, clientIntervals;
+        video::StageTiming clientProcessing, clientPresent, clientIntervals, clientLatency;
+        uint64_t peakDecodeWaitUs = 0;
         uint64_t lastVideoPresentUs = 0;
         uint32_t deferredPresents = 0;
+        uint32_t resumedPresents = 0;
+        size_t peakQueue = 0;
+        uint64_t peakQueueMs = 0;
         bool prevGateWaiting = true;
         bool needsVideoAfterLinkGap = false;
 
-        auto recordPresentation = [&](uint32_t count)
+        struct VideoStamp
         {
+            uint64_t captureUs;
+            uint64_t assembledUs;
+            uint32_t id;
+            uint8_t flags;
+        };
+        std::array<VideoStamp, 32> stamps{};
+        auto recordPresentation = [&](uint32_t count, uint32_t frameId)
+        {
+            const uint64_t presentUs = NowMicros();
+            if (lastVideoPresentUs) clientIntervals.Record(presentUs - lastVideoPresentUs);
+            lastVideoPresentUs = presentUs;
+            const auto& stamp = stamps[frameId % stamps.size()];
+            if (stamp.id == frameId && stamp.assembledUs != 0)
+            {
+                if (presentUs >= stamp.assembledUs) clientLatency.Record(presentUs - stamp.assembledUs);
+                if (stamp.captureUs > 0) ctx->audioPlayer.NotifyVideoFrameRendered(stamp.captureUs, presentUs);
+                ctx->enableHdr.store((stamp.flags & proto::kVideoFlagHdr) != 0 ? 1 : 0);
+                ctx->enableYuv444.store((stamp.flags & proto::kVideoFlagYuv444) != 0 ? 1 : 0);
+            }
+            ctx->presentedFrameId.store(frameId, std::memory_order_relaxed);
             ctx->lastRenderOkMs.store(NowMillis(), std::memory_order_relaxed);
             needsVideoAfterLinkGap = false;
             renderedTotal += count;
@@ -7025,7 +7051,8 @@ namespace
                 std::unique_lock<std::mutex> ql(ctx->queueMutex);
                 if (ctx->frameQueue.empty())
                 {
-                    ctx->queueCv.wait_for(ql, std::chrono::milliseconds(hasPendingRetx ? 3 : 8));
+                    const int waitMs = ctx->decoder.RenderWaitMs(hasPendingRetx ? 3 : 8);
+                    ctx->queueCv.wait_for(ql, std::chrono::milliseconds(waitMs));
                 }
                 uint32_t gateDropped = 0;
                 hasFrame = ctx->decodeGate.SelectNext(
@@ -7064,6 +7091,8 @@ namespace
             FlushPendingUdpActions(ctx);
 
 
+            peakQueue = std::max(peakQueue, queuedAfterPop);
+            peakQueueMs = std::max(peakQueueMs, queueSpanMs);
             const bool severeBacklog =
                 !gateWaiting &&
                 ((queueSpanMs >= 250ULL && queuedAfterPop >= 12) ||
@@ -7089,10 +7118,12 @@ namespace
             if (!hasFrame)
             {
                 uint32_t repaintFrameId = 0;
-                if (ctx->decoder.RepaintIfResized(stats.videoWidth, stats.videoHeight, &repaintFrameId))
+                const auto retryStartUs = NowMicros();
+                if (ctx->decoder.PresentPending(stats.videoWidth, stats.videoHeight, &repaintFrameId))
                 {
-                    ctx->presentedFrameId.store(repaintFrameId, std::memory_order_relaxed);
-                    recordPresentation(1);
+                    clientPresent.Record(NowMicros() - retryStartUs);
+                    ++resumedPresents;
+                    recordPresentation(1, repaintFrameId);
                 }
                 const bool linkIsBack = lastRx != 0 && lastRx <= nowMs && nowMs - lastRx < 1000ULL;
                 if (!hasRenderedFirstFrame || gateWaiting || (needsVideoAfterLinkGap && linkIsBack) ||
@@ -7124,7 +7155,11 @@ namespace
 
                     bool videoFailure = false;
                     ClientVideoDecoder::FrameOutput output;
+                    stamps[nextFrame.frameId % stamps.size()] =
+                        {nextFrame.captureTimeUs, nextFrame.assembledUs, nextFrame.frameId, nextFrame.colorFlags};
                     const auto processStartUs = NowMicros();
+                    if (nextFrame.assembledUs && processStartUs >= nextFrame.assembledUs)
+                        peakDecodeWaitUs = std::max(peakDecodeWaitUs, processStartUs - nextFrame.assembledUs);
                     bool ok = ctx->decoder.DecodeAndRenderFrame(
                         nextFrame.codecId,
                         nextFrame.isKeyFrame,
@@ -7146,26 +7181,20 @@ namespace
                     deferredPresents += output.deferred;
                     hasAcceptedFrame = hasAcceptedFrame || ok;
                     decodedTotal += output.decoded;
-                    if (output.presented != 0)
+                    if (output.decoded != 0)
                     {
-                        if (lastVideoPresentUs) clientIntervals.Record(processEndUs - lastVideoPresentUs);
-                        lastVideoPresentUs = processEndUs;
-                        stats.videoWidth = nextFrame.width;
-                        stats.videoHeight = nextFrame.height;
-                        ctx->decodeOkCount.fetch_add(1, std::memory_order_relaxed);
-                        if (nextFrame.captureTimeUs > 0)
-                        {
-                            ctx->audioPlayer.NotifyVideoFrameRendered(nextFrame.captureTimeUs, NowMicros());
-                        }
+                        ctx->decodeOkCount.fetch_add(output.decoded, std::memory_order_relaxed);
+                        avgDecodeMs = avgDecodeMs * 0.85 + decMs * 0.15;
                         if (nextFrame.isKeyFrame || (!gateWaiting && queuedAfterPop <= osmium::kVideoMaxOrderedBacklog))
                         {
                             idrRetryCount = 0;
                         }
-                        ctx->enableHdr.store((nextFrame.colorFlags & proto::kVideoFlagHdr) != 0 ? 1 : 0);
-                        ctx->enableYuv444.store((nextFrame.colorFlags & proto::kVideoFlagYuv444) != 0 ? 1 : 0);
-                        avgDecodeMs = avgDecodeMs * 0.85 + decMs * 0.15;
-                        ctx->presentedFrameId.store(output.frameId, std::memory_order_relaxed);
-                        recordPresentation(output.presented);
+                    }
+                    if (output.presented != 0)
+                    {
+                        stats.videoWidth = nextFrame.width;
+                        stats.videoHeight = nextFrame.height;
+                        recordPresentation(output.presented, output.frameId);
                     }
                     if (!ok || videoFailure)
                     {
@@ -7248,14 +7277,24 @@ namespace
                 if (clientProcessing.samples)
                 {
                     OSM_LOG_INFO("Client frame pipeline decode+draw=%.2f/%.2f present=%.2f/%.2f "
-                                 "interval=%.2f/%.2f ms (p95/p99) deferred=%u",
+                                 "interval=%.2f/%.2f ms (p95/p99) deferred=%u resumed=%u peakQueue=%zu "
+                                 "peakSpanMs=%llu nonblocking=%d assembledToPresentMs=%.2f/%.2f (p95/max) "
+                                 "maxMs(queue/decode+draw/present/interval)=%.2f/%.2f/%.2f/%.2f",
                                  clientProcessing.PercentileMs(95), clientProcessing.PercentileMs(99),
                                  clientPresent.PercentileMs(95), clientPresent.PercentileMs(99),
-                                 clientIntervals.PercentileMs(95), clientIntervals.PercentileMs(99), deferredPresents);
+                                 clientIntervals.PercentileMs(95), clientIntervals.PercentileMs(99), deferredPresents,
+                                 resumedPresents, peakQueue, peakQueueMs, decDiag.nonblocking ? 1 : 0,
+                                 clientLatency.PercentileMs(95), clientLatency.MaxMs(), peakDecodeWaitUs / 1000.0,
+                                 clientProcessing.MaxMs(), clientPresent.MaxMs(), clientIntervals.MaxMs());
                     clientProcessing = {};
                     clientPresent = {};
                     clientIntervals = {};
+                    clientLatency = {};
+                    peakDecodeWaitUs = 0;
                     deferredPresents = 0;
+                    resumedPresents = 0;
+                    peakQueue = 0;
+                    peakQueueMs = 0;
                 }
 
                 const uint64_t lastAny = ctx->lastRecvAnyPktMs.load(std::memory_order_relaxed);
@@ -9682,7 +9721,7 @@ OSMIUM_API int32_t Osmium_RunClientSession(
         uint32_t queuedHead = 0;
         {
             std::unique_lock<std::mutex> ql(queueMutex);
-            if (frameQueue.empty()) queueCv.wait_for(ql, std::chrono::milliseconds(4));
+            if (frameQueue.empty()) queueCv.wait_for(ql, std::chrono::milliseconds(decoder.RenderWaitMs(4)));
             uint32_t gateDropped = 0;
             hasFrame = decodeGate.SelectNext(
                 frameQueue, NowMillis(), gateDropped, nextFrame, reorderGraceMs);
@@ -9695,7 +9734,7 @@ OSMIUM_API int32_t Osmium_RunClientSession(
 
         if (!hasFrame)
         {
-            if (decoder.RepaintIfResized(stats.videoWidth, stats.videoHeight)) recordPresentation(1);
+            if (decoder.PresentPending(stats.videoWidth, stats.videoHeight)) recordPresentation(1);
             if ((!hasRenderedFirstFrame || decodeGate.waitingForKeyframe) && (nowMs - lastIdrReqMs >= idrMinGapMs))
             {
                 lastIdrReqMs = nowMs;
@@ -9732,15 +9771,15 @@ OSMIUM_API int32_t Osmium_RunClientSession(
                 bool ok = decoder.DecodeAndRenderFrame(
                     nextFrame.codecId, nextFrame.isKeyFrame, nextFrame.width, nextFrame.height, nextFrame.colorFlags,
                     nextFrame.payload.data(), nextFrame.payload.size(), stats, decMs, videoFailure, output,
-                    newerFrameReady);
+                    newerFrameReady, nextFrame.frameId);
 
                 hasAcceptedFrame = hasAcceptedFrame || ok;
                 decodedTotal += output.decoded;
+                if (output.decoded != 0) avgDecodeMs = avgDecodeMs * 0.85 + decMs * 0.15;
                 if (output.presented != 0)
                 {
                     stats.videoWidth = nextFrame.width;
                     stats.videoHeight = nextFrame.height;
-                    avgDecodeMs = avgDecodeMs * 0.85 + decMs * 0.15;
                     recordPresentation(output.presented);
                 }
                 if (!ok || videoFailure)

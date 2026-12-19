@@ -1256,18 +1256,33 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         m_NeedsRepaint.store(true, std::memory_order_relaxed);
     }
 
-    bool ClientVideoDecoder::RepaintIfResized(int32_t& width, int32_t& height, uint32_t* frameId)
+    int ClientVideoDecoder::RenderWaitMs(int idleMs) const
+    {
+        constexpr uint64_t fastRetryWindowUs = 100000;
+        if (!m_PresentDeferred || NowMicros() - m_DeferredSinceUs >= fastRetryWindowUs) return idleMs;
+        return std::min(idleMs, 2);
+    }
+
+    bool ClientVideoDecoder::PresentPending(int32_t& width, int32_t& height, uint32_t* frameId)
     {
         std::lock_guard<std::mutex> lock(m_RenderMutex);
         const bool viewChanged = m_NeedsRepaint.exchange(false);
-        if ((!m_NeedsResize && !viewChanged) || !m_SwapChain) return false;
+        if (!m_SwapChain) return false;
+        if (!m_NeedsResize && !viewChanged)
+        {
+            if (!m_PresentDeferred || !PresentSwapChainLocked(PresentKind::Latest)) return false;
+            if (frameId) *frameId = m_DeferredFrameId;
+            width = m_VideoWidth;
+            height = m_VideoHeight;
+            return true;
+        }
         ResizeSwapChainIfNeeded(m_LastSrcHdr);
         if (!m_BackbufferRtv || !m_SwapChain) return false;
 
         auto presentSnapshot = [&](int w, int h)
         {
             const bool pending = m_SnapshotPending;
-            if (!PresentSwapChainLocked(0) || !pending) return false;
+            if (!PresentSwapChainLocked(PresentKind::Repaint) || !pending) return false;
             if (frameId) *frameId = m_SnapshotFrameId;
             width = w;
             height = h;
@@ -1294,6 +1309,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
 
         const float bgSdr[4] = {0.043f, 0.051f, 0.071f, 1.0f};
         const float bgHdr[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+        m_PresentDeferred = false;
         m_Context->ClearRenderTargetView(m_BackbufferRtv.Get(), m_SwapChainIsHdr ? bgHdr : bgSdr);
         m_SwapChain->Present(0, 0);
         return false;
@@ -1326,6 +1342,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
             m_BackbufferVpOutView.Reset();
             m_BackbufferRtv.Reset();
             m_HasPresented = false;
+            m_PresentDeferred = false;
             const HRESULT hr = m_SwapChain->ResizeBuffers(0, static_cast<UINT>(m_WindowWidth),
                 static_cast<UINT>(m_WindowHeight), format, desc.Flags);
             if (SUCCEEDED(hr)) bufferFormat = format;
@@ -1483,6 +1500,8 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         }
 
         m_ReopenOnKeyframe = false;
+        m_PresentDeferred = false;
+        m_SnapshotPending = false;
         ClearHwViewCaches();
         if (m_CodecCtx) avcodec_free_context(&m_CodecCtx);
         if (m_HwDeviceCtx) av_buffer_unref(&m_HwDeviceCtx);
@@ -1635,7 +1654,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         double& outDecodeMs,
         bool& outVideoFailure,
         FrameOutput& output,
-        bool forceImmediatePresent,
+        bool newerFrameReady,
         uint32_t frameId)
     {
         std::lock_guard<std::mutex> lock(m_RenderMutex);
@@ -1839,14 +1858,14 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
                 // A swap-chain failure cannot be repaired by re-decoding or changing draw paths.
                 drewAny = true;
                 const auto presentStart = NowMicros();
-                if (PresentSwapChainLocked((forceImmediatePresent || !m_Vsync.load()) ? 0U : 1U,
-                                           forceImmediatePresent && !isKeyFrame))
+                if (PresentSwapChainLocked(newerFrameReady ? PresentKind::CatchUp : PresentKind::Latest))
                 {
                     ++output.presented;
                     output.frameId = DecodedFrameId();
                 }
                 else if (m_PresentDeferred)
                 {
+                    m_DeferredFrameId = DecodedFrameId();
                     ++output.deferred;
                 }
                 output.presentUs += NowMicros() - presentStart;
@@ -1880,19 +1899,26 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         return false;
     }
 
-    bool ClientVideoDecoder::PresentSwapChainLocked(UINT syncInterval, bool newerFrameReady)
+    bool ClientVideoDecoder::PresentSwapChainLocked(PresentKind kind)
     {
+        constexpr uint64_t maxFallbackDeferUs = 16000;
         const int32_t syncMode = GetAdvancedTuning().presentSyncMode.load(std::memory_order_relaxed);
+        const UINT syncInterval = kind == PresentKind::Latest && m_Vsync.load() ? 1U : 0U;
         const UINT effectiveSyncInterval = (syncMode == 1) ? 0U : (syncMode == 2 ? 1U : syncInterval);
-        const bool canDefer = newerFrameReady && !m_PresentDeferred && m_NonblockingPresent &&
-            effectiveSyncInterval == 0 && m_HasPresented;
-        HRESULT hr = m_SwapChain->Present(effectiveSyncInterval, canDefer ? DXGI_PRESENT_DO_NOT_WAIT : 0);
-        if (canDefer && hr == DXGI_ERROR_WAS_STILL_DRAWING)
+        const bool canDefer = kind != PresentKind::Repaint && m_HasPresented;
+        const bool nonblocking = canDefer && m_NonblockingPresent;
+        auto defer = [&]
         {
+            if (!m_PresentDeferred) m_DeferredSinceUs = NowMicros();
             m_PresentDeferred = true;
             return false;
-        }
-        if (canDefer && (hr == DXGI_ERROR_INVALID_CALL || hr == DXGI_ERROR_UNSUPPORTED || hr == E_INVALIDARG))
+        };
+        if (canDefer && !nonblocking && kind == PresentKind::CatchUp &&
+            (!m_PresentDeferred || NowMicros() - m_DeferredSinceUs < maxFallbackDeferUs)) return defer();
+
+        HRESULT hr = m_SwapChain->Present(effectiveSyncInterval, nonblocking ? DXGI_PRESENT_DO_NOT_WAIT : 0);
+        if (nonblocking && hr == DXGI_ERROR_WAS_STILL_DRAWING) return defer();
+        if (nonblocking && (hr == DXGI_ERROR_INVALID_CALL || hr == DXGI_ERROR_UNSUPPORTED || hr == E_INVALIDARG))
         {
             m_NonblockingPresent = false;
             hr = m_SwapChain->Present(effectiveSyncInterval, 0);
@@ -2365,11 +2391,8 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         }
 
         m_HasLastFrame = m_LastHwTex != nullptr;
-        if (snapshot)
-        {
-            m_SnapshotFrameId = DecodedFrameId();
-            m_SnapshotPending = true;
-        }
+        m_SnapshotPending = snapshot;
+        if (snapshot) m_SnapshotFrameId = DecodedFrameId();
         m_LastWasHw = true;
         return true;
     }
@@ -2640,6 +2663,7 @@ float4 main(float4 pos : SV_POSITION, float2 uv : TEXCOORD0) : SV_TARGET {
         d.lastRecvErr = m_DiagLastRecvErr.load(std::memory_order_relaxed);
         d.lastPresentHr = m_DiagLastPresentHr.load(std::memory_order_relaxed);
         d.lastResizeHr = m_DiagLastResizeHr.load(std::memory_order_relaxed);
+        d.nonblocking = m_NonblockingPresent;
         d.needsKeyframeNow = m_DiagNeedsKeyframe.load(std::memory_order_relaxed);
         return d;
     }
