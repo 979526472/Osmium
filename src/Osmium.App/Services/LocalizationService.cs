@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Xml.Linq;
 using Microsoft.UI.Xaml.Controls;
@@ -14,6 +15,7 @@ public static class LocalizationService
 
     private static ResourceManager? _manager;
     private static ResourceContext? _context;
+    private static volatile ConcurrentDictionary<string, string> _strings = new(StringComparer.Ordinal);
     private static string _activeLanguage = SystemDefaultLanguage;
     private static readonly Lazy<Dictionary<string, string>> EmbeddedChinese = new(() => LoadEmbeddedStrings("zh-CN"));
     private static readonly Lazy<Dictionary<string, string>> EmbeddedEnglish = new(() => LoadEmbeddedStrings("en-US"));
@@ -42,33 +44,22 @@ public static class LocalizationService
             _context = null;
         }
 
-        string resolved = ResolveLanguage(preferredLanguage);
-        _activeLanguage = resolved;
-        if (_context != null)
-        {
-            try
-            {
-                _context.QualifierValues["Language"] = resolved;
-            }
-            catch
-            {
-            }
-        }
-
-        try
-        {
-            var culture = CultureInfo.GetCultureInfo(resolved);
-            CultureInfo.DefaultThreadCurrentUICulture = culture;
-        }
-        catch
-        {
-        }
+        SetLanguage(ResolveLanguage(preferredLanguage));
     }
 
     public static void ApplyLanguage(string preferredLanguage)
     {
         string resolved = ResolveLanguage(preferredLanguage);
         bool changed = !string.Equals(_activeLanguage, resolved, StringComparison.OrdinalIgnoreCase);
+        SetLanguage(resolved);
+        if (changed)
+        {
+            LanguageChanged?.Invoke();
+        }
+    }
+
+    private static void SetLanguage(string resolved)
+    {
         _activeLanguage = resolved;
         if (_context != null)
         {
@@ -90,19 +81,19 @@ public static class LocalizationService
         {
         }
 
-        if (changed)
-        {
-            LanguageChanged?.Invoke();
-        }
+        _strings = new(StringComparer.Ordinal);
     }
 
     public static string GetString(string key)
     {
+        var strings = _strings;
+        if (strings.TryGetValue(key, out var cached)) return cached;
         try
         {
             if (_manager == null || _context == null)
             {
                 Initialize(_activeLanguage);
+                strings = _strings;
             }
 
             if (_manager != null && _context != null)
@@ -110,7 +101,9 @@ public static class LocalizationService
                 var candidate = _manager.MainResourceMap.TryGetValue($"Resources/{key}", _context);
                 if (candidate != null)
                 {
-                    return candidate.ValueAsString;
+                    string value = candidate.ValueAsString;
+                    strings.TryAdd(key, value);
+                    return value;
                 }
             }
         }

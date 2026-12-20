@@ -124,6 +124,8 @@ namespace osmium
         static constexpr int kMaxCursorBoxSize = 512;
 
         bool InitDuplication(bool legacy = false);
+        bool OpenDuplication(IDXGIOutput* output, bool legacy);
+        bool RestoreDuplication();
         uint32_t RecordDuplicationFailure();
         void ReleaseD3DResources();
         bool EnsureCursorScratch(int minSize);

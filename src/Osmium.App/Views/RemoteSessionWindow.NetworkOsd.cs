@@ -13,11 +13,17 @@ public sealed partial class RemoteSessionWindow
 {
     private const int NetworkOsdHistoryMs = 30_000;
     private readonly Queue<NetworkOsdSample> _networkOsdSamples = new();
+    private readonly List<Point> _networkOsdPoints = [];
+    private readonly List<NetworkOsdRun> _networkOsdRuns = [];
+    private readonly PathGeometry _networkOsdLine = new();
+    private readonly PathGeometry _networkOsdArea = new();
 
     private readonly record struct NetworkOsdSample(long Time, uint Rtt, int Route);
 
     private void InitializeNetworkOsd()
     {
+        NetworkOsdLine.Data = _networkOsdLine;
+        NetworkOsdArea.Data = _networkOsdArea;
         NetworkOsdTitle.Text = LocalizationService.GetString("Session_NetworkOsdTitle");
         NetworkOsdToggleItem.Text = LocalizationService.GetString("Session_NetworkOsd");
         NetworkOsdSizeMenu.Text = LocalizationService.GetString("Session_NetworkOsdSize");
@@ -53,9 +59,7 @@ public sealed partial class RemoteSessionWindow
         service.Settings.ShowNetworkOsd = NetworkOsdToggleItem.IsChecked;
         if (!service.Settings.ShowNetworkOsd)
         {
-            _networkOsdSamples.Clear();
-            NetworkOsdArea.Data = null;
-            NetworkOsdLine.Data = null;
+            ClearNetworkOsd();
         }
         else if (_firstVideoFrameSeen)
         {
@@ -106,7 +110,7 @@ public sealed partial class RemoteSessionWindow
         {
             if (NetworkOsdBorder.Visibility == Visibility.Visible)
             {
-                _networkOsdSamples.Clear();
+                ClearNetworkOsd();
                 LayoutNetworkOsd();
             }
             return;
@@ -151,23 +155,65 @@ public sealed partial class RemoteSessionWindow
         NetworkOsdGridLines.Data = grid;
     }
 
+    private void ClearNetworkOsd()
+    {
+        _networkOsdSamples.Clear();
+        _networkOsdPoints.Clear();
+        _networkOsdRuns.Clear();
+        _networkOsdLine.Figures.Clear();
+        _networkOsdArea.Figures.Clear();
+    }
+
+    private sealed class NetworkOsdRun
+    {
+        public readonly PathFigure Line = new() { IsFilled = false };
+        public readonly PathFigure Area = new() { IsClosed = true };
+        public readonly LineSegment Start = new();
+        public readonly LineSegment End = new();
+        public readonly List<(BezierSegment Line, BezierSegment Area)> Curves = [];
+
+        public NetworkOsdRun()
+        {
+            Area.Segments.Add(Start);
+            Area.Segments.Add(End);
+        }
+
+        public void Resize(int count)
+        {
+            while (Curves.Count < count)
+            {
+                var line = new BezierSegment();
+                var area = new BezierSegment();
+                Line.Segments.Add(line);
+                Area.Segments.Insert(Curves.Count + 1, area);
+                Curves.Add((line, area));
+            }
+            while (Curves.Count > count)
+            {
+                Line.Segments.RemoveAt(Curves.Count - 1);
+                Area.Segments.RemoveAt(Curves.Count);
+                Curves.RemoveAt(Curves.Count - 1);
+            }
+        }
+    }
+
     private void DrawNetworkOsdTrend()
     {
         double width = NetworkOsdPlot.ActualWidth;
         double height = NetworkOsdPlot.ActualHeight;
         if (width < 2 || height < 2 || _networkOsdSamples.Count == 0) return;
 
-        var line = new PathGeometry();
-        var area = new PathGeometry();
         long end = _networkOsdSamples.Last().Time;
         double maximum = Math.Max(20, _networkOsdSamples.Max(sample => sample.Rtt) * 1.15);
-        var points = new List<Point>(_networkOsdSamples.Count);
+        var points = _networkOsdPoints;
+        points.Clear();
+        int runCount = 0;
         int previousRoute = 0;
         foreach (var sample in _networkOsdSamples)
         {
             if (sample.Rtt == 0 || sample.Route != previousRoute)
             {
-                AddNetworkOsdRun(line, area, points, width, height);
+                if (points.Count != 0) DrawNetworkOsdRun(runCount++, points, width, height);
                 points.Clear();
             }
             previousRoute = sample.Route;
@@ -177,27 +223,37 @@ public sealed partial class RemoteSessionWindow
             double y = height - 1 - (height - 2) * sample.Rtt / maximum;
             points.Add(new Point(x, y));
         }
-        AddNetworkOsdRun(line, area, points, width, height);
-        NetworkOsdLine.Data = line;
-        NetworkOsdArea.Data = area;
+        if (points.Count != 0) DrawNetworkOsdRun(runCount++, points, width, height);
+        while (_networkOsdRuns.Count > runCount)
+        {
+            int last = _networkOsdRuns.Count - 1;
+            _networkOsdLine.Figures.RemoveAt(last);
+            _networkOsdArea.Figures.RemoveAt(last);
+            _networkOsdRuns.RemoveAt(last);
+        }
     }
 
-    private static void AddNetworkOsdRun(
-        PathGeometry line, PathGeometry area, List<Point> points, double width, double height)
+    private void DrawNetworkOsdRun(int index, List<Point> points, double width, double height)
     {
-        if (points.Count == 0) return;
-        var first = points[0];
+        if (index == _networkOsdRuns.Count)
+        {
+            var added = new NetworkOsdRun();
+            _networkOsdRuns.Add(added);
+            _networkOsdLine.Figures.Add(added.Line);
+            _networkOsdArea.Figures.Add(added.Area);
+        }
+        var run = _networkOsdRuns[index];
+        run.Area.IsFilled = points.Count > 1;
         if (points.Count == 1)
         {
-            var marker = new PathFigure { IsFilled = false, StartPoint = new Point(Math.Max(0, first.X - 1), first.Y) };
-            marker.Segments.Add(new LineSegment { Point = new Point(Math.Min(width, first.X + 1), first.Y) });
-            line.Figures.Add(marker);
-            return;
+            var marker = points[0];
+            points[0] = new Point(Math.Max(0, marker.X - 1), marker.Y);
+            points.Add(new Point(Math.Min(width, marker.X + 1), marker.Y));
         }
-
-        var trace = new PathFigure { IsFilled = false, StartPoint = first };
-        var fill = new PathFigure { IsClosed = true, StartPoint = new Point(first.X, height) };
-        fill.Segments.Add(new LineSegment { Point = first });
+        run.Resize(points.Count - 1);
+        run.Line.StartPoint = run.Start.Point = points[0];
+        run.Area.StartPoint = new Point(points[0].X, height);
+        run.End.Point = new Point(points[^1].X, height);
         for (int i = 1; i < points.Count; ++i)
         {
             var start = points[i - 1];
@@ -209,11 +265,10 @@ public sealed partial class RemoteSessionWindow
             double after = points[Math.Min(points.Count - 1, i + 1)].Y;
             var firstControl = new Point(start.X + step, Math.Clamp(start.Y + (end.Y - before) / 6, low, high));
             var secondControl = new Point(end.X - step, Math.Clamp(end.Y - (after - start.Y) / 6, low, high));
-            trace.Segments.Add(new BezierSegment { Point1 = firstControl, Point2 = secondControl, Point3 = end });
-            fill.Segments.Add(new BezierSegment { Point1 = firstControl, Point2 = secondControl, Point3 = end });
+            var (line, area) = run.Curves[i - 1];
+            line.Point1 = area.Point1 = firstControl;
+            line.Point2 = area.Point2 = secondControl;
+            line.Point3 = area.Point3 = end;
         }
-        fill.Segments.Add(new LineSegment { Point = new Point(points[^1].X, height) });
-        line.Figures.Add(trace);
-        area.Figures.Add(fill);
     }
 }

@@ -640,36 +640,37 @@ public sealed partial class RemoteSessionWindow : Window
         }
     }
 
+    private readonly List<(TextBlock Source, TextBlock Shadow)> _osdShadowPairs = [];
+
     private void InitializeOsdShadowLayer()
     {
+        _osdShadowPairs.Clear();
         OsdShadowPanel.Children.Clear();
         var shadowBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(0xE8, 0, 0, 0));
         foreach (UIElement child in OsdTextPanel.Children)
         {
             if (child is TextBlock src)
             {
-                OsdShadowPanel.Children.Add(new TextBlock
+                var shadow = new TextBlock
                 {
                     FontSize = src.FontSize,
                     FontWeight = src.FontWeight,
                     Foreground = shadowBrush,
                     Visibility = src.Visibility,
                     IsHitTestVisible = false
-                });
+                };
+                OsdShadowPanel.Children.Add(shadow);
+                _osdShadowPairs.Add((src, shadow));
             }
         }
     }
 
     private void SyncOsdShadow()
     {
-        int count = Math.Min(OsdTextPanel.Children.Count, OsdShadowPanel.Children.Count);
-        for (int i = 0; i < count; i++)
+        foreach (var (source, shadow) in _osdShadowPairs)
         {
-            if (OsdTextPanel.Children[i] is TextBlock src && OsdShadowPanel.Children[i] is TextBlock dst)
-            {
-                dst.Text = src.Text;
-                dst.Visibility = src.Visibility;
-            }
+            shadow.Text = source.Text;
+            shadow.Visibility = source.Visibility;
         }
     }
 

@@ -1419,6 +1419,30 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
         return !copyToStaging || StageRgbTexture(m_TonemapRtTex.Get());
     }
 
+    bool HostCapture::RestoreDuplication()
+    {
+        HostVideoProgress::Scope step(m_Progress, "dxgi-reopen");
+        DXGI_OUTPUT_DESC output{};
+        DEVMODEW mode{};
+        if (!m_CaptureOutput || !m_Device || FAILED(m_Device->GetDeviceRemovedReason()) ||
+            FAILED(m_CaptureOutput->GetDesc(&output)) || !output.AttachedToDesktop ||
+            _wcsicmp(output.DeviceName, m_DeviceName.c_str()) || output.Rotation != m_OutputRotation ||
+            !ReadDesktopMode(m_DeviceName.c_str(), mode) || DesktopModeChanged(m_DuplicationDisplayMode, mode) ||
+            mode.dmDisplayFrequency != m_DuplicationDisplayMode.dmDisplayFrequency ||
+            m_OutputIsHdr != m_DuplicationOpenedForHdr || m_OnSecureDesktop ||
+            HostSystemAgent::IsInputDesktopSecure() || HostSystemAgent::IsSessionLocked()) return false;
+
+        m_Duplication.Reset();
+        m_ReleaseFrameResult = S_OK;
+        if (!OpenDuplication(m_CaptureOutput.Get(), false)) return false;
+        m_HasLastFrame = m_HasTonemapSource = false;
+        m_DxgiPointerSeen = m_DxgiPointerVisible = m_DxgiPointerHasShape = false;
+        m_Yuv420.readbackPending = m_Yuv420.readbackHasUnflushed = false;
+        m_HdrReadbackQueuedUs = 0;
+        m_InitialHdrTimeouts = m_TimeoutsSinceFrame = 0;
+        return true;
+    }
+
     bool HostCapture::InitDuplication(bool legacy)
     {
         HostVideoProgress::Scope step(m_Progress, "dxgi-init");
@@ -1489,53 +1513,12 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
         targetOutput.As(&m_CaptureOutput);
         RefreshOutputHdrState();
 
-        const DXGI_FORMAT kHdrCaptureFormats[] = {
-            DXGI_FORMAT_R16G16B16A16_FLOAT,
-            DXGI_FORMAT_R10G10B10A2_UNORM,
-            DXGI_FORMAT_B8G8R8A8_UNORM
-        };
-        const DXGI_FORMAT kSdrCaptureFormats[] = {
-            DXGI_FORMAT_B8G8R8A8_UNORM
-        };
-        ComPtr<IDXGIOutput5> output5;
-        if (!legacy && SUCCEEDED(targetOutput.As(&output5)) && output5)
-        {
-            if (m_OutputIsHdr)
-            {
-                hr = output5->DuplicateOutput1(m_Device.Get(), 0, ARRAYSIZE(kHdrCaptureFormats), kHdrCaptureFormats,
-                                               &m_Duplication);
-            }
-            else
-            {
-                hr = output5->DuplicateOutput1(m_Device.Get(), 0, ARRAYSIZE(kSdrCaptureFormats), kSdrCaptureFormats,
-                                               &m_Duplication);
-            }
-        }
-        else
-        {
-            hr = E_NOINTERFACE;
-        }
-        if (FAILED(hr))
-        {
-            if (!legacy) OSM_LOG_WARN("DuplicateOutput1 failed (hr=0x%08X), falling back to DuplicateOutput", hr);
-            ComPtr<IDXGIOutput1> output1;
-            if (FAILED(targetOutput.As(&output1)))
-            {
-                ReleaseD3DResources();
-                return false;
-            }
-            hr = output1->DuplicateOutput(m_Device.Get(), &m_Duplication);
-        }
-        if (FAILED(hr))
+        if (!OpenDuplication(targetOutput.Get(), legacy))
         {
             ReleaseD3DResources();
             return false;
         }
 
-        m_DuplicationOpenedForHdr = m_OutputIsHdr;
-        DXGI_OUTDUPL_DESC duplicationDesc{};
-        m_Duplication->GetDesc(&duplicationDesc);
-        m_ReportedDuplicationRotation = duplicationDesc.Rotation;
         m_OutputRotation = targetDesc.Rotation;
         const bool hasDesktopMode = ReadDesktopMode(m_DeviceName.c_str(), m_DuplicationDisplayMode);
         m_LastDisplayModeCheckMs = NowMillis();
@@ -1564,6 +1547,47 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
         OSM_LOG_INFO("HostCapture DXGI duplication opened (%dx%d@%dHz, cs=%d, hdr=%d, sdrWhite=%.2fx, generation=%llu)",
                      m_Width, m_Height, m_RefreshRateHz, static_cast<int>(m_OutputColorSpace),
                      m_OutputIsHdr ? 1 : 0, m_SdrWhiteScale, m_DuplicationGeneration);
+        return true;
+    }
+
+    bool HostCapture::OpenDuplication(IDXGIOutput* output, bool legacy)
+    {
+        HRESULT hr = E_NOINTERFACE;
+        const DXGI_FORMAT kHdrCaptureFormats[] = {
+            DXGI_FORMAT_R16G16B16A16_FLOAT,
+            DXGI_FORMAT_R10G10B10A2_UNORM,
+            DXGI_FORMAT_B8G8R8A8_UNORM
+        };
+        const DXGI_FORMAT kSdrCaptureFormats[] = {
+            DXGI_FORMAT_B8G8R8A8_UNORM
+        };
+        ComPtr<IDXGIOutput5> output5;
+        if (!legacy && SUCCEEDED(output->QueryInterface(IID_PPV_ARGS(&output5))))
+        {
+            if (m_OutputIsHdr)
+            {
+                hr = output5->DuplicateOutput1(m_Device.Get(), 0, ARRAYSIZE(kHdrCaptureFormats), kHdrCaptureFormats,
+                                               &m_Duplication);
+            }
+            else
+            {
+                hr = output5->DuplicateOutput1(m_Device.Get(), 0, ARRAYSIZE(kSdrCaptureFormats), kSdrCaptureFormats,
+                                               &m_Duplication);
+            }
+        }
+        if (FAILED(hr))
+        {
+            if (!legacy) OSM_LOG_WARN("DuplicateOutput1 failed (hr=0x%08X), falling back to DuplicateOutput", hr);
+            ComPtr<IDXGIOutput1> output1;
+            if (FAILED(output->QueryInterface(IID_PPV_ARGS(&output1)))) return false;
+            hr = output1->DuplicateOutput(m_Device.Get(), &m_Duplication);
+        }
+        if (FAILED(hr)) return false;
+
+        m_DuplicationOpenedForHdr = m_OutputIsHdr;
+        DXGI_OUTDUPL_DESC duplicationDesc{};
+        m_Duplication->GetDesc(&duplicationDesc);
+        m_ReportedDuplicationRotation = duplicationDesc.Rotation;
         return true;
     }
 
@@ -2884,6 +2908,12 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
             OSM_LOG_WARN("AcquireNextFrame failed (hr=0x%08X, count=%u, generation=%llu, device=0x%08X)",
                          hr, m_ConsecutiveDuplFailures, m_DuplicationGeneration, m_Device->GetDeviceRemovedReason());
             m_LastDuplRetryMs = NowMillis();
+            if (hr == DXGI_ERROR_ACCESS_LOST && m_ConsecutiveDuplFailures < 3 && RestoreDuplication())
+            {
+                OSM_LOG_INFO("DXGI reopened on existing device (generation=%llu, elapsed=%llums)",
+                             m_DuplicationGeneration, NowMillis() - m_LastDuplRetryMs);
+                return false;
+            }
             if (m_ConsecutiveDuplFailures >= 3)
             {
                 OSM_LOG_WARN("DXGI Desktop Duplication repeatedly failed; falling back to GDI for 5s");
