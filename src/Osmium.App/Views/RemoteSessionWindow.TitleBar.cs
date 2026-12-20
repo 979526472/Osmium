@@ -985,10 +985,21 @@ public sealed partial class RemoteSessionWindow : Window
         DispatcherQueue.TryEnqueue(MarkClientSessionEstablished);
     }
 
+    private bool ViewingOnly => IsViewOnly || _hostStatus.InputAllowed == false ||
+        _hostStatus.Keyboard?.InputAllowed == false;
+
+    internal string? SessionBadgeFor(string target)
+    {
+        if (!_firstVideoFrameSeen || !_sessionMutuallyEstablished || _remoteSessionEnded ||
+            _launchArgs.IsLan || _launchArgs.TargetDeviceId != target) return null;
+        return ViewingOnly ? "Peer_ViewOnlyAction" : "Status_Controlling";
+    }
+
     private void MarkClientSessionEstablished()
     {
         if (_isClosed || _remoteSessionEnded || _sessionMutuallyEstablished) return;
         _sessionMutuallyEstablished = true;
+        if (_firstVideoFrameSeen && !_launchArgs.IsLan) App.MainWindowInstance?.RefreshControlStatus();
         if (_launchArgs.IsLan && !IsViewOnly) StartAuxTransferAfterSessionReady();
         if (!_sessionClock.IsRunning) _sessionClock.Restart();
         UpdateOsdDisplay();

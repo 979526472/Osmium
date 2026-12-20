@@ -24,6 +24,14 @@
                         <Setter Target="DeviceBadgeText.Foreground" Value="{ThemeResource OsmiumBadgeDangerFg}" />
                     </VisualState.Setters>
                 </VisualState>
+                <VisualState x:Name="ControllingBadge">
+                    <VisualState.Setters>
+                        <Setter Target="Dot.Fill" Value="{ThemeResource OsmiumBadgeInfoFg}" />
+                        <Setter Target="DeviceBadge.Background" Value="{ThemeResource OsmiumBadgeInfoBg}" />
+                        <Setter Target="DeviceBadge.BorderBrush" Value="{ThemeResource OsmiumBadgeInfoFg}" />
+                        <Setter Target="DeviceBadgeText.Foreground" Value="{ThemeResource OsmiumBadgeInfoFg}" />
+                    </VisualState.Setters>
+                </VisualState>
             </VisualStateGroup>
         </VisualStateManager.VisualStateGroups>
         <Grid.ColumnDefinitions>

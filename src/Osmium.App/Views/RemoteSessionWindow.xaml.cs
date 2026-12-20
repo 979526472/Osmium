@@ -749,6 +749,7 @@ public sealed partial class RemoteSessionWindow : Window
     {
         if (_isClosed || _remoteSessionEnded || _firstVideoFrameSeen) return;
         _firstVideoFrameSeen = true;
+        if (_sessionMutuallyEstablished && !_launchArgs.IsLan) App.MainWindowInstance?.RefreshControlStatus();
         if (Continuation is { } continuation) continuation.StartFailures = 0;
         NotifyClientReadyForMutualConfirm();
 
@@ -969,7 +970,10 @@ public sealed partial class RemoteSessionWindow : Window
                                       previousVirtual?.Height != currentVirtual?.Height ||
                                       previousVirtual?.RefreshRate != currentVirtual?.RefreshRate;
             bool newBandwidthDrop = dto.BandwidthDrop && !_hostStatus.BandwidthDrop;
+            bool wasViewingOnly = ViewingOnly;
             _hostStatus = dto;
+            if (wasViewingOnly != ViewingOnly && _firstVideoFrameSeen && _sessionMutuallyEstablished && !_launchArgs.IsLan)
+                App.MainWindowInstance?.RefreshControlStatus();
             if (newBandwidthDrop) ShowBandwidthNotice();
             ApplyLanClipboardPermissions(dto);
             if (nativeSizeChanged) RefreshRemoteCursorImage();
