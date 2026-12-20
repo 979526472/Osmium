@@ -1667,7 +1667,7 @@
   <data name="Codec_HEVC" xml:space="preserve"><value>HEVC</value></data>
   <data name="Codec_AV1" xml:space="preserve"><value>AV1</value></data>
   <data name="Settings_FrameRateRangeFmt" xml:space="preserve"><value>帧率（{0}–{1} FPS）</value></data>
-  <data name="Session_WindowTitleFmt" xml:space="preserve"><value>Osmium - {0}</value></data>
+  <data name="Session_ConnectingTitleFmt" xml:space="preserve"><value>{0} · 连接中</value></data>
   <data name="Session_CtrlAltDel" xml:space="preserve"><value>Ctrl+Alt+Del</value></data>
   <data name="ExtDisplay_NumberFmt" xml:space="preserve"><value>显示器{0}</value></data>
   <data name="ExtDisplay_OutputFmt" xml:space="preserve"><value>{0} × {1} · {2} Hz · {3}</value></data>
