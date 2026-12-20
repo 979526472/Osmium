@@ -509,6 +509,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               if (snapshot.data?['login'] case final bool enabled)
                 _Row(
                   title: context.l10n.launchAtStartup,
+                  caption: context.l10n.launchAtStartupDescription,
                   trailing: _Switch(
                     label: context.l10n.launchAtStartup,
                     value: enabled,
@@ -1029,7 +1030,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             final needsRepair = status?.needsRepair == true;
             final missingCredential =
                 ready && !app.buildUnattendedSnapshot().hasUnattendedCredential;
-            final caption = switch (status) {
+            final hint = switch (status) {
               null => null,
               _ when !status.bundleInApplications =>
                 context.l10n.systemServiceMoveToApplications,
@@ -1064,7 +1065,11 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 _Row(
                   icon: CupertinoIcons.shield_lefthalf_fill,
                   title: context.l10n.systemService,
-                  caption: caption,
+                  caption: [
+                    context.l10n.systemServiceDescription,
+                    ?hint,
+                  ].join('\n'),
+                  captionMaxLines: null,
                   enabled: !locked,
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -2775,6 +2780,7 @@ class _Row extends StatelessWidget {
     required this.title,
     this.icon,
     this.caption,
+    this.captionMaxLines = 2,
     this.trailing,
     this.footer,
     this.enabled = true,
@@ -2783,6 +2789,7 @@ class _Row extends StatelessWidget {
   final String title;
   final IconData? icon;
   final String? caption;
+  final int? captionMaxLines;
   final Widget? trailing;
   final Widget? footer;
   final bool enabled;
@@ -2817,8 +2824,10 @@ class _Row extends StatelessWidget {
                     padding: const EdgeInsets.only(top: 2),
                     child: OsmiumText(
                       caption!,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                      maxLines: captionMaxLines,
+                      overflow: captionMaxLines == null
+                          ? TextOverflow.clip
+                          : TextOverflow.ellipsis,
                       style: theme.typography.footnote.copyWith(
                         color: OsmiumMacTheme.secondaryText(context),
                       ),

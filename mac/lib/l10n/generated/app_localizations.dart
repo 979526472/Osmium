@@ -3430,6 +3430,12 @@ abstract class AppLocalizations {
   /// **'Launch at Startup'**
   String get launchAtStartup;
 
+  /// No description provided for @launchAtStartupDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Start Osmium automatically when you sign in.'**
+  String get launchAtStartupDescription;
+
   /// No description provided for @launchExitedEarly.
   ///
   /// In en, this message translates to:
@@ -5995,6 +6001,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Sign in or enable a fixed security code for pre-login access'**
   String get systemServiceCredentialHint;
+
+  /// No description provided for @systemServiceDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect to this Mac remotely at the login screen after startup or logout. If FileVault is on, unlock the disk first.'**
+  String get systemServiceDescription;
 
   /// No description provided for @systemServiceInactive.
   ///
