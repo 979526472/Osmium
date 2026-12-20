@@ -3,6 +3,7 @@
 #include "OsmiumCommon.h"
 #include "HostSystemAgent.h"
 #include "HostVideoProgress.h"
+#include "HostMonitorCapture.h"
 #include <d3d11_1.h>
 #include <dxgi1_6.h>
 #include <wrl/client.h>
@@ -122,7 +123,7 @@ namespace osmium
         static constexpr int kMinCursorBoxSize = 64;
         static constexpr int kMaxCursorBoxSize = 512;
 
-        bool InitDuplication();
+        bool InitDuplication(bool legacy = false);
         uint32_t RecordDuplicationFailure();
         void ReleaseD3DResources();
         bool EnsureCursorScratch(int minSize);
@@ -187,9 +188,13 @@ namespace osmium
         HostVideoProgress m_Progress;
         uint64_t m_DuplicationGeneration = 0;
         uint64_t m_LastDuplFailureMs = 0;
+        uint64_t m_LastReadbackFallbackMs = 0;
         uint64_t m_MissingFrameSinceMs = 0;
         uint64_t m_NextFrameRetryMs = 0;
         uint32_t m_FrameRetries = 0;
+        HostMonitorCapture m_MonitorCapture;
+        uint64_t m_NextMonitorCaptureMs = 0;
+        bool m_ReadbackTimedOut = false;
         uint64_t m_GdiFallbackUntilMs = 0;
         HBITMAP m_GdiBitmap = nullptr;
         void* m_GdiBits = nullptr;
@@ -239,6 +244,7 @@ namespace osmium
         Microsoft::WRL::ComPtr<IDXGIOutputDuplication> m_Duplication;
         bool m_DuplicationOpenedForHdr = false;
         bool m_DuplicationFrameHeld = false;
+        HRESULT m_ReleaseFrameResult = S_OK;
         Microsoft::WRL::ComPtr<ID3D11Texture2D> m_StagingTex;
         uint64_t m_HdrReadbackQueuedUs = 0;
 

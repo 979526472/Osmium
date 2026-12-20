@@ -1,5 +1,6 @@
 #include "OsmiumNative.h"
 #include "OsmiumCommon.h"
+#include <roapi.h>
 #include "AdvancedTuning.h"
 #include "OsmiumProtocol.h"
 #include "SessionHealth.h"
@@ -425,7 +426,7 @@ namespace
         HostCapture capture;
         HostPrivacyScreen privacyScreen;
         HostEncodeWorker primaryWorker;
-        std::unique_ptr<HostEncodeWorker> recoveryWorker;
+        std::array<std::unique_ptr<HostEncodeWorker>, 2> recoveryWorkers;
         std::atomic<HostEncodeWorker*> activeWorker{&primaryWorker};
         HostVideoEncoder& Encoder() const { return activeWorker.load(std::memory_order_acquire)->codec; }
         HostVideoProgress videoLoopProgress;
@@ -2580,9 +2581,10 @@ namespace
         void Cancel()
         {
             sender.cancel.store(true, std::memory_order_release);
-            if (pending) WaitForCompletion();
+            if (pending && !WaitForCompletion()) session->reconfigNeeded.store(true);
             delivery.Wait();
             pending = false;
+            pendingBitrate = 0;
         }
 
         void Reset()
@@ -2594,11 +2596,9 @@ namespace
         void UpdateBitrate(int kbps)
         {
             auto& encoder = worker->codec;
-            if (encoder.SupportsRuntimeBitrate() && encoder.GetActiveBitrateKbps() != kbps)
-            {
-                worker->stage.Wait();
-                encoder.UpdateBitrate(kbps);
-            }
+            if (!encoder.SupportsRuntimeBitrate()) return;
+            if (pending) pendingBitrate = kbps;
+            else encoder.UpdateBitrate(kbps);
         }
 
         void RequestRepair(int32_t route, uint32_t migration, int32_t bitrateKbps, bool privacyActive)
@@ -2608,7 +2608,6 @@ namespace
             repair.route = route;
             repair.migration = migration;
             repair.bitrateKbps = bitrateKbps;
-            worker->stage.Wait();
             delivery.Submit(std::move(repair));
         }
 
@@ -2645,33 +2644,42 @@ namespace
             if (WaitForCompletion()) result = completion;
             else result.timedOut = true;
             pending = false;
+            if (pendingBitrate > 0 && !result.timedOut) worker->codec.UpdateBitrate(pendingBitrate);
+            pendingBitrate = 0;
             return true;
         }
 
         HostVideoSender sender;
+        bool systemNvencBlocked = false;
 
     private:
         friend struct HostEncodeWorker;
 
         bool WaitForCompletion()
         {
-            if (session->recoveryWorker || !session->sharedNvencDevice.load(std::memory_order_relaxed))
+            if (!worker->codec.IsNvenc() || session->recoveryWorkers.back())
             {
                 worker->stage.Wait();
                 return true;
             }
-            if (worker->stage.WaitFor(std::chrono::milliseconds(2000))) return true;
+            const unsigned budgetMs = session->totalEncodedFrames.load(std::memory_order_relaxed) < 4 ? 750 :
+                (session->recoveryWorkers.front() ? 350 : 500);
+            if (worker->stage.WaitFor(std::chrono::milliseconds(budgetMs))) return true;
             if (!worker->recipient.exchange(nullptr, std::memory_order_acq_rel))
             {
                 worker->stage.Wait();
                 return true;
             }
-            worker->codec.ReportNvencStall(true);
+            if (!session->sharedNvencDevice.load(std::memory_order_relaxed)) systemNvencBlocked = true;
+            OSM_LOG_WARN("NVENC worker exceeded %ums, isolating previous encoder (systemInput=%d)",
+                         budgetMs, systemNvencBlocked ? 1 : 0);
+            worker->codec.ReportNvencStall(false);
             sender.cancel.store(true, std::memory_order_release);
             delivery.Wait();
-            session->recoveryWorker = std::make_unique<HostEncodeWorker>();
-            session->recoveryWorker->codec.InheritCompatibility(worker->codec);
-            worker = session->recoveryWorker.get();
+            auto& next = session->recoveryWorkers[session->recoveryWorkers.front() ? 1 : 0];
+            next = std::make_unique<HostEncodeWorker>();
+            next->codec.InheritCompatibility(worker->codec);
+            worker = next.get();
             session->activeWorker.store(worker, std::memory_order_release);
             session->sharedNvencDevice.store(false, std::memory_order_relaxed);
             return false;
@@ -2694,6 +2702,7 @@ namespace
         Completion completion;
         std::atomic<bool> handingOff{false};
         bool pending = false;
+        int pendingBitrate = 0;
         video::VideoStage<HostVideoDelivery> delivery;
     };
 
@@ -2706,7 +2715,7 @@ namespace
             return;
         }
         job.packets.clear();
-        codec.ReportNvencStall(true);
+        codec.ReportNvencStall(false);
         codec.Shutdown();
         OSM_LOG_INFO("Retired NVENC worker released, late frame discarded");
     }
@@ -3081,12 +3090,30 @@ namespace
             };
             const bool tryHdr = settings.hdr && hostHdr && codecPref != 1 && !hdrFallback;
             if (tryHdr && hdrFpsLimit > 0) mode.fps = std::min(mode.fps, hdrFpsLimit);
-            bool opened = openEncoder(tryHdr);
+            bool opened = false;
+            const auto openSafeEncoder = [&]
+            {
+                auto safe = video::FitVideoMode(mode, 1920, 1080);
+                safe.fps = std::min(60, mode.fps);
+                if (!ctx->Encoder().Initialize(capW, capH, safe.width, safe.height, safe.fps,
+                    openBitrateKbps, 1, 2, false, false, nullptr, {}, false, isWanOrRelay, false)) return false;
+                ctx->Encoder().EnablePlanarNv12Input();
+                mode = safe;
+                OSM_LOG_INFO("Using CPU H.264 after NVENC stalled on system-memory input");
+                return true;
+            };
+            if (pipeline.systemNvencBlocked && ctx->config.encoderPreference != 1) opened = openSafeEncoder();
+            if (!opened) opened = openEncoder(tryHdr);
             if (tryHdr && !opened)
             {
                 hdrFallback = true;
                 mode = attemptedMode;
                 opened = openEncoder(false);
+            }
+            if (!opened && ctx->Encoder().SkippedStalledNvenc() && ctx->config.encoderPreference == 0)
+            {
+                pipeline.systemNvencBlocked = true;
+                opened = openSafeEncoder();
             }
             if (!opened)
             {
@@ -3113,8 +3140,9 @@ namespace
             slowNvencFrames = 0;
             boundDuplication = ctx->capture.DuplicationGeneration();
             rebindOnRecovery = temporaryGdiInput || (inputDevice && (!captureDevice || inputDevice == captureDevice));
+            const bool boundReadback = pipeline.systemNvencBlocked || (ctx->Encoder().IsNvenc() && !sharedNvenc);
             ctx->capture.SetYuv420OutputSize(ctx->Encoder().GetOutWidth(), ctx->Encoder().GetOutHeight(),
-                                             captureFormat, inputDevice, ctx->Encoder().IsNvenc() && !sharedNvenc);
+                                               captureFormat, inputDevice, boundReadback);
             OSM_LOG_INFO("Host video path generation=%llu sharedNvenc=%d gdiInput=%d asyncEncode=%d asyncSend=%d",
                          boundDuplication, sharedNvenc ? 1 : 0, temporaryGdiInput ? 1 : 0, pipeline.Parallel() ? 1 : 0,
                          pipeline.AsyncDelivery() ? 1 : 0);
@@ -3317,7 +3345,6 @@ namespace
             if (ctx->stopFlag.load()) return true;
             if (result.timedOut)
             {
-                OSM_LOG_WARN("NVENC worker exceeded 2000ms, isolating previous encoder and restarting with system-memory input");
                 allowGpuEncoderInput = false;
                 allowHdrGpuEncoderInput = false;
                 ctx->idrRecoveryPending.store(true, std::memory_order_release);
@@ -3343,14 +3370,16 @@ namespace
             submitTiming.Record(submitUs);
             receiveTiming.Record(receiveUs);
             const auto slowestUs = std::max({result.preparedUs - encStartUs, submitUs, receiveUs});
-            slowNvencFrames = sharedNvenc && slowestUs >= 100000 ? slowNvencFrames + 1 : 0;
-            const bool nvencBlocked = sharedNvenc && (slowestUs >= 500000 || slowNvencFrames >= 3);
+            const bool nvenc = ctx->Encoder().IsNvenc();
+            slowNvencFrames = nvenc && slowestUs >= 100000 ? slowNvencFrames + 1 : 0;
+            const bool nvencBlocked = nvenc && (slowestUs >= 500000 || slowNvencFrames >= 3);
             if (nvencBlocked)
             {
-                OSM_LOG_WARN("NVENC shared device slow (prepare=%.2f submit=%.2f receive=%.2f ms), "
-                             "reopening with system-memory input",
-                             (result.preparedUs - encStartUs) / 1000.0, submitUs / 1000.0, receiveUs / 1000.0);
-                ctx->Encoder().ReportNvencStall(true);
+                OSM_LOG_WARN("NVENC slow (shared=%d prepare=%.2f submit=%.2f receive=%.2f ms), changing encoder path",
+                             sharedNvenc ? 1 : 0, (result.preparedUs - encStartUs) / 1000.0,
+                             submitUs / 1000.0, receiveUs / 1000.0);
+                if (!sharedNvenc) pipeline.systemNvencBlocked = true;
+                if (sharedNvenc || ctx->config.encoderPreference == 1) ctx->Encoder().ReportNvencStall(false);
             }
             bool hdrEncodeOverloaded = false;
             if (result.pq && result.updated && encoded &&
@@ -3401,7 +3430,12 @@ namespace
                                  stalledEnc.c_str(), consecutiveEncodeErrors, consecutiveEncodesWithoutOutput);
                 const bool qsvFailed = recoverEncoder && stalledEnc.ends_with("_qsv");
                 const bool restartCapture = nvencBlocked || (qsvFailed && ctx->Encoder().GetD3dInputDevice() != nullptr);
-                if (!recoverEncoder && activeFps > 30)
+                if (nvencBlocked)
+                {
+                    allowGpuEncoderInput = false;
+                    allowHdrGpuEncoderInput = false;
+                }
+                else if (!recoverEncoder && activeFps > 30)
                 {
                     hdrFpsLimit = activeFps > 60 ? 60 : 30;
                     OSM_LOG_WARN("HDR encoder %s overloaded at %d fps; retrying at %d fps",
@@ -3673,7 +3707,11 @@ namespace
                 std::lock_guard lock(ctx->keyNackMutex);
                 pendingRepairs = !ctx->pendingKeyNacks.empty();
             }
-            if (pendingRepairs) pipeline.RequestRepair(route, migration, effectiveBitrateKbps, lastPrivacyActivity);
+            if (pendingRepairs)
+            {
+                if (!finishEncoding()) return;
+                pipeline.RequestRepair(route, migration, effectiveBitrateKbps, lastPrivacyActivity);
+            }
 
             const bool ipv6Route = route == static_cast<int32_t>(TransportRoute::PublicIPv6);
             const bool wanP2pRoute = !lanRoute && !relayRoute;
@@ -4187,7 +4225,8 @@ namespace
             }
             if (captured && capFrame.updated) ++freshCaptureCount;
             ctx->captureUsesDuplication.store(ctx->capture.HasDesktopDuplication());
-            const bool hostHdrChanged = ctx->capture.IsOutputHdr() != ctx->lastHostHdr;
+            const bool hostHdrChanged = (lastRequestedHdr || ctx->capture.HasDesktopDuplication()) &&
+                ctx->capture.IsOutputHdr() != ctx->lastHostHdr;
             const auto hdrRecovery = ctx->hdrDecoderRecoverySize.exchange({});
             const bool hdrPlaybackStalled = wantPqCapture && hdrRecovery.width != 0 &&
                 hdrRecovery.width == ctx->Encoder().GetOutWidth() && hdrRecovery.height == ctx->Encoder().GetOutHeight();
@@ -4462,10 +4501,17 @@ namespace
         bool hdrDecoderFailureWindow = false;
 
 
-        const uint64_t clientKeepaliveTimeoutMs = ctx->transport->GetTransportRoute() ==
-                                                  static_cast<int32_t>(osmium::TransportRoute::CloudRelay)
-                                                      ? 35000
-                                                      : 15000;
+        const auto endLostPath = [&](int code, const char* reason)
+        {
+            if (ctx->stopFlag.exchange(true)) return;
+            {
+                std::lock_guard lock(ctx->cfgMutex);
+                if (ctx->fatalEndReason.empty()) ctx->fatalEndReason = "NETWORK_PATH_LOST";
+            }
+            OSM_LOG_WARN("Host network interruption (route=%d, silent=%llums): %s",
+                         ctx->transport->GetTransportRoute(), NowMillis() - lastPeerRxMs, reason);
+            if (ctx->callbacks.onEnded) ctx->callbacks.onEnded(code, reason);
+        };
 
 
         const bool inputSyncPeer = (ctx->transport->GetPeerCaps() & proto::kPeerCapInputStateSync) != 0;
@@ -4582,25 +4628,18 @@ namespace
             int r = ctx->transport->ReceiveEncrypted(plain, 10);
             if (r < 0)
             {
-                if (!ctx->stopFlag.load() && ctx->callbacks.onEnded)
-                {
-                    ctx->callbacks.onEnded(-1, "Transport closed");
-                }
+                endLostPath(-1, "Transport closed");
                 break;
             }
             const uint64_t nowMs = NowMillis();
             if (r == 0 || plain.size() < sizeof(proto::AppPacketHeader))
             {
-                const uint64_t keepaliveTimeoutMs = ctx->transport->PeerManagesDirectRecovery()
-                    ? 35000ULL : clientKeepaliveTimeoutMs;
+                const bool relay = ctx->transport->GetTransportRoute() == static_cast<int32_t>(TransportRoute::CloudRelay);
+                const uint64_t keepaliveTimeoutMs = relay || ctx->transport->PeerManagesDirectRecovery()
+                    ? 35000ULL : 15000ULL;
                 if (nowMs - lastPeerRxMs >= keepaliveTimeoutMs)
                 {
-                    OSM_LOG_WARN("Client keepalive timeout (%llu ms); ending host session", keepaliveTimeoutMs);
-                    ctx->stopFlag.store(true);
-                    if (ctx->callbacks.onEnded)
-                    {
-                        ctx->callbacks.onEnded(-2, "Client connection timed out");
-                    }
+                    endLostPath(-2, "Client connection timed out");
                     break;
                 }
                 continue;
@@ -4615,10 +4654,7 @@ namespace
                     r = ctx->transport->ReceiveEncrypted(plain, 0);
                     if (r < 0)
                     {
-                        if (!ctx->stopFlag.load() && ctx->callbacks.onEnded)
-                        {
-                            ctx->callbacks.onEnded(-1, "Transport closed");
-                        }
+                        endLostPath(-1, "Transport closed");
                         closed = true;
                         break;
                     }
@@ -5074,6 +5110,8 @@ namespace
                 }
                 else if (type == proto::AppPacketType::Disconnect)
                 {
+                    OSM_LOG_INFO("Controller disconnect received (route=%d, interrupted=%d)",
+                                 ctx->transport->GetTransportRoute(), appHdr->flags == recovery::interruptedFlag ? 1 : 0);
                     ctx->stopFlag.store(true);
                     if (ctx->callbacks.onEnded)
                     {
@@ -8357,7 +8395,13 @@ static int32_t StartHostSessionImpl(
 
     ctx->sysActionThread = std::thread(HostSysActionLoop, ctx);
     ctx->statusThread = std::thread(HostStatusLoop, ctx);
-    ctx->videoThread = std::thread(HostVideoLoop, ctx);
+    ctx->videoThread = std::thread([ctx]
+    {
+        const HRESULT apartment = RoInitialize(RO_INIT_MULTITHREADED);
+        HostVideoLoop(ctx);
+        ctx->capture.Shutdown();
+        if (SUCCEEDED(apartment)) RoUninitialize();
+    });
     ctx->recvThread = std::thread(HostRecvLoop, ctx);
 
     *outHostHandle = ctx;
@@ -8402,7 +8446,7 @@ OSMIUM_API int32_t Osmium_AttachHostAudioTransport(void* hostHandle, void* audio
     return 1;
 }
 
-OSMIUM_API void Osmium_StopHostSession(void* hostHandle)
+static void StopHostSessionImpl(void* hostHandle, bool videoStalled)
 {
     if (!hostHandle) return;
     auto* ctx = static_cast<HostSessionContext*>(hostHandle);
@@ -8430,6 +8474,8 @@ OSMIUM_API void Osmium_StopHostSession(void* hostHandle)
         if (ctx->transport)
         {
             std::string fatalReason;
+            if (videoStalled) fatalReason = "HOST_VIDEO_STALLED";
+            else
             {
                 std::lock_guard<std::mutex> lock(ctx->cfgMutex);
                 fatalReason = ctx->fatalEndReason;
@@ -8492,12 +8538,6 @@ OSMIUM_API void Osmium_StopHostSession(void* hostHandle)
 
         ctx->textFocus.Stop();
         ctx->audio.Stop();
-        if (ctx->recoveryWorker && !ctx->primaryWorker.stage.WaitFor(std::chrono::milliseconds(0)))
-        {
-            const auto stage = ctx->primaryWorker.codec.Progress(NowMillis());
-            OSM_LOG_WARN("Retired NVENC worker still draining (%s/%llums)", stage.name, stage.elapsedMs);
-            ctx->primaryWorker.stage.Wait();
-        }
         delete ctx;
     }
     catch (const std::exception& ex)
@@ -8508,6 +8548,16 @@ OSMIUM_API void Osmium_StopHostSession(void* hostHandle)
     {
         OSM_LOG_ERROR("Osmium_StopHostSession caught unknown exception");
     }
+}
+
+OSMIUM_API void Osmium_StopHostSession(void* hostHandle)
+{
+    StopHostSessionImpl(hostHandle, false);
+}
+
+OSMIUM_API void Osmium_StopStalledHostSession(void* hostHandle)
+{
+    StopHostSessionImpl(hostHandle, true);
 }
 
 OSMIUM_API void Osmium_HostSetFixedFrameRate(void* hostHandle, int32_t enabled)
@@ -9320,11 +9370,18 @@ OSMIUM_API int32_t Osmium_ClientPollRecovery(void* clientHandle, int32_t visible
 {
     auto* ctx = static_cast<EmbeddedClientContext*>(clientHandle);
     if (!ctx || !ctx->transport || ctx->remoteEnded.load() || ctx->stopFlag.load()) return 0;
-    const auto actions = ctx->health.Poll(NowMillis(), ctx->transport->GetTransportRoute(),
+    const auto nowMs = NowMillis();
+    const auto actions = ctx->health.Poll(nowMs, ctx->transport->GetTransportRoute(),
         ctx->lastRecvAnyPktMs.load(), ctx->lastRecvVideoChunkMs.load(), ctx->lastRenderOkMs.load(),
         visible != 0, ctx->audioMuted.load());
     if (actions & recovery::resetCodec) ctx->recoverDecoder.store(true);
-    else if (actions & recovery::requestFrame) SendReliableIdrRequest(ctx->transport);
+    else if (actions & recovery::requestFrame)
+    {
+        const auto lastVideo = ctx->lastRecvVideoChunkMs.load();
+        OSM_LOG_INFO("Client requesting fresh video (route=%d, videoIdleMs=%llu)",
+                     ctx->transport->GetTransportRoute(), lastVideo && nowMs > lastVideo ? nowMs - lastVideo : 0ULL);
+        SendReliableIdrRequest(ctx->transport);
+    }
     if (actions & recovery::restoreAudio)
     {
         proto::AudioControlPayload request{};

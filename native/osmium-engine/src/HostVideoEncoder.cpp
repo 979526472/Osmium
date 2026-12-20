@@ -473,6 +473,8 @@ namespace osmium
         HostVideoProgress::Scope step(m_Progress, "encoder-close");
         m_LastCodecError = 0;
         m_ConvertedPixelRevision = 0;
+        sws_freeContext(m_Nv12ToPlanar);
+        m_Nv12ToPlanar = nullptr;
         if (m_SwsCtx)
         {
             sws_freeContext(m_SwsCtx);
@@ -543,6 +545,7 @@ namespace osmium
     {
         HostVideoProgress::Scope step(m_Progress, "encoder-open");
         Shutdown();
+        m_SkippedStalledNvenc = false;
 
         m_SrcWidth = srcWidth;
         m_SrcHeight = srcHeight;
@@ -835,6 +838,7 @@ namespace osmium
                     const auto now = NowMillis();
                     if (health.systemMemory.Active(now))
                     {
+                        m_SkippedStalledNvenc = true;
                         OSM_LOG_WARN("Skipping stalled NVENC on %s, trying another encoder", gpu.name.c_str());
                         continue;
                     }
@@ -1396,8 +1400,16 @@ namespace osmium
         return true;
     }
 
+    void HostVideoEncoder::EnablePlanarNv12Input()
+    {
+        if (!m_YuvFrame || m_YuvFrame->format != AV_PIX_FMT_YUV420P || m_Nv12ToPlanar) return;
+        m_Nv12ToPlanar = sws_getContext(m_OutWidth, m_OutHeight, AV_PIX_FMT_NV12,
+            m_OutWidth, m_OutHeight, AV_PIX_FMT_YUV420P, SWS_POINT, nullptr, nullptr, nullptr);
+    }
+
     AVPixelFormat HostVideoEncoder::GetYuv420InputFormat() const
     {
+        if (m_Nv12ToPlanar) return AV_PIX_FMT_NV12;
         if (m_YuvFrame && (m_YuvFrame->format == AV_PIX_FMT_NV12 || m_YuvFrame->format == AV_PIX_FMT_P010LE))
             return static_cast<AVPixelFormat>(m_YuvFrame->format);
         return AV_PIX_FMT_NONE;
@@ -1525,6 +1537,14 @@ namespace osmium
             if (yuv420Texture)
             {
                 if (!PrepareHardwareFrame(yuv420Texture)) return false;
+            }
+            else if (inputFormat == AV_PIX_FMT_NV12 && m_Nv12ToPlanar)
+            {
+                if (srcStride < m_OutWidth) return false;
+                const uint8_t* planes[4] = {pixels, pixels + static_cast<size_t>(srcStride) * m_OutHeight};
+                const int strides[4] = {srcStride, srcStride};
+                if (sws_scale(m_Nv12ToPlanar, planes, strides, 0, m_OutHeight,
+                              m_YuvFrame->data, m_YuvFrame->linesize) != m_OutHeight) return false;
             }
             else if (inputFormat == AV_PIX_FMT_NV12 || inputFormat == AV_PIX_FMT_P010LE)
             {

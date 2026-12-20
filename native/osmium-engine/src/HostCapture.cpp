@@ -658,6 +658,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
         if (!m_DuplicationFrameHeld) return;
         HostVideoProgress::Scope step(m_Progress, "dxgi-release");
         const HRESULT hr = m_Duplication->ReleaseFrame();
+        m_ReleaseFrameResult = hr;
         m_DuplicationFrameHeld = false;
         if (FAILED(hr))
             OSM_LOG_WARN("DXGI ReleaseFrame failed (hr=0x%08X, generation=%llu)", hr, m_DuplicationGeneration);
@@ -673,6 +674,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
 
     void HostCapture::ReleaseD3DResources()
     {
+        m_MonitorCapture.Stop();
         m_SrcCopySrv.Reset();
         m_SrcCopyTex.Reset();
         m_SrcCopyFmt = DXGI_FORMAT_UNKNOWN;
@@ -693,6 +695,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
         m_LastLoggedAcqFmt = DXGI_FORMAT_UNKNOWN;
 
         ReleaseDuplicationFrame();
+        m_ReleaseFrameResult = S_OK;
         m_Duplication.Reset();
         m_CaptureOutput.Reset();
         m_DuplicationOpenedForHdr = false;
@@ -741,9 +744,11 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
         m_TimeoutsSinceFrame = 0;
         m_GdiFallbackUntilMs = 0;
         m_LastDuplFailureMs = 0;
+        m_LastReadbackFallbackMs = 0;
         m_LastDuplRetryMs = 0;
         m_MissingFrameSinceMs = m_NextFrameRetryMs = 0;
         m_FrameRetries = 0;
+        m_NextMonitorCaptureMs = 0;
         m_RefreshRateHz = 0;
     }
 
@@ -1414,7 +1419,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
         return !copyToStaging || StageRgbTexture(m_TonemapRtTex.Get());
     }
 
-    bool HostCapture::InitDuplication()
+    bool HostCapture::InitDuplication(bool legacy)
     {
         HostVideoProgress::Scope step(m_Progress, "dxgi-init");
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -1493,7 +1498,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
             DXGI_FORMAT_B8G8R8A8_UNORM
         };
         ComPtr<IDXGIOutput5> output5;
-        if (SUCCEEDED(targetOutput.As(&output5)) && output5)
+        if (!legacy && SUCCEEDED(targetOutput.As(&output5)) && output5)
         {
             if (m_OutputIsHdr)
             {
@@ -1512,7 +1517,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
         }
         if (FAILED(hr))
         {
-            OSM_LOG_WARN("DuplicateOutput1 failed (hr=0x%08X), falling back to DuplicateOutput", hr);
+            if (!legacy) OSM_LOG_WARN("DuplicateOutput1 failed (hr=0x%08X), falling back to DuplicateOutput", hr);
             ComPtr<IDXGIOutput1> output1;
             if (FAILED(targetOutput.As(&output1)))
             {
@@ -2278,6 +2283,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
                 }
             }
         }
+        if (m_ReadbackTimedOut) return false;
         OSM_LOG_WARN("HostCapture GPU %s conversion or readback failed; using RGB capture", yuv420.IsP010() ? "P010" : "NV12");
         if (m_LastFrameInGpu) m_HasLastFrame = false;
         yuv420.ready = false;
@@ -2297,8 +2303,9 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
             do
             {
                 const auto elapsedUs = NowMicros() - startUs;
-                if (elapsedUs >= 200000)
+                if (elapsedUs >= (m_BoundReadback ? 32000ULL : 200000ULL))
                 {
+                    m_ReadbackTimedOut = true;
                     OSM_LOG_WARN("GPU readback timeout after %lluus (generation=%llu)", elapsedUs, m_DuplicationGeneration);
                     return false;
                 }
@@ -2437,6 +2444,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
             m_DiagLastWaitMs = 0;
         }
         const bool captureCursor = m_CaptureCursor.load(std::memory_order_relaxed);
+        m_ReadbackTimedOut = false;
         const auto privacyActive = [&] { return privacyScreenActive && privacyScreenActive->load(); };
         const auto captureGdi = [&](bool refreshBounds)
         {
@@ -2464,13 +2472,27 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
                 m_MissingFrameSinceMs = now;
                 m_NextFrameRetryMs = now + 500;
             }
-            else if (now >= m_NextFrameRetryMs)
+            else if (now >= m_NextFrameRetryMs && !m_MonitorCapture.Active())
             {
                 ++m_FrameRetries;
                 OSM_LOG_WARN("DXGI first frame missing for %llums (generation=%llu, retry=%u, privacy=%d)",
                              now - m_MissingFrameSinceMs, m_DuplicationGeneration, m_FrameRetries, privacyActive() ? 1 : 0);
-                const auto retryDelay = 500ULL << std::min(m_FrameRetries, 3u);
-                const bool opened = InitDuplication();
+                if (m_FrameRetries >= 2 && now >= m_NextMonitorCaptureMs &&
+                    !privacyActive() && !m_OnSecureDesktop && !HostSystemAgent::IsInputDesktopSecure() &&
+                    !HostSystemAgent::IsSessionLocked())
+                {
+                    const auto status = m_MonitorCapture.Start(m_Device.Get(), m_DesktopRect, m_DeviceName, m_OutputIsHdr);
+                    m_NextMonitorCaptureMs = now + 30000;
+                    if (SUCCEEDED(status))
+                    {
+                        OSM_LOG_INFO("Trying Windows Graphics Capture while DXGI has no desktop frames");
+                        m_Yuv420.readbackPending = m_Yuv420.readbackHasUnflushed = false;
+                        return captureGdi(false);
+                    }
+                    OSM_LOG_WARN("Windows Graphics Capture unavailable (hr=0x%08X)", static_cast<uint32_t>(status));
+                }
+                const auto retryDelay = 500ULL << std::min(m_FrameRetries, 5u);
+                const bool opened = InitDuplication(!m_OutputIsHdr && (m_FrameRetries % 2 == 1));
                 m_LastDuplRetryMs = NowMillis();
                 m_NextFrameRetryMs = m_LastDuplRetryMs + retryDelay;
                 if (!opened) m_GdiFallbackUntilMs = m_NextFrameRetryMs;
@@ -2487,6 +2509,12 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
         }
         if (m_OnSecureDesktop) return false;
         RefreshOutputHdrState();
+        if (m_MonitorCapture.Active() && privacyActive())
+        {
+            m_MonitorCapture.Stop();
+            m_HasLastFrame = false;
+            m_Yuv420.readbackPending = m_Yuv420.readbackHasUnflushed = false;
+        }
 
         const uint64_t nowMs = NowMillis();
         if (m_GdiFallbackUntilMs != 0 && nowMs < m_GdiFallbackUntilMs)
@@ -2558,7 +2586,8 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
             if (!updated) ++m_DiagCachedFrames;
             if (m_MissingFrameSinceMs && m_HasLastFrame)
             {
-                OSM_LOG_INFO("DXGI first frame recovered after %llums (generation=%llu, retries=%u)",
+                OSM_LOG_INFO("%s first frame recovered after %llums (generation=%llu, retries=%u)",
+                             m_MonitorCapture.Active() ? "Windows Graphics Capture" : "DXGI",
                              NowMillis() - m_MissingFrameSinceMs, m_DuplicationGeneration, m_FrameRetries);
                 m_MissingFrameSinceMs = m_NextFrameRetryMs = 0;
                 m_FrameRetries = 0;
@@ -2614,7 +2643,8 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
             const int steps = std::min<int>(static_cast<int>(m_TimeoutsSinceFrame), 3);
             waitMs = std::max(waitMs, std::min(33, std::max(waitMs, 4) << steps));
         }
-        if (newHdrFrame || (!m_HasLastFrame && m_MissingFrameSinceMs)) waitMs = 0;
+        if (newHdrFrame || m_MonitorCapture.Active()) waitMs = 0;
+        else if (!m_HasLastFrame && m_MissingFrameSinceMs) waitMs = std::min(waitMs, 2);
         m_DiagLastWaitMs = waitMs;
 
         const uint64_t waitDeadlineMs = waitStartMs + static_cast<uint64_t>(waitMs);
@@ -2644,6 +2674,11 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
             ReleaseDuplicationFrame();
             desktopRes.Reset();
             frameInfo = {};
+            if (FAILED(m_ReleaseFrameResult))
+            {
+                hr = m_ReleaseFrameResult;
+                break;
+            }
             const auto acquireStartUs = NowMicros();
             {
                 HostVideoProgress::Scope step(m_Progress, "dxgi-acquire");
@@ -2669,6 +2704,13 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
             // Capture native DWM pointer updates (handles .ani frames & Accessibility oversized pointers)
             // while the DXGI duplication frame is held, even for pointer-only updates.
             UpdateDxgiPointer(frameInfo);
+            if (m_MonitorCapture.Active() && !frameInfo.LastPresentTime.QuadPart)
+            {
+                desktopRes.Reset();
+                ReleaseDuplicationFrame();
+                hr = DXGI_ERROR_WAIT_TIMEOUT;
+                break;
+            }
 
             // A pointer-only update can reuse the desktop unless a previous readback failed.
             if (frameInfo.LastPresentTime.QuadPart == 0 && hasUsableCache() && m_ConsecutiveDuplFailures == 0)
@@ -2717,6 +2759,37 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
 
             m_TimeoutsSinceFrame = 0;
             break;
+        }
+
+        bool monitorFrame = false;
+        if (m_MonitorCapture.Active() && hr == DXGI_ERROR_WAIT_TIMEOUT)
+        {
+            if (privacyActive()) return false;
+            const HRESULT status = m_MonitorCapture.Acquire(desktopRes.ReleaseAndGetAddressOf());
+            if (FAILED(status))
+            {
+                OSM_LOG_WARN("Windows Graphics Capture stopped (hr=0x%08X)", static_cast<uint32_t>(status));
+                m_MonitorCapture.Stop();
+                m_NextMonitorCaptureMs = NowMillis() + 30000;
+                m_HasLastFrame = false;
+                m_Yuv420.readbackPending = m_Yuv420.readbackHasUnflushed = false;
+            }
+            else if (status == S_OK)
+            {
+                if (privacyActive()) return false;
+                monitorFrame = true;
+                hr = S_OK;
+                ++m_DiagDesktopUpdates;
+                m_TimeoutsSinceFrame = 0;
+                m_LastDxgiFrameOrGdiProbeMs = NowMillis();
+            }
+        }
+        else if (m_MonitorCapture.Active() && SUCCEEDED(hr))
+        {
+            OSM_LOG_INFO("DXGI desktop resumed, releasing Windows Graphics Capture");
+            m_MonitorCapture.Stop();
+            m_HasLastFrame = false;
+            m_Yuv420.readbackPending = m_Yuv420.readbackHasUnflushed = false;
         }
 
         if (hr == DXGI_ERROR_WAIT_TIMEOUT)
@@ -2823,7 +2896,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
             return captureGdi(true);
         }
 
-        if (frameInfo.LastPresentTime.QuadPart == 0 && !m_HasLastFrame)
+        if (!monitorFrame && frameInfo.LastPresentTime.QuadPart == 0 && !m_HasLastFrame)
         {
             desktopRes.Reset();
             return waitForDesktop();
@@ -2852,7 +2925,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
                 ? static_cast<DXGI_MODE_ROTATION>(
                     m_DuplicationDisplayMode.dmDisplayOrientation + DXGI_MODE_ROTATION_IDENTITY)
                 : DXGI_MODE_ROTATION_UNSPECIFIED;
-            m_DuplicationRotation = ResolveDuplicationRotation(
+            m_DuplicationRotation = monitorFrame ? DXGI_MODE_ROTATION_IDENTITY : ResolveDuplicationRotation(
                 m_ReportedDuplicationRotation, m_OutputRotation, desktopModeRotation,
                 acqDesc.Width, acqDesc.Height, static_cast<UINT>(m_Width), static_cast<UINT>(m_Height));
             if (m_DuplicationRotation == DXGI_MODE_ROTATION_UNSPECIFIED)
@@ -2899,7 +2972,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
                             outputYuv420 = true;
                             mapSucceeded = true;
                         }
-                        else
+                    else if (!m_ReadbackTimedOut)
                         {
                             copied = StageRgbTexture(converted);
                         }
@@ -2911,7 +2984,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
                     m_HasTonemapSource = copied;
                 }
             }
-            else if (bgra)
+            else if (bgra && !m_ReadbackTimedOut)
             {
                 copied = StageRgbTexture(acquiredTex.Get());
             }
@@ -2936,12 +3009,17 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
 
         if (!mapSucceeded)
         {
-            if (RecordDuplicationFailure() >= 3)
+            const auto failures = RecordDuplicationFailure();
+            if (failures >= 3 || (m_ReadbackTimedOut && failures >= 2 && !privacyActive()))
             {
-                OSM_LOG_WARN("DXGI frame readback failed %u times; falling back to GDI for 5s",
-                             m_ConsecutiveDuplFailures);
+                const auto now = NowMillis();
+                const unsigned retryMs = m_BoundReadback && m_ReadbackTimedOut &&
+                    (!m_LastReadbackFallbackMs || now - m_LastReadbackFallbackMs > 10000) ? 750 : 5000;
+                m_LastReadbackFallbackMs = now;
+                OSM_LOG_WARN("DXGI frame readback failed %u times; falling back to GDI for %ums",
+                             failures, retryMs);
                 ReleaseD3DResources();
-                m_GdiFallbackUntilMs = NowMillis() + 5000;
+                m_GdiFallbackUntilMs = NowMillis() + retryMs;
                 m_ConsecutiveDuplFailures = 0;
             }
             return captureGdi(true);
@@ -3113,6 +3191,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
                 ReleaseGdiBitmap();
                 m_MissingFrameSinceMs = m_NextFrameRetryMs = 0;
                 m_FrameRetries = 0;
+                m_MonitorCapture.Stop();
                 if (secure)
                 {
                     m_SecureEnteredMs = nowMs;

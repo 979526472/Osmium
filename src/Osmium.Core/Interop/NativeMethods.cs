@@ -764,6 +764,10 @@ public static partial class NativeMethods
 
     [LibraryImport(DllName)]
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+    internal static partial void Osmium_StopStalledHostSession(IntPtr hostHandle);
+
+    [LibraryImport(DllName)]
+    [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     private static partial void Osmium_HostSetFixedFrameRate(IntPtr hostHandle, int enabled);
 
     [LibraryImport(DllName)]

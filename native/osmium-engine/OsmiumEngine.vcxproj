@@ -196,6 +196,12 @@
         </Link>
     </ItemDefinitionGroup>
 
+    <ItemDefinitionGroup>
+        <Link>
+            <AdditionalDependencies>runtimeobject.lib;%(AdditionalDependencies)</AdditionalDependencies>
+        </Link>
+    </ItemDefinitionGroup>
+
     <ItemGroup>
         <ProjectReference Include="..\deps\sdl3\VisualC\SDL\SDL.vcxproj">
             <Project>{81CE8DAF-EBB2-4761-8E45-B71ABCCA8C68}</Project>
@@ -218,6 +224,7 @@
         <ClInclude Include="src\GpuAdapterHelper.h"/>
         <ClInclude Include="src\HostAudioCapture.h"/>
         <ClInclude Include="src\HostCapture.h"/>
+        <ClInclude Include="src\HostMonitorCapture.h"/>
         <ClInclude Include="src\HostDisplayMirror.h"/>
         <ClInclude Include="src\DisplayRecovery.h"/>
         <ClInclude Include="src\WindowsCursor.h"/>
@@ -249,6 +256,7 @@
         <ClCompile Include="src\GpuAdapterHelper.cpp"/>
         <ClCompile Include="src\HostAudioCapture.cpp"/>
         <ClCompile Include="src\HostCapture.cpp"/>
+        <ClCompile Include="src\HostMonitorCapture.cpp"/>
         <ClCompile Include="src\HostDisplayMirror.cpp"/>
         <ClCompile Include="src\DisplayRecovery.cpp"/>
         <ClCompile Include="src\WindowsCursor.cpp"/>

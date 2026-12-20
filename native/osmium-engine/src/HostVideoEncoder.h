@@ -91,7 +91,7 @@ namespace osmium
         bool HasPendingForceKeyFrame() const { return m_ForceIdr.load(std::memory_order_relaxed); }
         void UpdateBitrate(int bitrateKbps);
         int GetActiveBitrateKbps() const { return m_ActiveBitrateKbps; }
-        bool CanPipelineEncoding() const { return !m_IsHardware || (m_HardwareFrame && !m_D3dFramesCtx); }
+        bool CanPipelineEncoding() const { return !m_IsHardware || m_IsNvenc || (m_HardwareFrame && !m_D3dFramesCtx); }
         bool PrepareFrame(const uint8_t* pixels, int srcStride, AVPixelFormat inputFormat,
                           uint64_t pixelRevision, ID3D11Texture2D* yuv420Texture);
         bool EncodePreparedFrame(std::vector<EncodedPacket>& outPackets, bool retainBuffers);
@@ -133,6 +133,7 @@ namespace osmium
         bool SupportsRuntimeBitrate() const { return m_RuntimeBitrate; }
         bool IsUsingQsv() const { return m_UsingQsv.load(std::memory_order_relaxed); }
         bool IsNvenc() const { return m_IsNvenc; }
+        bool SkippedStalledNvenc() const { return m_SkippedStalledNvenc; }
         void ReportNvencStall(bool d3dOnly);
         HostVideoProgress::Sample Progress(uint64_t nowMs) const { return m_Progress.Read(nowMs); }
         uint64_t LastSubmitUs() const { return m_LastSubmitUs; }
@@ -147,6 +148,7 @@ namespace osmium
         bool IsPqHdrActive() const { return m_PqHdrActive; }
         bool IsYuv444Active() const { return m_Yuv444Active; }
         AVPixelFormat GetYuv420InputFormat() const;
+        void EnablePlanarNv12Input();
         ID3D11Device* GetD3dInputDevice() const;
 
     private:
@@ -183,6 +185,7 @@ namespace osmium
         AVBufferRef* m_D3dFramesCtx = nullptr;
         AVPacket* m_Pkt = nullptr;
         SwsContext* m_SwsCtx = nullptr;
+        SwsContext* m_Nv12ToPlanar = nullptr;
         AVPixelFormat m_SwsSrcFmt = AV_PIX_FMT_NONE;
         ID3D11Device* m_OwnedEncoderDevice = nullptr;
 
@@ -206,6 +209,7 @@ namespace osmium
         proto::VideoCodecId m_CodecId = proto::VideoCodecId::H264;
         bool m_IsHardware = false;
         bool m_IsNvenc = false;
+        bool m_SkippedStalledNvenc = false;
         HostVideoProgress m_Progress;
         uint64_t m_LastSubmitUs = 0;
         uint64_t m_LastReceiveUs = 0;

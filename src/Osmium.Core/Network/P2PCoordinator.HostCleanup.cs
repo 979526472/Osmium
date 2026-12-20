@@ -109,7 +109,12 @@ public sealed partial class P2PCoordinator
                 {
                     _hostNativeHandleLock.EnterWriteLock();
                     _hostNativeHandleLock.ExitWriteLock();
-                    NativeMethods.Osmium_StopHostSession(resources.Handle);
+                    if (abandonNative)
+                    {
+                        try { NativeMethods.Osmium_StopStalledHostSession(resources.Handle); }
+                        catch (EntryPointNotFoundException) { NativeMethods.Osmium_StopHostSession(resources.Handle); }
+                    }
+                    else NativeMethods.Osmium_StopHostSession(resources.Handle);
                 }
 
                 resources.Recovery?.Dispose();

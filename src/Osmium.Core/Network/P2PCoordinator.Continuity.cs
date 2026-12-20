@@ -25,9 +25,12 @@ public sealed partial class P2PCoordinator
     private HostGrace? _hostGrace;
     private DisplayLease? _displayLease;
 
-    private static bool NetworkInterruption(string reason) => reason is
-        "NETWORK_PATH_LOST" or LanPathLost or SignalingClient.PeerOfflineReason or "Client connection timed out" or "Transport closed" or
-        "Controller reconnected with a new session";
+    private static bool NetworkInterruption(string? reason) => reason is
+        "NETWORK_PATH_LOST" or LanPathLost or SignalingClient.PeerOfflineReason or
+        "Client connection timed out" or "Transport closed";
+
+    public static bool CanResumeClientSession(string? reason) =>
+        NetworkInterruption(reason) || reason == "HOST_VIDEO_STALLED";
 
     private long HoldHostEnvironment(string peer, string? account, uint? slot,
         WindowsEnergySaverSession? power, bool lockScreen)

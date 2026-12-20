@@ -852,7 +852,8 @@ public sealed partial class RemoteSessionWindow : Window
             App.Engine.Logging.Info($"Embedded stream ended ({code}): {msg}");
             DispatcherQueue.TryEnqueue(() =>
             {
-                if (code < 0 && (msg is "Transport closed" or "Connection timed out") && RecoverInterruptedStream()) return;
+                if ((P2PCoordinator.CanResumeClientSession(msg) || (code < 0 && msg == "Connection timed out")) &&
+                    RecoverInterruptedStream()) return;
                 HandleRemoteSessionEnded(msg);
             });
         };

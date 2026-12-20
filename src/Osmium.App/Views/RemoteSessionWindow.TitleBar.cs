@@ -1015,9 +1015,7 @@ public sealed partial class RemoteSessionWindow : Window
         if (!string.Equals(sessionId, _launchArgs.SessionId, StringComparison.Ordinal)) return;
         DispatcherQueue.TryEnqueue(() =>
         {
-            if ((reason is P2PCoordinator.LanPathLost or SignalingClient.PeerOfflineReason or
-                    "Client connection timed out" or "HOST_VIDEO_STALLED" or "NETWORK_PATH_LOST") &&
-                RecoverInterruptedStream()) return;
+            if (P2PCoordinator.CanResumeClientSession(reason) && RecoverInterruptedStream()) return;
             HandleRemoteSessionEnded(reason);
         });
     }

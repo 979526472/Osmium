@@ -1724,8 +1724,7 @@ public sealed partial class P2PCoordinator : IDisposable
             if (matchesClient && !endedClientState!.PeerEnded)
             {
                 endedClientState.PeerEnded = true;
-                endedClientState.PeerInterrupted = NetworkInterruption(reason) ||
-                    reason == "HOST_VIDEO_STALLED";
+                endedClientState.PeerInterrupted = CanResumeClientSession(reason);
             }
             else
             {
@@ -1737,7 +1736,8 @@ public sealed partial class P2PCoordinator : IDisposable
         {
             CancelSessionLifetime(endedClientState!.Lifetime);
             clientEndReason = string.IsNullOrWhiteSpace(reason) ? "Host ended the session" : reason;
-            _log.Info($"Host signaled session_end ({sessionId}): {clientEndReason}");
+            _log.Info($"Received session_end ({sessionId}, interrupted={endedClientState.PeerInterrupted}, " +
+                $"reasonProvided={clientEndReason != "Peer ended session"}): {clientEndReason}");
             ClientSessionEnded?.Invoke(sessionId, clientEndReason);
         }
     }
@@ -1952,10 +1952,14 @@ public sealed partial class P2PCoordinator : IDisposable
             sid = _activeHostSessionId;
             peerId = _activeHostPeerId;
             wasEstablished = _hostSessionEstablished;
+            _log.Info($"Host stopping ({sid}, established={wasEstablished}, notifyPeer={notifyPeer}, " +
+                $"encodedFrames={_hostVideoWatchdogFrames}, lastStatsMs={Environment.TickCount64 - _hostVideoWatchdogLastStatsTickMs}, " +
+                $"abandonNative={abandonNative}): {notifyEndedReason}");
             lockScreen = wasEstablished && _settings.Settings.HostLockScreenAfterSession;
             uint? displaySlot = _activeHostDisplaySlot;
             if (wasEstablished && !abandonNative && _activeHostWebRtc == null && peerId != null &&
-                NetworkInterruption(notifyEndedReason) && EffectiveAllowRemoteControl &&
+                (NetworkInterruption(notifyEndedReason) || notifyEndedReason == "Controller reconnected with a new session") &&
+                EffectiveAllowRemoteControl &&
                 (displaySlot == null || _displayLease?.Info.SlotId == displaySlot))
             {
                 recoveryDeadline = HoldHostEnvironment(peerId, ActiveHostSessionInfo?.ControllerUserId,

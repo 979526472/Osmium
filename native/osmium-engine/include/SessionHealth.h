@@ -51,6 +51,7 @@ namespace osmium::recovery
         uint32_t previousProgress = 0;
         int previousRoute = 0;
         Track video;
+        Track silentVideo;
         Track audio;
         Track render;
         Track upstream;
@@ -80,7 +81,7 @@ namespace osmium::recovery
             previousRoute = route;
             if (reset)
             {
-                video = audio = render = upstream = {};
+                video = silentVideo = audio = render = upstream = {};
                 previousProgress = current;
                 previousVideo = videoRx;
                 observedPong = pong;
@@ -93,6 +94,8 @@ namespace osmium::recovery
             const auto upGap = upstream.Observe(now, pong && Old(now, pong, 2500) && receiving, receiving);
             const auto videoGap = video.Observe(now, visible && Old(now, videoRx, 1200),
                                                  advanced && (diff & 255U));
+            silentVideo.Observe(now, visible && lastPresented && videoRx && previousVideo == videoRx &&
+                                receiving && Old(now, videoRx, 1200), pong != observedPong && !Old(now, pong, 1200));
             const auto audioGap = audio.Observe(now, !muted && Old(now, audioRx.load(), 1200),
                                                  advanced && (diff & 0xff00U));
             const auto renderGap = render.Observe(now, visible && Old(now, lastPresented, 1400),
@@ -102,9 +105,10 @@ namespace osmium::recovery
             observedPong = pong;
             int actions = 0;
             if (upGap >= 4500) actions |= lostReturnPath;
-            if ((videoGap >= 1200 && !video.stage) || (renderGap >= 1200 && !render.stage))
+            const bool needsRefresh = !silentVideo.stage && silentVideo.samples >= 3 && Old(now, videoRx, 1800);
+            if (needsRefresh || (videoGap >= 1200 && !video.stage) || (renderGap >= 1200 && !render.stage))
             {
-                if (videoGap >= 1200) video.stage = 1;
+                if (needsRefresh || videoGap >= 1200) video.stage = silentVideo.stage = 1;
                 if (renderGap >= 1200) render.stage = 1;
                 actions |= requestFrame;
             }
