@@ -1071,9 +1071,9 @@ public sealed class AuxTransferChannel : IDisposable
             // A new transfer's baseline must include any clipboard write already in progress.
             lock (_clipboardWriteLock)
             {
-                stale = !IsNewerClipboardTransfer(transferId) && !_incoming.ContainsKey(transferId);
                 incoming.ClipboardSequenceAtStart = WindowsClipboardHelper.GetSequenceNumber();
-                added = !stale && _incoming.TryAdd(transferId, incoming);
+                added = IsNewerClipboardTransfer(transferId) && _incoming.TryAdd(transferId, incoming);
+                stale = !added && !_incoming.ContainsKey(transferId);
                 if (added)
                 {
                     previousId = _latestIncomingClipboard;
