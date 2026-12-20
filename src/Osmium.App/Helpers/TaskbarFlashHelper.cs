@@ -5,7 +5,6 @@ namespace Osmium.App.Helpers;
 internal sealed class TaskbarFlashHelper : IDisposable
 {
     private ITaskbarList3? _taskbarList;
-    private bool _taskbarListTried;
     private IntPtr _activeHwnd;
     private bool _isRedActive;
     private long _ignoreCodeActivateUntilTickMs;
@@ -15,13 +14,11 @@ internal sealed class TaskbarFlashHelper : IDisposable
 
     public void SetSolidRed(IntPtr hwnd)
     {
-        if (_disposed || hwnd == IntPtr.Zero) return;
+        if (_disposed || hwnd == IntPtr.Zero || !ApplyRedTaskbarState(hwnd, redOn: true)) return;
 
         _activeHwnd = hwnd;
         _isRedActive = true;
         _ignoreCodeActivateUntilTickMs = Environment.TickCount64 + 600;
-
-        ApplyRedTaskbarState(hwnd, redOn: true);
     }
 
     public void NotifyWindowActivated(IntPtr hwnd, bool isPointerActivated)
@@ -38,7 +35,7 @@ internal sealed class TaskbarFlashHelper : IDisposable
     public void Clear(IntPtr hwnd)
     {
         IntPtr target = hwnd != IntPtr.Zero ? hwnd : _activeHwnd;
-        if (!_isRedActive && target == IntPtr.Zero) return;
+        if (!_isRedActive) return;
 
         _isRedActive = false;
         _ignoreCodeActivateUntilTickMs = 0;
@@ -51,47 +48,27 @@ internal sealed class TaskbarFlashHelper : IDisposable
         _activeHwnd = IntPtr.Zero;
     }
 
-    private void ApplyRedTaskbarState(IntPtr hwnd, bool redOn)
+    private bool ApplyRedTaskbarState(IntPtr hwnd, bool redOn)
     {
         try
         {
-            var tb = EnsureTaskbarList();
-            if (tb == null) return;
-
-            if (redOn)
+            if (_taskbarList == null)
             {
-                tb.SetProgressState(hwnd, TbpFlag.Error);
-                tb.SetProgressValue(hwnd, 100, 100);
+                var taskbar = (ITaskbarList3)new TaskbarListComObject();
+                Marshal.ThrowExceptionForHR(taskbar.HrInit());
+                _taskbarList = taskbar;
             }
-            else
-            {
-                tb.SetProgressState(hwnd, TbpFlag.NoProgress);
-            }
-        }
-        catch
-        {
-        }
-    }
 
-    private ITaskbarList3? EnsureTaskbarList()
-    {
-        if (_taskbarList != null) return _taskbarList;
-        if (_taskbarListTried) return null;
-        _taskbarListTried = true;
-
-        try
-        {
-            object comObj = new TaskbarListComObject();
-            var inst = (ITaskbarList3)comObj;
-            inst.HrInit();
-            _taskbarList = inst;
+            Marshal.ThrowExceptionForHR(_taskbarList.SetProgressState(hwnd, redOn ? TbpFlag.Error : TbpFlag.NoProgress));
+            if (redOn) Marshal.ThrowExceptionForHR(_taskbarList.SetProgressValue(hwnd, 100, 100));
+            return true;
         }
-        catch
+        catch (Exception ex)
         {
             _taskbarList = null;
+            System.Diagnostics.Debug.WriteLine($"Taskbar progress failed: 0x{ex.HResult:X8}");
+            return false;
         }
-
-        return _taskbarList;
     }
 
     public void Dispose()
@@ -124,7 +101,7 @@ internal sealed class TaskbarFlashHelper : IDisposable
     }
 
     [ComImport]
-    [Guid("56FDF344-FD6D-11d0-958A-006097C9A976")]
+    [Guid("56FDF344-FD6D-11d0-958A-006097C9A090")]
     [ClassInterface(ClassInterfaceType.None)]
     private class TaskbarListComObject
     {

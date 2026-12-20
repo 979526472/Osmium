@@ -902,8 +902,8 @@
   <data name="Host_SecAlerts" xml:space="preserve"><value>被控端连接提醒</value></data>
   <data name="Host_RowNotifyOnConnect" xml:space="preserve"><value>被远控连接时发送Windows系统通知</value></data>
   <data name="Host_RowNotifyOnConnectDesc" xml:space="preserve"><value>当有远程设备连接控制本机时，在屏幕右下角弹出Windows默认通知提醒</value></data>
-  <data name="Host_RowFlashTaskbarOnConnect" xml:space="preserve"><value>被远控连接时任务栏标签标红提醒</value></data>
-  <data name="Host_RowFlashTaskbarOnConnectDesc" xml:space="preserve"><value>被控连接后任务栏上的Osmium窗口标签常亮红色，手动对焦窗口一次或断开后自动恢复常规</value></data>
+  <data name="Host_RowFlashTaskbarOnConnect" xml:space="preserve"><value>被控时在任务栏显示红色提醒</value></data>
+  <data name="Host_RowFlashTaskbarOnConnectDesc" xml:space="preserve"><value>本机被远控时，Osmium 主窗口的任务栏按钮会显示红色条。激活主窗口或断开连接后清除。</value></data>
   <data name="Conn_BlockedWhileHost" xml:space="preserve"><value>当前本机正在被远程控制，无法同时远控其他设备</value></data>
   <data name="Conn_AlreadyControlling" xml:space="preserve"><value>该设备已在另一个远程会话窗口中打开</value></data>
   <data name="Session_RouteRelay" xml:space="preserve"><value>云端中继</value></data>

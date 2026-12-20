@@ -902,8 +902,8 @@
   <data name="Host_SecAlerts" xml:space="preserve"><value>Host Connection Alerts</value></data>
   <data name="Host_RowNotifyOnConnect" xml:space="preserve"><value>Show Windows notification on remote connect</value></data>
   <data name="Host_RowNotifyOnConnectDesc" xml:space="preserve"><value>Display a native Windows bottom-right toast alert when a controller connects to this computer</value></data>
-  <data name="Host_RowFlashTaskbarOnConnect" xml:space="preserve"><value>Highlight taskbar button red on remote connect</value></data>
-  <data name="Host_RowFlashTaskbarOnConnectDesc" xml:space="preserve"><value>Keep Osmium's taskbar button highlighted in solid red until you manually focus the window once or disconnect</value></data>
+  <data name="Host_RowFlashTaskbarOnConnect" xml:space="preserve"><value>Show a red taskbar indicator when this PC is controlled</value></data>
+  <data name="Host_RowFlashTaskbarOnConnectDesc" xml:space="preserve"><value>When someone connects to this PC, a red bar appears on the main Osmium taskbar button. It clears when you activate the main window or disconnect.</value></data>
   <data name="Conn_BlockedWhileHost" xml:space="preserve"><value>Cannot control other devices while this computer is being remotely controlled</value></data>
   <data name="Conn_AlreadyControlling" xml:space="preserve"><value>This device is already open in another session window</value></data>
   <data name="Session_RouteRelay" xml:space="preserve"><value>Cloud Relay</value></data>
