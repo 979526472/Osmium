@@ -181,13 +181,14 @@ public sealed class WindowsClipboardSync(
         return AuxTransferRejectReason.TooLarge;
     }
 
-    internal ClipboardWriteResult WriteContent(byte[] payload, uint? expectedSequence)
+    internal ClipboardWriteResult WriteContent(byte[] payload, uint? expectedSequence, Func<bool> receiving)
     {
         if (!CanShareContent || expectedSequence is not uint sequence || payload.Length < ClipboardRaw.StampBytes ||
             !channel.IsFromClipboardPeer(payload.AsSpan(0, ClipboardRaw.StampBytes)) ||
             ClipboardRaw.ReadPacket(payload) is not { } bundle) return ClipboardWriteResult.Unavailable;
         if (bundle.Body.Length > InlineLimit) return ClipboardWriteResult.TooLarge;
-        var result = WindowsClipboardHelper.WriteRawClipboard(bundle, sequence, imagesEnabled(), RecordRemoteWrite);
+        var result = WindowsClipboardHelper.WriteRawClipboard(bundle, sequence, imagesEnabled(), RecordRemoteWrite,
+            () => CanShareContent && receiving());
         if (result == ClipboardWriteResult.Written)
         {
             var text = TextDigest(bundle);

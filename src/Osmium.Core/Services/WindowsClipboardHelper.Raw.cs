@@ -366,7 +366,7 @@ public static partial class WindowsClipboardHelper
     }
 
     internal static ClipboardWriteResult WriteRawClipboard(ClipboardRawBundle bundle, uint expectedSequence, bool includeImages,
-        Action<uint> onWritten)
+        Action<uint> onWritten, Func<bool> stillCurrent)
     {
         var bmp = includeImages ? CompatibleBitmap(bundle) : null;
         if (CfRemoteClipboard == 0 || !TryOpenClipboardForWrite(out IntPtr owner)) return ClipboardWriteResult.Unavailable;
@@ -422,6 +422,7 @@ public static partial class WindowsClipboardHelper
             if (!portableHtml.IsEmpty && CfHtml != 0 && !usedFormats.Contains(CfHtml) &&
                 !Prepare(CfHtml, BuildRawCfHtml(portableHtml.Span))) return ClipboardWriteResult.Unavailable;
             if (!Prepare(CfRemoteClipboard, bundle.Stamp.Span)) return ClipboardWriteResult.Unavailable;
+            if (!stillCurrent()) return ClipboardWriteResult.Superseded;
             if (!EmptyClipboard()) return ClipboardWriteResult.Unavailable;
             // Install the origin tag before any content so listeners never relay a partial remote write.
             if (!Set(writes.Count - 1)) return ClipboardWriteResult.Unavailable;
