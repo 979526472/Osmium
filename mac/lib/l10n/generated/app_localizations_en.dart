@@ -743,6 +743,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get continueLabel => 'Continue';
 
   @override
+  String get controlling => 'Controlling';
+
+  @override
   String get controlCenter => 'Control Center';
 
   @override

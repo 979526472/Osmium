@@ -1379,6 +1379,12 @@ abstract class AppLocalizations {
   /// **'Continue'**
   String get continueLabel;
 
+  /// No description provided for @controlling.
+  ///
+  /// In en, this message translates to:
+  /// **'Controlling'**
+  String get controlling;
+
   /// No description provided for @controlCenter.
   ///
   /// In en, this message translates to:

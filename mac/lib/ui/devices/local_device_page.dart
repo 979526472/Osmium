@@ -130,6 +130,7 @@ class _LocalDevicePageState extends ConsumerState<LocalDevicePage> {
                 : null,
             online: app.signalingState == SignalingConnectionState.connected,
             controlled: host.streaming,
+            local: true,
             menu: [
               MacosPulldownMenuItem(
                 title: OsmiumText(context.l10n.openRemoteAssist),

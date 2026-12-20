@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 
+import '../../core/models/account_models.dart';
+import '../../core/models/device_identity.dart';
 import '../../services/session/remote_session_controller.dart';
 
 enum ShellSection {
@@ -61,6 +63,7 @@ class ShellScope extends InheritedWidget {
     required this.navigate,
     required this.openSession,
     required this.sessionOpen,
+    this.viewOnlyByTarget = const {},
     required super.child,
   });
 
@@ -70,6 +73,15 @@ class ShellScope extends InheritedWidget {
   /// True while a remote session window is up.
   final bool sessionOpen;
 
+  // Absent until the first frame, and while reconnecting.
+  final Map<String, bool> viewOnlyByTarget;
+
+  bool? viewingOnly(AccountDeviceDto peer) {
+    final target = DeviceIdentity.normalizeDeviceId(peer.deviceId);
+    final viewOnly = viewOnlyByTarget[target];
+    return viewOnly == null ? null : viewOnly || peer.requiresViewOnly;
+  }
+
   static ShellScope of(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<ShellScope>();
     assert(scope != null, 'ShellScope missing above $context');
@@ -78,5 +90,6 @@ class ShellScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(ShellScope oldWidget) =>
-      sessionOpen != oldWidget.sessionOpen;
+      sessionOpen != oldWidget.sessionOpen ||
+      viewOnlyByTarget != oldWidget.viewOnlyByTarget;
 }

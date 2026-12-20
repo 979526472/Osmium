@@ -71,6 +71,20 @@ class _MacShellState extends ConsumerState<MacShell>
   late final FileTransferWindows _fileWindows;
   List<LanPeer> _lanPeers = const [];
   bool _sessionOpen = false;
+  Map<String, bool> _viewOnlyByTarget = const {};
+
+  void _viewingChanged(String deviceId, bool? viewOnly) {
+    final id = DeviceIdentity.normalizeDeviceId(deviceId);
+    if (!mounted || id.isEmpty || _viewOnlyByTarget[id] == viewOnly) return;
+    setState(() {
+      _viewOnlyByTarget = Map.of(_viewOnlyByTarget);
+      if (viewOnly == null) {
+        _viewOnlyByTarget.remove(id);
+      } else {
+        _viewOnlyByTarget[id] = viewOnly;
+      }
+    });
+  }
   late final SessionWindows? _sessionWindows;
   bool get _hasSession => _sessionOpen || _sessionWindows?.isNotEmpty == true;
   StreamSubscription<void>? _unreachableSub;
@@ -128,7 +142,7 @@ class _MacShellState extends ConsumerState<MacShell>
     WidgetsBinding.instance.addObserver(this);
     final app = ref.read(appControllerProvider);
     _fileWindows = FileTransferWindows(app);
-    _sessionWindows = Platform.isMacOS ? SessionWindows(app) : null;
+    _sessionWindows = Platform.isMacOS ? SessionWindows(app, onViewingChanged: _viewingChanged) : null;
     _lan = LanHostService(_host, () => app.identity.deviceName, _approveLan);
     _unreachableSub = app.serverUnreachable.listen((_) => _showUnreachable());
     _reviews.update(_account.session?.avatarReview ?? AvatarReview.none);
@@ -418,7 +432,10 @@ class _MacShellState extends ConsumerState<MacShell>
           reverseTransitionDuration: const Duration(milliseconds: 160),
           pageBuilder: (_, _, _) => ListenableBuilder(
             listenable: _host,
-            child: RemoteSessionPage(request: request),
+            child: RemoteSessionPage(
+              request: request,
+              onViewingChanged: (value) => _viewingChanged(request.targetDeviceId, value),
+            ),
             builder: (context, child) {
               final locked = _host.windowLocked;
               return Stack(
@@ -439,6 +456,7 @@ class _MacShellState extends ConsumerState<MacShell>
       );
     } finally {
       if (mounted) {
+        _viewingChanged(request.targetDeviceId, null);
         setState(() => _sessionOpen = false);
         unawaited(_checkForUpdate());
       }
@@ -528,6 +546,7 @@ class _MacShellState extends ConsumerState<MacShell>
       navigate: _navigate,
       openSession: _openSession,
       sessionOpen: _hasSession,
+      viewOnlyByTarget: _viewOnlyByTarget,
       child: ListenableBuilder(
         listenable: host,
         child: ColoredBox(
@@ -883,6 +902,7 @@ class _SidebarList extends ConsumerWidget {
               tagColor: p.tagColor,
               deviceOnline: p.isOnline,
               controlled: p.isBeingControlled,
+              viewingOnly: ShellScope.of(context).viewingOnly(p),
               dimmed: !p.isOnline,
               selected: destination == ShellDestination.peer(p.deviceId),
               onTap: () => onSelect(ShellDestination.peer(p.deviceId)),
@@ -946,31 +966,37 @@ class _SidebarList extends ConsumerWidget {
 }
 
 class _SidebarDeviceTag extends StatelessWidget {
-  const _SidebarDeviceTag(this.label, {this.controlled = false});
+  const _SidebarDeviceTag(this.label, {this.color});
 
   final String label;
-  final bool controlled;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
-    final textColor = controlled
-        ? OsmiumMacTheme.controlledStatusColor(context)
-        : OsmiumMacTheme.secondaryText(context);
+    final textColor = color ?? OsmiumMacTheme.secondaryText(context);
     return Padding(
       padding: const EdgeInsets.only(left: 6),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: controlled
+          color: color == OsmiumMacTheme.controlledStatusColor(context)
               ? OsmiumMacTheme.controlledStatusFill(context)
-              : OsmiumMacTheme.cardFill(context),
+              : color?.withValues(alpha: 0.12) ?? OsmiumMacTheme.cardFill(context),
           border: Border.all(
-            color: controlled ? textColor : OsmiumMacTheme.cardStroke(context),
+            color: color ?? OsmiumMacTheme.cardStroke(context),
           ),
           borderRadius: BorderRadius.circular(5),
         ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-          child: Text(label, style: TextStyle(color: textColor, fontSize: 11)),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 100),
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: textColor, fontSize: 11),
+            ),
+          ),
         ),
       ),
     );
@@ -1064,6 +1090,7 @@ class SidebarTile extends StatefulWidget {
     this.trailing,
     this.deviceOnline,
     this.controlled = false,
+    this.viewingOnly,
     this.local = false,
     this.alignDeviceIcon = false,
     this.dimmed = false,
@@ -1077,6 +1104,7 @@ class SidebarTile extends StatefulWidget {
   final Widget? trailing;
   final bool? deviceOnline;
   final bool controlled;
+  final bool? viewingOnly;
   final bool local;
   final bool alignDeviceIcon;
   final bool dimmed;
@@ -1105,7 +1133,12 @@ class _SidebarTileState extends State<SidebarTile> {
         : const Color(0x0A000000);
     final fg = theme.typography.body.color;
     final taggedNameColor = deviceAnnotationTint(widget.tagColor, isDark);
+    final color = widget.viewingOnly != null
+        ? OsmiumMacTheme.controllingStatusColor(context)
+        : widget.controlled ? OsmiumMacTheme.controlledStatusColor(context) : null;
     final badge = switch ((widget.local, widget.controlled)) {
+      (false, _) when widget.viewingOnly == false => context.l10n.controlling,
+      (false, _) when widget.viewingOnly == true => context.l10n.viewOnlyLabel,
       (true, true) => context.l10n.sharingThisPc,
       (true, false) => context.l10n.local,
       (false, true) => context.l10n.inUse,
@@ -1147,16 +1180,14 @@ class _SidebarTileState extends State<SidebarTile> {
                 ),
                 if (widget.deviceOnline case final deviceOnline?) ...[
                   Semantics(
-                    label: widget.controlled ? null : status,
+                    label: color != null ? null : status,
                     child: SizedBox.square(
                       dimension: _statusDotSize,
                       child: DecoratedBox(
                         decoration: BoxDecoration(
-                          color: widget.controlled
-                              ? OsmiumMacTheme.controlledStatusColor(context)
-                              : deviceOnline
+                          color: color ?? (deviceOnline
                               ? OsmiumMacTheme.success
-                              : OsmiumMacTheme.secondaryText(context),
+                              : OsmiumMacTheme.secondaryText(context)),
                           shape: BoxShape.circle,
                         ),
                       ),
@@ -1181,7 +1212,7 @@ class _SidebarTileState extends State<SidebarTile> {
                   ),
                 ),
                 if (badge != null)
-                  _SidebarDeviceTag(badge, controlled: widget.controlled),
+                  _SidebarDeviceTag(badge, color: color),
                 ?widget.trailing,
               ],
             ),
@@ -1191,7 +1222,7 @@ class _SidebarTileState extends State<SidebarTile> {
     );
     if (widget.deviceOnline != null) {
       tile = MacosTooltip(
-        message: '${widget.label} - ${widget.controlled ? badge : status}',
+        message: '${widget.label} - ${color != null ? badge : status}',
         child: tile,
       );
     }

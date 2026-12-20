@@ -29,7 +29,7 @@ const _native = MethodChannel('com.osmium.mac/native');
 /// The main isolate owns the registration and all writes to account settings.
 /// Session isolates have a private port and can only signal sessions they opened.
 class SessionWindows {
-  SessionWindows(this._app) {
+  SessionWindows(this._app, {this.onViewingChanged}) {
     _app.signaling.forwardSessionWindowMessage = _forward;
     _state = _app.signaling.stateStream.listen((_) => _publishState());
     _app.addListener(_publishState);
@@ -42,6 +42,7 @@ class SessionWindows {
   }
 
   final AppController _app;
+  final void Function(String target, bool? viewOnly)? onViewingChanged;
   final _windows = <String, _Window>{};
   final _sessions = <String, _Window>{};
   late final StreamSubscription<SignalingConnectionState> _state;
@@ -155,6 +156,8 @@ class SessionWindows {
       window.route = route;
       window.states = Map<String, String>.from(states);
       mappingChanges.value++;
+    } else if (message case ['viewing', final bool? viewOnly]) {
+      onViewingChanged?.call(window.target, viewOnly);
     } else if (message case ['clipboardWatch', final bool selected]) {
       window.watchesClipboard = selected;
     } else if (message case ['send', final String payload]) {
@@ -299,11 +302,12 @@ class SessionWindows {
     return null;
   }
 
-  void _detach(_Window window) {
+  void _detach(_Window window, {bool disposing = false}) {
     if (!_current(window)) return;
     window.releaseQuickLaunch();
     window.hint?.finish();
     _windows.remove(window.target);
+    if (!disposing) onViewingChanged?.call(window.target, null);
     mappingChanges.value++;
     IsolateNameServer.removePortNameMapping(window.portName);
     window.port.close();
@@ -326,7 +330,7 @@ class SessionWindows {
       _app.host.shouldWatchClipboard = _previousHostClipboardWatch;
     }
     for (final window in _windows.values.toList()) {
-      _detach(window);
+      _detach(window, disposing: true);
     }
     mappingChanges.dispose();
   }
@@ -480,6 +484,8 @@ class SessionWindowClient extends ChangeNotifier {
       reply.close();
     }
   }
+
+  void setViewing(bool? viewOnly) => _main.send(['viewing', viewOnly]);
 
   void setClipboardWatch(bool value) {
     if (_watchingClipboard == value) return;

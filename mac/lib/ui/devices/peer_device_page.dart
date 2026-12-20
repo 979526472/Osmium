@@ -242,6 +242,7 @@ class _PeerDevicePageState extends ConsumerState<PeerDevicePage> {
         AppController.canBeExtendedDisplayHost(d) &&
         d.isOnline;
     final controlled = d.isBeingControlled;
+    final viewingOnly = ShellScope.of(context).viewingOnly(d);
     final uid = app.account?.userId ?? '';
     final selfController =
         uid.isNotEmpty &&
@@ -322,7 +323,7 @@ class _PeerDevicePageState extends ConsumerState<PeerDevicePage> {
     );
 
     String? title;
-    if (controlled) {
+    if (controlled && viewingOnly != true) {
       String pick(List<String?> names, String fallback) => names
           .map((n) => n?.trim() ?? '')
           .firstWhere((n) => n.isNotEmpty, orElse: () => fallback);
@@ -348,6 +349,7 @@ class _PeerDevicePageState extends ConsumerState<PeerDevicePage> {
           subtitle: DeviceIdentity.formatDeviceId(deviceId),
           online: d.isOnline,
           controlled: controlled,
+          viewingOnly: viewingOnly,
           menu: [
             MacosPulldownMenuItem(
               title: viewOnly

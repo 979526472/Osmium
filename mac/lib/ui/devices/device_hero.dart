@@ -20,6 +20,8 @@ class DeviceHeader extends StatelessWidget {
     required this.name,
     required this.online,
     required this.controlled,
+    this.local = false,
+    this.viewingOnly,
     required this.menu,
     this.subtitle,
   });
@@ -27,13 +29,19 @@ class DeviceHeader extends StatelessWidget {
   final String name;
   final bool online;
   final bool controlled;
+  final bool local;
+  final bool? viewingOnly;
   final String? subtitle;
   final List<MacosPulldownMenuEntry> menu;
 
   @override
   Widget build(BuildContext context) {
-    final (label, color) = controlled
-        ? (context.l10n.inUse, OsmiumMacTheme.controlledStatusColor(context))
+    final (label, color) = viewingOnly != null
+        ? (viewingOnly! ? context.l10n.viewOnlyLabel : context.l10n.controlling,
+           OsmiumMacTheme.controllingStatusColor(context))
+        : controlled
+        ? (local ? context.l10n.sharingThisPc : context.l10n.inUse,
+           OsmiumMacTheme.controlledStatusColor(context))
         : online
         ? (context.l10n.online, OsmiumMacTheme.success)
         : (context.l10n.offline, OsmiumMacTheme.secondaryText(context));

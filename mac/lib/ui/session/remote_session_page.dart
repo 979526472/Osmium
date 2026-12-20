@@ -60,6 +60,7 @@ class RemoteSessionPage extends ConsumerStatefulWidget {
     super.key,
     required this.request,
     this.controller,
+    this.onViewingChanged,
     this.window,
     this.windowSettings,
     this.windowProfile,
@@ -69,6 +70,7 @@ class RemoteSessionPage extends ConsumerStatefulWidget {
 
   final SessionConnectRequest request;
   final SessionWindowClient? window;
+  final ValueChanged<bool?>? onViewingChanged;
   final OsmiumSettings? windowSettings;
   final RemoteSessionProfile? windowProfile;
   final AccountService? windowAccount;
@@ -264,7 +266,26 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
     }
   }
 
+  bool? _reportedViewOnly;
+
+  void _reportViewing() {
+    if (widget.request.extendedDisplay || widget.request.lanPeer != null ||
+        widget.request.fileTransferOnly) {
+      return;
+    }
+    final active = !_closing && _session.phase == SessionPhase.streaming &&
+        _session.hasReceivedFirstFrame && !_session.reconnecting;
+    final viewOnly = active
+        ? _session.viewOnly || !_session.hostStatus.inputAllowed || !_windowAllowsControl
+        : null;
+    if (_reportedViewOnly == viewOnly) return;
+    _reportedViewOnly = viewOnly;
+    widget.window?.setViewing(viewOnly);
+    widget.onViewingChanged?.call(viewOnly);
+  }
+
   void _onSessionChanged() {
+    _reportViewing();
     widget.window?.syncMappings(_closing ? null : _session);
     _syncInlineShellMapper(_closing ? null : _session);
     widget.window?.setClipboardWatch(_session.watchesLocalClipboard);
@@ -384,6 +405,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   }
 
   void _windowChanged() {
+    _reportViewing();
     widget.window?.syncMappings(_closing ? null : _session);
     final window = widget.window!;
     if (_session.settings.clipboardInlineLimitMiB != window.clipboardLimitMiB) {
@@ -635,6 +657,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
   Future<void> _close() async {
     if (_closing) return;
     _closing = true;
+    _reportViewing();
     _releaseQuickLaunch();
     widget.window?.syncMappings(null);
     _syncInlineShellMapper(null);

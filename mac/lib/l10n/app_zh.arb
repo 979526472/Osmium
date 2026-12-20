@@ -220,6 +220,7 @@
   "constantFrameRateHint": "画面静止时也按目标帧率发送。",
   "contactingTheHost": "正在联络目标主机",
   "continueLabel": "下一步",
+  "controlling": "控制中",
   "controlCenter": "控制中心",
   "controlPartnerDevice": "远控伙伴设备",
   "controlThisDevice": "远程控制本机",

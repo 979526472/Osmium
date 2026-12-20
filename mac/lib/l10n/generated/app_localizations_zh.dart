@@ -699,6 +699,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get continueLabel => '下一步';
 
   @override
+  String get controlling => '控制中';
+
+  @override
   String get controlCenter => '控制中心';
 
   @override
