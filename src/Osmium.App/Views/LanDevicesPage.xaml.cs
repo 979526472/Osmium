@@ -13,8 +13,9 @@ public sealed class LanDeviceCard(LanPeer peer, bool busy, bool controlled)
 {
     public LanPeer Peer => peer;
     public string Name => peer.Name;
+    public Style? NameStyle => GetNameStyle(peer);
     public string Icon => peer.IsMobile ? "\uE8EA" : "\uE7F4";
-    public double Opacity => peer.IsOnline || peer.ControllerOnly ? 1 : 0.65;
+    public double Opacity => peer.IsOnline ? 1 : 0.65;
     public string Details => peer.ControllerOnly
         ? LocalizationService.GetString(peer.IsMobile ? "Lan_MobileController" : "Lan_ControllerOnly")
         : $"{LocalizationService.GetString(peer.IsOnline ? "Status_Online" : "Status_Offline")} - {peer.Address}:{peer.Port}";
@@ -28,6 +29,12 @@ public sealed class LanDeviceCard(LanPeer peer, bool busy, bool controlled)
     public Visibility RemoveVisibility => peer.IsPaired ? Visibility.Visible : Visibility.Collapsed;
     public bool CanAct => peer.CanControl && !busy && (peer.IsPaired || !controlled);
     public bool CanRemove => !busy && !controlled;
+
+    internal static Style? GetNameStyle(LanPeer device)
+    {
+        if (device.IsOnline && !device.IsPaired) return null;
+        return (Style)Application.Current.Resources[device.IsOnline ? "LanOnlineDeviceNameStyle" : "LanOfflineDeviceNameStyle"];
+    }
 }
 
 public sealed partial class LanDevicesPage : Page

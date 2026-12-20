@@ -1411,7 +1411,7 @@
   <data name="Lan_Title" xml:space="preserve"><value>Local network devices</value></data>
   <data name="Lan_Manage" xml:space="preserve"><value>Add and manage</value></data>
   <data name="Lan_Settings" xml:space="preserve"><value>Settings</value></data>
-  <data name="Lan_Library" xml:space="preserve"><value>Manage</value></data>
+  <data name="Lan_Library" xml:space="preserve"><value>Manage devices</value></data>
   <data name="Lan_SettingsTitle" xml:space="preserve"><value>LAN settings</value></data>
   <data name="Lan_Saved" xml:space="preserve"><value>Paired devices</value></data>
   <data name="Lan_Layout" xml:space="preserve"><value>Device layout</value></data>

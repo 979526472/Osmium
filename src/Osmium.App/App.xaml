@@ -35,6 +35,13 @@
                 <Setter Property="TextLineBounds" Value="Full" />
             </Style>
 
+            <Style x:Key="LanOnlineDeviceNameStyle" TargetType="TextBlock">
+                <Setter Property="Foreground" Value="{ThemeResource OsmiumBadgeSuccessFg}" />
+            </Style>
+            <Style x:Key="LanOfflineDeviceNameStyle" TargetType="TextBlock">
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorTertiaryBrush}" />
+            </Style>
+
             <Style x:Key="NavigationViewItemHeaderTextStyle" TargetType="TextBlock"
                    BasedOn="{StaticResource BaseTextBlockStyle}">
                 <Setter Property="FontFamily" Value="{StaticResource AppGlobalFont}" />

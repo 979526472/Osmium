@@ -15,11 +15,11 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <FontIcon Glyph="{x:Bind Icon}" FontSize="22" Opacity="{x:Bind Opacity}" />
-                    <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center" Opacity="{x:Bind Opacity}">
-                        <TextBlock Text="{x:Bind Name}" FontSize="17" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                                   ToolTipService.ToolTip="{x:Bind Name}" />
+                    <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                        <TextBlock Text="{x:Bind Name}" Style="{x:Bind NameStyle}" FontSize="17" FontWeight="SemiBold"
+                                   TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Name}" />
                         <TextBlock Text="{x:Bind Details}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                   TextWrapping="Wrap" />
+                                   Opacity="{x:Bind Opacity}" TextWrapping="Wrap" />
                     </StackPanel>
                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                         <Button Content="{x:Bind Action}" Visibility="{x:Bind ActionVisibility}"
@@ -96,11 +96,11 @@
                                         <RowDefinition Height="*" />
                                         <RowDefinition Height="Auto" />
                                     </Grid.RowDefinitions>
-                                    <StackPanel Spacing="6" Opacity="{x:Bind Opacity}">
-                                        <TextBlock Text="{x:Bind Name}" FontSize="22" FontWeight="SemiBold"
+                                    <StackPanel Spacing="6">
+                                        <TextBlock Text="{x:Bind Name}" Style="{x:Bind NameStyle}" FontSize="22" FontWeight="SemiBold"
                                                    TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Name}" />
-                                        <TextBlock Text="{x:Bind Details}" TextWrapping="Wrap" />
-                                        <TextBlock Text="{x:Bind Hint}" TextWrapping="Wrap"
+                                        <TextBlock Text="{x:Bind Details}" TextWrapping="Wrap" Opacity="{x:Bind Opacity}" />
+                                        <TextBlock Text="{x:Bind Hint}" TextWrapping="Wrap" Opacity="{x:Bind Opacity}"
                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                     </StackPanel>
                                     <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8">

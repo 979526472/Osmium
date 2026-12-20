@@ -119,8 +119,10 @@ public sealed partial class MainWindow
                 NavView.MenuItems.Add(item);
             }
 
-            ((TextBlock)item.Content).Text = peer.Name;
-            item.Opacity = peer.IsOnline || peer.ControllerOnly ? 1 : 0.55;
+            var deviceName = (TextBlock)item.Content;
+            deviceName.Text = peer.Name;
+            deviceName.Style = LanDeviceCard.GetNameStyle(peer);
+            item.Icon.Opacity = peer.IsOnline ? 1 : 0.55;
             string state = LocalizationService.GetString(peer.IsMobile ? "Lan_MobileController" :
                 peer.ControllerOnly ? "Lan_ControllerOnly" : peer.IsPaired ? "Lan_Paired" : "Lan_Unpaired");
             string address = peer.ControllerOnly ? peer.Address : $"{peer.Address}:{peer.Port}";
