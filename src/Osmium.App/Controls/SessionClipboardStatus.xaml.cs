@@ -184,6 +184,7 @@ public sealed partial class SessionClipboardStatus : UserControl
         ClipboardFileState.Available => Format("Session_ClipboardStatusFmt", FileAvailabilityLabel(file), file.Name),
         ClipboardFileState.Downloading => WithDirection(GetString("Session_ClipboardFileSyncing"), file.Outgoing),
         ClipboardFileState.Completed or ClipboardFileState.Transferred => GetString("Session_ClipboardFileDone"),
+        ClipboardFileState.Cancelled => GetString("Session_ClipboardFileCancelled"),
         _ => GetString("Session_ClipboardFileSyncFailed"),
     };
 

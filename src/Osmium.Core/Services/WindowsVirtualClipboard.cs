@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
+using Osmium.Core.Network;
 using static Osmium.Core.Network.AuxTransferChannel;
 
 namespace Osmium.Core.Services;
@@ -23,10 +24,26 @@ internal sealed class WindowsVirtualClipboard(ClipboardFileOffer offer, byte[] s
     private const int Unsupported = unchecked((int)0x80004001);
     private const int InvalidFormat = unchecked((int)0x80040064);
     private const int ReadFailed = unchecked((int)0x8003001E);
+    private const int CopyCancelled = unchecked((int)0x800704C7);
     private const int OutOfMemory = unchecked((int)0x8007000E);
+    private const uint DropEffectCopy = 1;
+    private const uint FdAttributes = 0x00000004;
+    private const uint FdWriteTime = 0x00000020;
+    private const uint FdFileSize = 0x00000040;
+    private const uint FdProgressUi = 0x00004000;
+    private const uint FdUnicode = 0x80000000;
     private static readonly short Descriptors = Register("FileGroupDescriptorW");
     private static readonly short Contents = Register("FileContents");
+    private static readonly short PreferredEffect = Register("Preferred DropEffect");
     private static readonly short RemoteOrigin = Register("Osmium Remote Clipboard");
+    private readonly int _firstFile = FindFirstFile(offer);
+
+    private static int FindFirstFile(ClipboardFileOffer files)
+    {
+        for (int i = 0; i < files.Entries.Count; i++)
+            if (!files.Entries[i].IsDirectory) return i;
+        return -1;
+    }
 
     internal bool Publish() =>
         WindowsClipboardHelper.EnsureOleForCurrentThread() && OleSetClipboard(this) >= 0;
@@ -47,7 +64,7 @@ internal sealed class WindowsVirtualClipboard(ClipboardFileOffer offer, byte[] s
     {
         public readonly Lazy<ClipboardPasteDownload?> Download = new(begin);
         public int Readers;
-        public bool Failed;
+        public ClipboardFileState Result = ClipboardFileState.Completed;
         public bool Complete;
         public Timer? Idle;
         public long IdleSince;
@@ -55,7 +72,7 @@ internal sealed class WindowsVirtualClipboard(ClipboardFileOffer offer, byte[] s
         public void Finish()
         {
             Idle?.Dispose();
-            if (Download.IsValueCreated) Download.Value?.Finish(!Failed);
+            if (Download.IsValueCreated) Download.Value?.Finish(Result);
         }
     }
 
@@ -98,7 +115,8 @@ internal sealed class WindowsVirtualClipboard(ClipboardFileOffer offer, byte[] s
         {
             if (_operation == null) return;
             paste = _operation;
-            paste.Failed |= result < 0;
+            if (result < 0 && paste.Result == ClipboardFileState.Completed)
+                paste.Result = result == CopyCancelled ? ClipboardFileState.Cancelled : ClipboardFileState.Failed;
             if (--_operations != 0) return;
             _operation = null;
             if (paste.Readers != 0) return;
@@ -109,7 +127,7 @@ internal sealed class WindowsVirtualClipboard(ClipboardFileOffer offer, byte[] s
     public int QueryGetData(ref FORMATETC format)
     {
         if (format.dwAspect != DVASPECT.DVASPECT_CONTENT) return InvalidFormat;
-        if ((format.cfFormat == Descriptors || format.cfFormat == RemoteOrigin) &&
+        if ((format.cfFormat == Descriptors || format.cfFormat == PreferredEffect || format.cfFormat == RemoteOrigin) &&
             (format.tymed & TYMED.TYMED_HGLOBAL) != 0) return 0;
         if (format.cfFormat == Contents && (format.tymed & TYMED.TYMED_ISTREAM) != 0 &&
             TryGetFileIndex(format.lindex, out _)) return 0;
@@ -132,15 +150,16 @@ internal sealed class WindowsVirtualClipboard(ClipboardFileOffer offer, byte[] s
         }
 
         medium.tymed = TYMED.TYMED_HGLOBAL;
-        medium.unionmember = format.cfFormat == RemoteOrigin
-            ? WindowsClipboardHelper.AllocateClipboardData(stamp)
-            : AllocateDescriptors();
+        medium.unionmember = format.cfFormat == Descriptors
+            ? AllocateDescriptors()
+            : WindowsClipboardHelper.AllocateClipboardData(
+                format.cfFormat == PreferredEffect ? BitConverter.GetBytes(DropEffectCopy) : stamp);
         if (medium.unionmember == IntPtr.Zero) throw new COMException(null, OutOfMemory);
     }
 
     private bool TryGetFileIndex(int requested, out int index)
     {
-        index = requested == -1 && offer.Entries.Count == 1 ? 0 : requested;
+        index = requested == -1 ? _firstFile : requested;
         return (uint)index < (uint)offer.Entries.Count && !offer.Entries[index].IsDirectory;
     }
 
@@ -157,8 +176,10 @@ internal sealed class WindowsVirtualClipboard(ClipboardFileOffer offer, byte[] s
                     var entry = entries[i];
                     Marshal.StructureToPtr(new FileDescriptor
                     {
-                        Flags = entry.IsDirectory ? 0x80000004 : 0x80004044, // FD_ATTRIBUTES, FD_FILESIZE, FD_UNICODE
+                        Flags = FdUnicode | FdAttributes | FdProgressUi | (entry.IsDirectory ? 0 : FdFileSize) |
+                            (entry.LastWriteTime > 0 ? FdWriteTime : 0),
                         Attributes = entry.IsDirectory ? 0x10u : 0x80u,
+                        Modified = entry.LastWriteTime,
                         HighSize = (uint)(entry.Size >> 32),
                         LowSize = unchecked((uint)entry.Size),
                         Name = entry.RelPath.Replace('/', Path.DirectorySeparatorChar)
@@ -189,12 +210,12 @@ internal sealed class WindowsVirtualClipboard(ClipboardFileOffer offer, byte[] s
     {
         lock (_operationGate)
         {
-            paste.Failed |= !success;
+            if (!success) paste.Result = ClipboardFileState.Failed;
             paste.Complete |= complete;
             if (--paste.Readers != 0 || paste == _operation) return;
             if (paste == _sync)
             {
-                if (!paste.Failed && !paste.Complete)
+                if (paste.Result == ClipboardFileState.Completed && !paste.Complete)
                 {
                     paste.Idle ??= new Timer(_ => Expire(paste));
                     paste.IdleSince = Environment.TickCount64;
@@ -219,7 +240,7 @@ internal sealed class WindowsVirtualClipboard(ClipboardFileOffer offer, byte[] s
                 return;
             }
             _sync = null;
-            paste.Failed = true;
+            paste.Result = ClipboardFileState.Failed;
         }
         paste.Finish();
     }
@@ -227,19 +248,25 @@ internal sealed class WindowsVirtualClipboard(ClipboardFileOffer offer, byte[] s
     public IEnumFORMATETC EnumFormatEtc(DATADIR direction)
     {
         if (direction != DATADIR.DATADIR_GET) throw new COMException("Unsupported clipboard direction.", Unsupported);
-        var formats = new List<FORMATETC>(3)
+        var formats = new List<FORMATETC>(offer.Entries.Count + 4)
         {
             new() { cfFormat = Descriptors, dwAspect = DVASPECT.DVASPECT_CONTENT, lindex = -1, tymed = TYMED.TYMED_HGLOBAL },
+            new() { cfFormat = PreferredEffect, dwAspect = DVASPECT.DVASPECT_CONTENT, lindex = -1, tymed = TYMED.TYMED_HGLOBAL },
             new() { cfFormat = RemoteOrigin, dwAspect = DVASPECT.DVASPECT_CONTENT, lindex = -1, tymed = TYMED.TYMED_HGLOBAL },
         };
-        for (int index = 0; index < offer.Entries.Count; index++)
+        if (_firstFile >= 0)
         {
-            if (offer.Entries[index].IsDirectory) continue;
-            formats.Insert(1, new FORMATETC
+            var content = new FORMATETC
             {
-                cfFormat = Contents, dwAspect = DVASPECT.DVASPECT_CONTENT, lindex = index, tymed = TYMED.TYMED_ISTREAM
-            });
-            break;
+                cfFormat = Contents, dwAspect = DVASPECT.DVASPECT_CONTENT, lindex = -1, tymed = TYMED.TYMED_ISTREAM
+            };
+            formats.Add(content);
+            for (int index = _firstFile; index < offer.Entries.Count; ++index)
+            {
+                if (offer.Entries[index].IsDirectory) continue;
+                content.lindex = index;
+                formats.Add(content);
+            }
         }
         Marshal.ThrowExceptionForHR(SHCreateStdEnumFmtEtc((uint)formats.Count, formats.ToArray(), out var enumerator));
         return enumerator;
@@ -300,8 +327,8 @@ internal sealed class WindowsVirtualClipboard(ClipboardFileOffer offer, byte[] s
                 {
                     if (_position < _rangeStart || _position - _rangeStart >= _range.Length)
                     {
-                        int length = (int)Math.Min(ClipboardPasteDownload.RangeSize, entry.Size - _position);
-                        _range = download.ReadRange(index, _position, length);
+                        bool sequential = !_range.IsEmpty && _position == _rangeStart + _range.Length;
+                        _range = download.ReadRange(index, _position, entry.Size, sequential);
                         _rangeStart = _position;
                     }
                     int offset = (int)(_position - _rangeStart);
@@ -335,6 +362,7 @@ internal sealed class WindowsVirtualClipboard(ClipboardFileOffer offer, byte[] s
 
         public unsafe void CopyTo(IStream target, long count, IntPtr read, IntPtr written)
         {
+            if (count < 0) count = long.MaxValue;
             var buffer = new byte[64 * 1024];
             long done = 0;
             // The last Read can cover the whole selection before the destination accepts it.

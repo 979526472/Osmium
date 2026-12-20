@@ -28,13 +28,15 @@ internal sealed class ClipboardFileSource(ClipboardFileOffer offer, SafeFileHand
             if (handles.Count >= ClipboardFileOffer.MaxEntries)
                 throw new IOException("The clipboard selection contains too many entries.");
             var handle = directory ? null : File.OpenHandle(path, FileMode.Open, FileAccess.Read,
-                FileShare.Read | FileShare.Delete, FileOptions.RandomAccess);
+                FileShare.ReadWrite | FileShare.Delete, FileOptions.RandomAccess);
             handles.Add(handle);
             manifest.Items.Add(new FileBatchItem
             {
                 RelPath = relative,
                 Size = handle == null ? 0 : RandomAccess.GetLength(handle),
                 IsDirectory = directory,
+                LastWriteTime = (handle == null ? Directory.GetLastWriteTimeUtc(path) :
+                    File.GetLastWriteTimeUtc(handle)).ToFileTimeUtc(),
             });
         }
 

@@ -308,14 +308,7 @@ public sealed partial class RemoteSessionWindow : Window
 
         if (_fileTransferEnabled)
         {
-            if (_hasHostFilePolicy && !_hostAllowsFileTransfer)
-            {
-                ShowTopToast(LocalizationService.GetString("Session_ToastHostFileTransferDisabled"));
-            }
-            else
-            {
-                ShowTopToast(LocalizationService.GetString("Session_ToastFileTransferOn"));
-            }
+            ShowTopToast(LocalizationService.GetString(FilePasteRestriction ?? "Session_ToastFileTransferOn"));
         }
         else
         {
@@ -423,6 +416,10 @@ public sealed partial class RemoteSessionWindow : Window
         _latestTransferStatusText = string.Empty;
     }
 
+    private string? FilePasteRestriction =>
+        _hasHostFilePolicy && !_hostAllowsFileTransfer ? "Session_ToastHostFileTransferDisabled" :
+        !_sharedClipboardEnabled ? "Session_ClipboardFileNeedsSharing" : null;
+
     private void UpdateTransferStatusHintUi()
     {
         if (TransferStatusMenuItem == null) return;
@@ -432,9 +429,9 @@ public sealed partial class RemoteSessionWindow : Window
             TransferStatusMenuItem.Text = _latestTransferStatusText;
             TransferStatusMenuItem.Visibility = Visibility.Visible;
         }
-        else if (_fileTransferEnabled && _hasHostFilePolicy && !_hostAllowsFileTransfer)
+        else if (_fileTransferEnabled && FilePasteRestriction is { } restriction)
         {
-            TransferStatusMenuItem.Text = LocalizationService.GetString("Session_ToastHostFileTransferDisabled");
+            TransferStatusMenuItem.Text = LocalizationService.GetString(restriction);
             TransferStatusMenuItem.Visibility = Visibility.Visible;
         }
         else

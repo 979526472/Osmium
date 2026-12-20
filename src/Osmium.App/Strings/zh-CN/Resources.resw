@@ -834,6 +834,7 @@
   <data name="Session_SharedClipboardHeader" xml:space="preserve"><value>共享剪贴板</value></data>
   <data name="Session_FileTransferHeader" xml:space="preserve"><value>剪贴板文件粘贴</value></data>
   <data name="Session_ToastFileTransferOn" xml:space="preserve"><value>已开启剪贴板文件粘贴</value></data>
+  <data name="Session_ClipboardFileNeedsSharing" xml:space="preserve"><value>请先开启共享剪贴板</value></data>
   <data name="Session_ToastFileTransferOff" xml:space="preserve"><value>已关闭剪贴板文件粘贴</value></data>
   <data name="Session_ToastHostFileTransferDisabled" xml:space="preserve"><value>被控端未允许剪贴板文件粘贴</value></data>
   <data name="Session_FileSendingFmt" xml:space="preserve"><value>正在发送到被控端：{0}（{1}%）</value></data>
@@ -869,14 +870,15 @@
   <data name="Session_ClipboardProgressFmt" xml:space="preserve"><value>{0} {1} / {2}</value></data>
   <data name="Session_ClipboardFileTransferred" xml:space="preserve"><value>剪贴板文件数据已传输</value></data>
   <data name="Session_ClipboardSyncFailed" xml:space="preserve"><value>剪贴板未同步</value></data>
-  <data name="Session_ClipboardFileAwaitingPaste" xml:space="preserve"><value>剪贴板文件等待对方粘贴</value></data>
-  <data name="Session_ClipboardFileReady" xml:space="preserve"><value>剪贴板文件已就绪，可粘贴</value></data>
+  <data name="Session_ClipboardFileAwaitingPaste" xml:space="preserve"><value>已复制，等待对端粘贴</value></data>
+  <data name="Session_ClipboardFileReady" xml:space="preserve"><value>可在资源管理器按Ctrl+V粘贴</value></data>
   <data name="Session_ClipboardFileSyncing" xml:space="preserve"><value>正在传输剪贴板文件</value></data>
   <data name="Session_ClipboardFileSynced" xml:space="preserve"><value>已粘贴剪贴板文件</value></data>
   <data name="Session_ClipboardFileSyncFailed" xml:space="preserve"><value>剪贴板文件传输失败</value></data>
+  <data name="Session_ClipboardFileCancelled" xml:space="preserve"><value>已取消文件粘贴</value></data>
   <data name="Set_SharedClipboardMaxSizeDesc" xml:space="preserve"><value>适用于文本、富文本和图片，超过上限的内容无法粘贴。</value></data>
   <data name="Set_FileTransferDefault" xml:space="preserve"><value>默认开启剪贴板文件粘贴</value></data>
-  <data name="Set_FileTransferDefaultDesc" xml:space="preserve"><value>需开启共享剪贴板。可在远控窗口的剪贴板菜单中调整。独立文件传输单独设置。</value></data>
+  <data name="Set_FileTransferDefaultDesc" xml:space="preserve"><value>需开启共享剪贴板。在一端复制文件或文件夹，在另一端粘贴即可传输。Windows资源管理器会显示复制进度。独立文件传输单独设置。</value></data>
   <data name="Set_FileTransferDirection" xml:space="preserve"><value>文件粘贴方向</value></data>
   <data name="Set_FileDirBidirectional" xml:space="preserve"><value>双向传输</value></data>
   <data name="Set_FileDirCtrlToHost" xml:space="preserve"><value>仅主控端 → 被控端</value></data>

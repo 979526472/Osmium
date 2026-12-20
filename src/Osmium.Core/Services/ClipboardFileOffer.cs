@@ -7,6 +7,7 @@ namespace Osmium.Core.Services;
 internal sealed record ClipboardFileOffer(IReadOnlyList<FileBatchItem> Entries, string Summary, long TotalBytes)
 {
     internal const int MaxEntries = 10000;
+    private static readonly long MaxFileTime = DateTime.MaxValue.ToFileTimeUtc();
 
     public static ClipboardFileOffer? Read(ReadOnlySpan<byte> bytes)
     {
@@ -25,6 +26,7 @@ internal sealed record ClipboardFileOffer(IReadOnlyList<FileBatchItem> Entries, 
         foreach (var entry in offer.Items)
         {
             if (entry == null || string.IsNullOrEmpty(entry.RelPath) || entry.RelPath.Length >= 260 ||
+                entry.LastWriteTime < 0 || entry.LastWriteTime > MaxFileTime ||
                 entry.Size < 0 || entry.IsDirectory && entry.Size != 0 || entry.Size > long.MaxValue - totalBytes ||
                 !paths.TryAdd(entry.RelPath, entry))
                 return null;

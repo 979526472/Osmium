@@ -58,7 +58,8 @@ public enum ClipboardFileState
     Completed,
     Released,
     Failed,
-    Unavailable
+    Unavailable,
+    Cancelled
 }
 
 public sealed record AuxFeatureConfig(
@@ -2581,6 +2582,9 @@ public sealed class AuxTransferChannel : IDisposable
             get;
             set;
         } = string.Empty;
+
+        [JsonPropertyName("mtime"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long LastWriteTime { get; set; }
 
         [JsonPropertyName("size")]
         public long Size

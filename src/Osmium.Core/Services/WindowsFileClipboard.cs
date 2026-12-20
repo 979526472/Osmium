@@ -370,11 +370,11 @@ internal sealed class WindowsFileClipboard : IDisposable
         if (!opened || !CanReceive || paste.Closed)
         {
             _log?.Warn("Clipboard file paste was not accepted by the source");
-            EndTarget(paste, false);
+            EndTarget(paste, ClipboardFileState.Failed);
             return null;
         }
-        return new ClipboardPasteDownload((index, offset, count) => ReadRemoteRange(paste, index, offset, count),
-            success => EndTarget(paste, success), (index, offset, count) => ReportTargetBytes(paste, index, offset, count));
+        return new ClipboardPasteDownload((index, offset, count) => ReadRemoteRangeAsync(paste, index, offset, count),
+            result => EndTarget(paste, result), (index, offset, count) => ReportTargetBytes(paste, index, offset, count));
     }
 
     private uint NextRequest()
@@ -383,25 +383,21 @@ internal sealed class WindowsFileClipboard : IDisposable
         return _nextRequest;
     }
 
-    private ReadOnlyMemory<byte> ReadRemoteRange(TargetPaste paste, int index, long offset, int count)
+    private async Task<ReadOnlyMemory<byte>> ReadRemoteRangeAsync(TargetPaste paste, int index, long offset, int count)
     {
-        lock (_gate)
-            if (!_targets.ContainsKey(paste.Id))
-                throw new IOException("The clipboard file transfer has ended.");
-        if (!_rangeSlots.Wait(TimeSpan.FromSeconds(30)))
-            throw new IOException("The clipboard file transfer is busy.");
-        try { return RequestRemoteRange(paste, index, offset, count); }
+        if (paste.Closed || !await _rangeSlots.WaitAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false))
+            return default;
+        try { return await RequestRemoteRangeAsync(paste, index, offset, count).ConfigureAwait(false); }
         finally { _rangeSlots.Release(); }
     }
 
-    private ReadOnlyMemory<byte> RequestRemoteRange(TargetPaste paste, int index, long offset, int count)
+    private async Task<ReadOnlyMemory<byte>> RequestRemoteRangeAsync(TargetPaste paste, int index, long offset, int count)
     {
         uint request;
         var range = new PendingRange(paste, count);
         lock (_gate)
         {
-            if (!CanReceive || !_targets.ContainsKey(paste.Id))
-                throw new IOException("The clipboard file transfer has ended.");
+            if (!CanReceive || paste.Closed) return default;
             request = NextRequest();
             paste.LastReadAt = Environment.TickCount64;
             _ranges.Add(request, range);
@@ -418,14 +414,13 @@ internal sealed class WindowsFileClipboard : IDisposable
                 {
                     if (!ack.IsCompletedSuccessfully || !ack.Result) range.Response.TrySetResult(null);
                 }, TaskScheduler.Default);
-            if (!range.Response.Task.Wait(TimeSpan.FromSeconds(30)) || !CanReceive || paste.Closed ||
-                range.Response.Task.Result is not { } response)
-            {
-                _log?.Warn("Clipboard source did not return the requested file range");
-                EndTarget(paste, false);
-                throw new IOException("The clipboard source did not provide the requested bytes.");
-            }
-            return response.AsMemory(MessageSize);
+            var response = await range.Response.Task.WaitAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(false);
+            return CanReceive && !paste.Closed && response != null ? response.AsMemory(MessageSize) : default;
+        }
+        catch (TimeoutException)
+        {
+            _log?.Warn("Clipboard source did not return the requested file range");
+            return default;
         }
         finally
         {
@@ -448,7 +443,7 @@ internal sealed class WindowsFileClipboard : IDisposable
         }
     }
 
-    private void EndTarget(TargetPaste paste, bool success, bool releaseIdle = false)
+    private void EndTarget(TargetPaste paste, ClipboardFileState result, bool releaseIdle = false)
     {
         lock (_gate)
         {
@@ -456,9 +451,8 @@ internal sealed class WindowsFileClipboard : IDisposable
             paste.Closed = true;
             foreach (var range in _ranges.Values)
                 if (ReferenceEquals(range.Paste, paste)) range.Response.TrySetResult(null);
-            if (success || !releaseIdle || paste.Progress.Bytes != paste.TotalBytes)
-                ReportPaste(false, success ? ClipboardFileState.Completed : ClipboardFileState.Failed,
-                    paste.Id, paste.Offer, paste.Progress);
+            if (!releaseIdle || paste.Progress.Bytes != paste.TotalBytes)
+                ReportPaste(false, result, paste.Id, paste.Offer, paste.Progress);
         }
         Send(MessageKind.RangeClose, paste.Revision, paste.Id);
     }
@@ -630,7 +624,7 @@ internal sealed class WindowsFileClipboard : IDisposable
             expired = _targets.Values.Where(paste => !receive || now - paste.LastReadAt >= PasteIdleMs).ToArray();
         }
         SendWithdrawal(retired);
-        foreach (var paste in expired) EndTarget(paste, false, releaseIdle: true);
+        foreach (var paste in expired) EndTarget(paste, ClipboardFileState.Failed, releaseIdle: true);
         if (revoked?.Clipboard is { } clipboard)
         {
             ClearNativeClipboard(clipboard);
