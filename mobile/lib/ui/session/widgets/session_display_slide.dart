@@ -168,7 +168,9 @@ class _SessionDisplaySlideState extends State<SessionDisplaySlide>
       widget.onPrepare();
     }
     setState(() {
-      _direction = _entrySide(host.displays, _source!, change.target);
+      _direction =
+          change.entrySide ??
+          _entrySide(host.displays, _source!, change.target);
     });
   }
 

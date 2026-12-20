@@ -23,6 +23,7 @@ import 'package:osmium_mobile/ui/session/widgets/network_osd.dart';
 import 'package:osmium_mobile/ui/session/widgets/osd_capsule.dart';
 import 'package:osmium_mobile/ui/session/widgets/port_mapping_panel.dart';
 import 'package:osmium_mobile/ui/session/widgets/session_rail.dart';
+import 'package:osmium_mobile/ui/session/widgets/session_rail_swipe.dart';
 import 'package:osmium_mobile/ui/session/widgets/session_signals.dart';
 import 'package:osmium_mobile/ui/session/widgets/touch_control_layer.dart';
 import 'package:osmium_mobile/ui/session/widgets/touch_key_overlay.dart';
@@ -300,6 +301,65 @@ class _SessionViewState extends State<SessionView>
       _railFolded = folded;
       if (widget.initialRailFolded == null) _savedRailFolded = folded;
     });
+  }
+
+  RailDisplayTargets? get _railDisplayTargets {
+    final controller = widget.controller;
+    final host = controller.hostStatus;
+    if (_railFolded ||
+        !_currentRoute ||
+        controller.phase != SessionPhase.streaming ||
+        !controller.hasReceivedFirstFrame ||
+        controller.isExtendedDisplay ||
+        controller.superScreenPending ||
+        host.sessionVirtualDisplay?.exclusive == true ||
+        host.requiresSecureDesktopInput ||
+        controller.displaySwitch.value?.ready == false ||
+        host.displays.length < 2) {
+      return null;
+    }
+    final indices = {
+      for (final display in host.displays)
+        if (display.index >= 0) display.index,
+    }.toList(growable: false);
+    final current = indices.indexOf(host.activeDisplayIndex);
+    if (indices.length < 2 || current < 0) return null;
+    return (
+      current: host.activeDisplayIndex,
+      previous: indices[(current - 1) % indices.length],
+      next: indices[(current + 1) % indices.length],
+    );
+  }
+
+  Widget _buildRail({
+    required bool visible,
+    required List<SessionRailAction> actions,
+  }) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        widget.signals.revision,
+        widget.signals.firstFrame,
+        widget.controller.displaySwitch,
+      ]),
+      builder: (context, _) {
+        final targets = _railDisplayTargets;
+        return SessionRail(
+          visible: visible,
+          folded: _railFolded,
+          onFoldChanged: _setRailFolded,
+          actions: actions,
+          displayTargets: targets,
+          onSwitchDisplay: (index, entrySide) {
+            if (mounted &&
+                _appFocused &&
+                targets != null &&
+                targets == _railDisplayTargets) {
+              widget.controller.switchDisplay(index, entrySide: entrySide);
+            }
+          },
+        );
+      },
+    );
   }
 
   void _onFirstFrame() {
@@ -581,10 +641,8 @@ class _SessionViewState extends State<SessionView>
             ),
 
           // Docked solid black primary action rail (Images 5, 7, 8)
-          SessionRail(
+          _buildRail(
             visible: railVisible,
-            folded: _railFolded,
-            onFoldChanged: _setRailFolded,
             actions: isExtendedDisplay
                 ? [
                     SessionRailAction(

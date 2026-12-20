@@ -47,7 +47,7 @@ const _videoRecoveryLossMs = 2000;
 const _verifiedIpv4StandbyGraceMs = 750;
 const _videoRelayRetryMs = 4000;
 
-typedef DisplaySwitchState = ({int target, bool ready});
+typedef DisplaySwitchState = ({int target, bool ready, Offset? entrySide});
 
 enum SessionPhase {
   idle,
@@ -3807,11 +3807,19 @@ class RemoteSessionController extends ChangeNotifier {
       notifyListeners();
     }
     if (!_disposed && _displaySwitch.value == pending) {
-      _displaySwitch.value = (target: pending.target, ready: true);
+      _displaySwitch.value = (
+        target: pending.target,
+        ready: true,
+        entrySide: pending.entrySide,
+      );
     }
   }
 
-  void switchDisplay(int displayIndex, {bool remember = true}) {
+  void switchDisplay(
+    int displayIndex, {
+    bool remember = true,
+    Offset? entrySide,
+  }) {
     if (_disposed || _cancelling || _sessionHandle == null || isExtendedDisplay ||
         _hostStatus.sessionVirtualDisplay?.exclusive == true) {
       return;
@@ -3827,7 +3835,11 @@ class RemoteSessionController extends ChangeNotifier {
       }
       _displaySwitchTimeout?.cancel();
       _displaySwitchTimeout = Timer(const Duration(seconds: 2), _cancelDisplaySwitch);
-      _displaySwitch.value = (target: displayIndex, ready: false);
+      _displaySwitch.value = (
+        target: displayIndex,
+        ready: false,
+        entrySide: entrySide,
+      );
     } else {
       _cancelDisplaySwitch();
     }

@@ -1,7 +1,9 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import 'package:osmium_mobile/core/theme/osmium_motion.dart';
 import 'package:osmium_mobile/core/theme/osmium_theme.dart';
+import 'package:osmium_mobile/ui/session/widgets/session_rail_swipe.dart';
 
 /// One button on the [SessionRail].
 class SessionRailAction {
@@ -42,12 +44,16 @@ class SessionRail extends StatefulWidget {
     required this.actions,
     required this.folded,
     required this.onFoldChanged,
+    this.displayTargets,
+    this.onSwitchDisplay,
     this.visible = true,
   });
 
   final List<SessionRailAction> actions;
   final bool folded;
   final ValueChanged<bool> onFoldChanged;
+  final RailDisplayTargets? displayTargets;
+  final RailDisplaySwitch? onSwitchDisplay;
   final bool visible;
 
   @override
@@ -100,6 +106,9 @@ class _SessionRailState extends State<SessionRail>
     final isLandscape = screen.width > screen.height;
     final align = isLandscape ? Alignment.centerRight : Alignment.bottomCenter;
     final slideBegin = isLandscape ? const Offset(1, 0) : const Offset(0, 1);
+    final extent = isLandscape
+        ? SessionRail.landscapeWidth + pad.right
+        : SessionRail.portraitHeight + pad.bottom;
 
     final switcher = AnimatedSwitcher(
       duration: OsmiumMotion.durationOr(context, OsmiumMotion.small),
@@ -124,17 +133,23 @@ class _SessionRailState extends State<SessionRail>
               edgeInset: isLandscape ? pad.right : pad.bottom,
               onTap: () => _setFolded(false),
             )
-          : _DockedRailBody(
+          : SessionRailSwipe(
               key: ValueKey('rail-$isLandscape'),
-              isLandscape: isLandscape,
-              screen: screen,
-              pad: pad,
-              actions: widget.actions,
-              onAction: (action) {
-                OsmiumHaptics.selection();
-                action.onTap();
-              },
-              onFold: () => _setFolded(true),
+              landscape: isLandscape,
+              extent: extent,
+              targets: widget.visible ? widget.displayTargets : null,
+              onSwitch: widget.onSwitchDisplay,
+              child: _DockedRailBody(
+                isLandscape: isLandscape,
+                screen: screen,
+                pad: pad,
+                actions: widget.actions,
+                onAction: (action) {
+                  OsmiumHaptics.selection();
+                  action.onTap();
+                },
+                onFold: () => _setFolded(true),
+              ),
             ),
     );
 
@@ -143,12 +158,9 @@ class _SessionRailState extends State<SessionRail>
       builder: (context, child) {
         final t = Curves.easeOutCubic.transform(_reveal.value.clamp(0.0, 1.0));
         if (t == 0) return const SizedBox.shrink();
-        final travel = isLandscape
-            ? SessionRail.landscapeWidth + pad.right
-            : SessionRail.portraitHeight + pad.bottom;
         final offset = isLandscape
-            ? Offset((1 - t) * travel, 0)
-            : Offset(0, (1 - t) * travel);
+            ? Offset((1 - t) * extent, 0)
+            : Offset(0, (1 - t) * extent);
         return IgnorePointer(
           ignoring: t < 0.05,
           child: Opacity(
@@ -173,7 +185,6 @@ class _SessionRailState extends State<SessionRail>
 
 class _DockedRailBody extends StatelessWidget {
   const _DockedRailBody({
-    super.key,
     required this.isLandscape,
     required this.screen,
     required this.pad,
@@ -223,6 +234,8 @@ class _DockedRailBody extends StatelessWidget {
               builder: (context, constraints) {
                 return SingleChildScrollView(
                   primary: false,
+                  dragStartBehavior: DragStartBehavior.down,
+                  physics: const ClampingScrollPhysics(),
                   child: ConstrainedBox(
                     constraints: BoxConstraints(
                       minHeight: constraints.maxHeight,
@@ -247,9 +260,8 @@ class _DockedRailBody extends StatelessWidget {
             ),
           ),
           Center(
-            child: GestureDetector(
+            child: _RailPressable(
               key: SessionRail.foldButtonKey,
-              behavior: HitTestBehavior.opaque,
               onTap: onFold,
               child: SizedBox(
                 width: 20,
@@ -281,9 +293,8 @@ class _DockedRailBody extends StatelessWidget {
                 onTap: () => onAction(action),
               ),
             ),
-          GestureDetector(
+          _RailPressable(
             key: SessionRail.foldButtonKey,
-            behavior: HitTestBehavior.opaque,
             onTap: onFold,
             child: SizedBox(
               width: 24,
@@ -301,7 +312,7 @@ class _DockedRailBody extends StatelessWidget {
   }
 }
 
-class _RailButton extends StatefulWidget {
+class _RailButton extends StatelessWidget {
   const _RailButton({
     required this.action,
     required this.landscape,
@@ -315,41 +326,17 @@ class _RailButton extends StatefulWidget {
   final bool compact;
 
   @override
-  State<_RailButton> createState() => _RailButtonState();
-}
-
-class _RailButtonState extends State<_RailButton> {
-  bool _pressed = false;
-
-  void _press(bool down) {
-    if (_pressed != down) setState(() => _pressed = down);
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final action = widget.action;
     final fg = action.active
         ? OsmiumColors.accentOnGlass
         : Colors.white.withValues(alpha: 0.92);
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTapDown: (_) => _press(true),
-      onTapUp: (_) => _press(false),
-      onTapCancel: () => _press(false),
-      onTap: widget.onTap,
+    return _RailPressable(
+      onTap: onTap,
       onLongPress: action.onLongPress,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 120),
+      child: Padding(
         padding: EdgeInsets.symmetric(
-          horizontal: widget.landscape ? 3 : 2,
-          vertical: widget.landscape ? 8 : 5,
-        ),
-        margin: EdgeInsets.symmetric(horizontal: widget.landscape ? 1 : 2),
-        decoration: BoxDecoration(
-          color: _pressed
-              ? Colors.white.withValues(alpha: 0.12)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
+          horizontal: 4,
+          vertical: landscape ? 8 : 5,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -359,13 +346,13 @@ class _RailButtonState extends State<_RailButton> {
               action.icon,
               size: 23,
               color: fg,
-              semanticLabel: widget.compact ? action.label : null,
+              semanticLabel: compact ? action.label : null,
             ),
-            if (!widget.compact) ...[
+            if (!compact) ...[
               const SizedBox(height: 5),
               Text(
                 action.label,
-                maxLines: widget.landscape ? 2 : 1,
+                maxLines: landscape ? 2 : 1,
                 overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
                 style: TextStyle(
@@ -380,6 +367,77 @@ class _RailButtonState extends State<_RailButton> {
               ),
             ],
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RailPressable extends StatefulWidget {
+  const _RailPressable({
+    super.key,
+    required this.onTap,
+    required this.child,
+    this.onLongPress,
+  });
+
+  final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final Widget child;
+
+  @override
+  State<_RailPressable> createState() => _RailPressableState();
+}
+
+class _RailPressableState extends State<_RailPressable> {
+  PointerDownEvent? _press;
+
+  void _release([PointerEvent? event]) {
+    final press = _press;
+    if (press == null || (event != null && event.pointer != press.pointer)) {
+      return;
+    }
+    setState(() => _press = null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pressed = _press != null;
+    final scale = pressed && !OsmiumMotion.reduced(context) ? 0.92 : 1.0;
+    return Listener(
+      onPointerDown: (event) {
+        if (event.buttons == kPrimaryButton && _press == null) {
+          setState(() => _press = event);
+        }
+      },
+      onPointerMove: (event) {
+        final start = _press;
+        if (start != null &&
+            event.pointer == start.pointer &&
+            (event.position - start.position).distance > kTouchSlop) {
+          _release();
+        }
+      },
+      onPointerUp: _release,
+      onPointerCancel: _release,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        onTapCancel: _release,
+        onLongPress: widget.onLongPress,
+        child: AnimatedContainer(
+          duration: OsmiumMotion.durationOr(
+            context,
+            pressed ? const Duration(milliseconds: 75) : OsmiumMotion.quick,
+          ),
+          curve: Curves.easeOutCubic,
+          transformAlignment: Alignment.center,
+          transform: Matrix4.diagonal3Values(scale, scale, 1),
+          decoration: BoxDecoration(
+            color: pressed ? const Color(0x26FFFFFF) : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: widget.child,
         ),
       ),
     );
@@ -415,9 +473,8 @@ class _FoldedArrow extends StatelessWidget {
       return Padding(
         padding: EdgeInsets.only(right: edgeInset),
         child: Center(
-          child: GestureDetector(
+          child: _RailPressable(
             key: SessionRail.expandButtonKey,
-            behavior: HitTestBehavior.opaque,
             onTap: onTap,
             child: SizedBox(
               width: SessionRail.foldedExtent,
@@ -438,9 +495,8 @@ class _FoldedArrow extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.only(bottom: edgeInset),
       child: Center(
-        child: GestureDetector(
+        child: _RailPressable(
           key: SessionRail.expandButtonKey,
-          behavior: HitTestBehavior.opaque,
           onTap: onTap,
           child: SizedBox(
             width: 72,
