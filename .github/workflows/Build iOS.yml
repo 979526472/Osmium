@@ -7,6 +7,10 @@ on:
         description: Use an Intel Mac to build the IPA (uncheck for Apple silicon)
         type: boolean
         default: true
+      upload_appstore:
+        description: Upload signed App Store IPA to App Store Connect
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -14,7 +18,7 @@ permissions:
 jobs:
   build:
     runs-on: ${{ inputs.use_intel_runner && 'macos-15-intel' || 'macos-15' }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: mobile
@@ -23,21 +27,25 @@ jobs:
         with:
           submodules: recursive
           persist-credentials: false
+
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.47.9'
           channel: stable
           cache: true
+
       - name: Check build tools
         run: |
           xcodebuild -version
           cmake --version
           pod --version
+
       - name: Build unsigned iOS app
         run: |
           flutter pub get --enforce-lockfile
           flutter analyze --no-pub
           flutter build ios --release --no-codesign --no-pub
+
       - name: Verify native engine exports
         run: |
           xcrun nm -gU build/ios/iphoneos/Runner.app/Runner > "$RUNNER_TEMP/ios-exports"
@@ -45,6 +53,7 @@ jobs:
             grep -E "[[:space:]]_${symbol}$" "$RUNNER_TEMP/ios-exports"
           done
           test "$(xcrun lipo -archs build/ios/iphoneos/Runner.app/Runner)" = arm64
+
       - name: Package unsigned IPA
         run: |
           stage="$(mktemp -d "$RUNNER_TEMP/osmium-ipa.XXXXXX")"
@@ -59,9 +68,187 @@ jobs:
           ipa="$PWD/build/Osmium-iOS-unsigned.ipa"
           ditto -c -k --norsrc --keepParent "$stage/Payload" "$ipa"
           unzip -tq "$ipa"
-      - name: Upload unsigned IPA
+
+      - name: Import iOS signing certificate and provisioning profile
+        env:
+          MACOS_APPSTORE_CERT_P12: ${{ secrets.MACOS_APPSTORE_CERT_P12 }}
+          MACOS_APPSTORE_CERT_PWD: ${{ secrets.MACOS_APPSTORE_CERT_PWD }}
+          IOS_PROVISIONING_PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -o pipefail
+          if [ -z "$MACOS_APPSTORE_CERT_P12" ] || [ -z "$IOS_PROVISIONING_PROFILE" ]; then
+            echo "::error::Missing MACOS_APPSTORE_CERT_P12 or IOS_PROVISIONING_PROFILE secret"
+            exit 1
+          fi
+
+          keychain_path="$RUNNER_TEMP/osmium-ios-signing.keychain-db"
+          keychain_pwd="$(openssl rand -hex 24)"
+          echo "SIGNING_KEYCHAIN_PATH=$keychain_path" >> "$GITHUB_ENV"
+
+          security create-keychain -p "$keychain_pwd" "$keychain_path"
+          security set-keychain-settings -lut 21600 "$keychain_path"
+          security unlock-keychain -p "$keychain_pwd" "$keychain_path"
+
+          printf '%s' "$MACOS_APPSTORE_CERT_P12" | base64 --decode > "$RUNNER_TEMP/ios-appstore.p12"
+          security import "$RUNNER_TEMP/ios-appstore.p12" -P "$MACOS_APPSTORE_CERT_PWD" -A -t cert -f pkcs12 -k "$keychain_path"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_pwd" "$keychain_path"
+          security list-keychains -d user -s "$keychain_path"
+          security default-keychain -s "$keychain_path"
+          security find-identity -v -p codesigning "$keychain_path"
+
+          profile_tmp="$RUNNER_TEMP/ios.mobileprovision"
+          printf '%s' "$IOS_PROVISIONING_PROFILE" | base64 --decode > "$profile_tmp"
+          security cms -D -i "$profile_tmp" -o "$RUNNER_TEMP/ios_profile.plist"
+
+          profile_uuid=$(/usr/libexec/PlistBuddy -c "Print :UUID" "$RUNNER_TEMP/ios_profile.plist")
+          profile_name=$(/usr/libexec/PlistBuddy -c "Print :Name" "$RUNNER_TEMP/ios_profile.plist")
+          app_id=$(/usr/libexec/PlistBuddy -c "Print :Entitlements:application-identifier" "$RUNNER_TEMP/ios_profile.plist" 2>/dev/null || true)
+          if [ -z "$app_id" ]; then
+            echo "::error::IOS_PROVISIONING_PROFILE is missing application-identifier"
+            exit 1
+          fi
+          bundle_id="${app_id#*.}"
+          team_id=$(/usr/libexec/PlistBuddy -c "Print :Entitlements:com.apple.developer.team-identifier" "$RUNNER_TEMP/ios_profile.plist" 2>/dev/null || printf '%s' "$APPLE_TEAM_ID")
+
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          cp "$profile_tmp" "$HOME/Library/MobileDevice/Provisioning Profiles/${profile_uuid}.mobileprovision"
+          cp "$profile_tmp" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/${profile_uuid}.mobileprovision"
+
+          echo "IOS_PROFILE_UUID=$profile_uuid" >> "$GITHUB_ENV"
+          echo "IOS_PROFILE_NAME=$profile_name" >> "$GITHUB_ENV"
+          echo "IOS_BUNDLE_ID=$bundle_id" >> "$GITHUB_ENV"
+          echo "IOS_TEAM_ID=$team_id" >> "$GITHUB_ENV"
+
+      - name: Build and export App Store IPA
+        env:
+          MACOS_APPSTORE_SIGNING_IDENTITY: ${{ secrets.MACOS_APPSTORE_SIGNING_IDENTITY }}
+        run: |
+          set -o pipefail
+          if [ -z "$MACOS_APPSTORE_SIGNING_IDENTITY" ]; then
+            echo "::error::Missing MACOS_APPSTORE_SIGNING_IDENTITY secret"
+            exit 1
+          fi
+
+          plutil -convert json -o "$RUNNER_TEMP/pbxproj.json" ios/Runner.xcodeproj/project.pbxproj
+          python3 - "$RUNNER_TEMP/pbxproj.json" <<'PY'
+          import json
+          import os
+          import sys
+
+          path = sys.argv[1]
+          team_id = os.environ["IOS_TEAM_ID"]
+          identity = os.environ["MACOS_APPSTORE_SIGNING_IDENTITY"]
+          profile_name = os.environ["IOS_PROFILE_NAME"]
+
+          with open(path, "r", encoding="utf-8") as f:
+              data = json.load(f)
+
+          objects = data["objects"]
+          root_project = objects[data["rootObject"]]
+          target_attrs = root_project.setdefault("attributes", {}).setdefault("TargetAttributes", {})
+
+          runner_id = next(
+              (tid for tid in root_project.get("targets", []) if objects.get(tid, {}).get("name") == "Runner"),
+              next(
+                  (tid for tid in root_project.get("targets", []) if objects.get(tid, {}).get("productType") == "com.apple.product-type.application"),
+                  None,
+              ),
+          )
+          if not runner_id:
+              sys.exit("Runner target not found in project.pbxproj")
+
+          attrs = target_attrs.setdefault(runner_id, {})
+          attrs["ProvisioningStyle"] = "Manual"
+          attrs["DevelopmentTeam"] = team_id
+
+          cfg_list_id = objects[runner_id]["buildConfigurationList"]
+          for cfg_id in objects[cfg_list_id].get("buildConfigurations", []):
+              cfg = objects.get(cfg_id, {})
+              if cfg.get("name") == "Release":
+                  bs = cfg.setdefault("buildSettings", {})
+                  bs["CODE_SIGN_STYLE"] = "Manual"
+                  bs["DEVELOPMENT_TEAM"] = team_id
+                  bs["CODE_SIGN_IDENTITY"] = identity
+                  bs["CODE_SIGN_IDENTITY[sdk=iphoneos*]"] = identity
+                  bs["PROVISIONING_PROFILE_SPECIFIER"] = profile_name
+                  bs.pop("PROVISIONING_PROFILE", None)
+                  bs.pop("PROVISIONING_PROFILE[sdk=iphoneos*]", None)
+
+          with open(path, "w", encoding="utf-8") as f:
+              json.dump(data, f)
+          PY
+          plutil -convert xml1 -o ios/Runner.xcodeproj/project.pbxproj "$RUNNER_TEMP/pbxproj.json"
+
+          python3 - "$RUNNER_TEMP/ExportOptions.plist" <<'PY'
+          import os
+          import plistlib
+          import sys
+
+          export_opts = {
+              "method": "app-store-connect",
+              "signingStyle": "manual",
+              "teamID": os.environ["IOS_TEAM_ID"],
+              "signingCertificate": os.environ["MACOS_APPSTORE_SIGNING_IDENTITY"],
+              "provisioningProfiles": {
+                  os.environ["IOS_BUNDLE_ID"]: os.environ["IOS_PROFILE_NAME"],
+              },
+              "stripSwiftSymbols": True,
+              "uploadSymbols": True,
+          }
+          with open(sys.argv[1], "wb") as f:
+              plistlib.dump(export_opts, f)
+          PY
+
+          archive_path="$RUNNER_TEMP/Runner.xcarchive"
+          export_path="$RUNNER_TEMP/ipa-export"
+          rm -rf "$archive_path" "$export_path"
+
+          if [ -d "ios/Runner.xcworkspace" ]; then
+            xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -archivePath "$archive_path" archive
+          else
+            xcodebuild -project ios/Runner.xcodeproj -scheme Runner -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -archivePath "$archive_path" archive
+          fi
+
+          xcodebuild -exportArchive -archivePath "$archive_path" -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$export_path"
+
+          exported_ipa=$(find "$export_path" -maxdepth 1 -name '*.ipa' | head -n 1)
+          if [ -z "$exported_ipa" ]; then
+            echo "::error::Exported App Store IPA not found"
+            exit 1
+          fi
+          cp "$exported_ipa" "$PWD/build/Osmium-iOS-AppStore.ipa"
+          unzip -tq "$PWD/build/Osmium-iOS-AppStore.ipa"
+
+      - name: Upload to App Store Connect
+        if: ${{ inputs.upload_appstore }}
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PWD: ${{ secrets.APPLE_APP_SPECIFIC_PWD }}
+        run: |
+          if [ -z "$APPLE_ID" ] || [ -z "$APPLE_APP_SPECIFIC_PWD" ]; then
+            echo "::error::Missing APPLE_ID or APPLE_APP_SPECIFIC_PWD secret"
+            exit 1
+          fi
+          xcrun altool --upload-app --type ios --file "$PWD/build/Osmium-iOS-AppStore.ipa" --username "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PWD"
+
+      - name: Upload iOS IPAs
         uses: actions/upload-artifact@v4
         with:
-          name: Osmium-iOS-unsigned
-          path: mobile/build/Osmium-iOS-unsigned.ipa
+          name: Osmium-iOS
+          path: |
+            mobile/build/Osmium-iOS-AppStore.ipa
+            mobile/build/Osmium-iOS-unsigned.ipa
           if-no-files-found: error
+
+      - name: Clean up signing assets
+        if: always()
+        run: |
+          if [ -n "${SIGNING_KEYCHAIN_PATH:-}" ]; then
+            security delete-keychain "$SIGNING_KEYCHAIN_PATH" || true
+          fi
+          if [ -n "${IOS_PROFILE_UUID:-}" ]; then
+            rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/${IOS_PROFILE_UUID}.mobileprovision"
+            rm -f "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/${IOS_PROFILE_UUID}.mobileprovision"
+          fi
+          rm -f "$RUNNER_TEMP/ios-appstore.p12" "$RUNNER_TEMP/ios.mobileprovision" "$RUNNER_TEMP/ios_profile.plist" "$RUNNER_TEMP/pbxproj.json" "$RUNNER_TEMP/ExportOptions.plist"
