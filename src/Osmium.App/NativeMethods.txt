@@ -50,7 +50,6 @@ GetParent
 GetRawInputData
 GetSystemMenu
 GetSystemMetrics
-GetSystemMetricsForDpi
 GetWindow
 GetWindowLongPtrW
 GetWindowLongW

@@ -184,55 +184,52 @@ public sealed partial class RemoteSessionWindow : Window
             e.Handled = true;
             return;
         }
-        if (IsViewOnly) return;
+        if (IsViewOnly || _clientHandle == IntPtr.Zero || _isCursorCaptured || _isClosed || _remoteSessionEnded) return;
 
-        if (_clientHandle != IntPtr.Zero && !_isCursorCaptured && !_isClosed && !_remoteSessionEnded)
+        // Additional button edges during a drag can arrive as PointerMoved.
+        var pt = e.GetCurrentPoint(VideoInputSurface);
+        var kind = pt.Properties.PointerUpdateKind;
+        byte released = ReleasedButtonOf(kind);
+        byte pressed = PressedButtonOf(kind);
+        if (released != 0 || pressed != 0)
         {
-            var kind = e.GetCurrentPoint(VideoInputSurface).Properties.PointerUpdateKind;
-            byte released = ReleasedButtonOf(kind);
-            byte pressed = PressedButtonOf(kind);
-            if (released != 0)
-            {
-                if (_openFlyoutCount == 0 &&
-                    TryComputeNormalizedVideoCoords(e.GetCurrentPoint(VideoInputSurface).Position, out float rx, out float ry))
-                    SendAbsoluteMouseImmediate(rx, ry, force: true);
-                NativeMethods.Osmium_ClientSendMouseButton(_clientHandle, released, 0);
-            }
-            else if (pressed != 0 && _openFlyoutCount == 0 &&
-                     TryComputeNormalizedVideoCoords(e.GetCurrentPoint(VideoInputSurface).Position, out float nx, out float ny))
+            if (_openFlyoutCount == 0 && TryComputeNormalizedVideoCoords(pt.Position, out float nx, out float ny))
             {
                 SendAbsoluteMouseImmediate(nx, ny, force: true);
-                NativeMethods.Osmium_ClientSendMouseButton(_clientHandle, pressed, 1);
+                if (pressed != 0) NativeMethods.Osmium_ClientSendMouseButton(_clientHandle, pressed, 1);
             }
+            if (released != 0) NativeMethods.Osmium_ClientSendMouseButton(_clientHandle, released, 0);
+            return;
         }
 
-        if (_clientHandle == IntPtr.Zero || _isCursorCaptured || _isClosed || _remoteSessionEnded ||
-            _openFlyoutCount > 0) return;
+        if (_openFlyoutCount > 0) return;
         if (!_isWindowFocused)
         {
             if (IsSessionWindowForeground(out IntPtr fg) && fg == _hwnd)
             {
                 _isWindowFocused = true;
-                if (_mouseMode == 0) ApplyRemoteCursorShapeToSurface();
+                if (UsesLocalCursor) ApplyRemoteCursorShapeToSurface();
             }
             else if (_mouseMode != 0)
                 return;
         }
 
-        var pt = e.GetCurrentPoint(VideoInputSurface);
+        // A queued mouse event can predate the position already sent by raw
+        // input. Sample the live cursor instead. Keep routed coordinates for
+        // pen/touch and for captured drags outside the video surface.
+        if (pt.PointerDeviceType == PointerDeviceType.Mouse && Volatile.Read(ref _rawMouseTarget) == _hwnd &&
+            ScheduleAbsoluteMouseSample()) return;
         if (TryComputeNormalizedVideoCoords(pt.Position, out float cx, out float cy))
             SendAbsoluteMouseImmediate(cx, cy);
     }
 
     private void VideoInputSurface_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
     {
-        if (IsViewOnly || _clientHandle == IntPtr.Zero || _isCursorCaptured) return;
+        if (IsViewOnly || _clientHandle == IntPtr.Zero || _isCursorCaptured || _isClosed || _remoteSessionEnded ||
+            _openFlyoutCount > 0) return;
         var pt = e.GetCurrentPoint(VideoInputSurface);
-        if (_desktopPairRequested || DisplayTransitionBlocksPointer)
-        {
-            if (!TryComputeNormalizedVideoCoords(pt.Position, out float nx, out float ny)) return;
-            SendAbsoluteMouseImmediate(nx, ny, force: true);
-        }
+        if (!TryComputeNormalizedVideoCoords(pt.Position, out float nx, out float ny)) return;
+        SendAbsoluteMouseImmediate(nx, ny, force: _desktopPairRequested);
         short delta = (short)pt.Properties.MouseWheelDelta;
         if (pt.Properties.IsHorizontalMouseWheel)
         {
@@ -256,10 +253,6 @@ public sealed partial class RemoteSessionWindow : Window
         {
             NativeMethods.Osmium_ClientSendMouseWheel(_clientHandle, deltaX, adjY);
         }
-    }
-
-    private void VideoInputSurface_PointerExited(object sender, PointerRoutedEventArgs e)
-    {
     }
 
     private bool IsTextInputFocused()
@@ -903,7 +896,7 @@ public sealed partial class RemoteSessionWindow : Window
         nx = 0;
         ny = 0;
         hovered = IntPtr.Zero;
-        if (_hwnd == IntPtr.Zero || _pointerInTopBar || IsOsdPointerActive) return false;
+        if (_hwnd == IntPtr.Zero || _pointerInTopBar || IsOsdPointerActive || _isPanningView) return false;
         if (!GetCursorPos(out var scr)) return false;
 
         hovered = WindowFromPoint(scr);
@@ -914,21 +907,45 @@ public sealed partial class RemoteSessionWindow : Window
         return TryComputeNormFromClientPx(scr.X, scr.Y, out nx, out ny);
     }
 
+    private bool ScheduleAbsoluteMouseSample()
+    {
+        lock (_mousePacerLock)
+        {
+            IntPtr handle = _clientHandle;
+            if (handle == IntPtr.Zero || _isCursorCaptured || _isClosed || _remoteSessionEnded) return true;
+            long now = Stopwatch.GetTimestamp();
+            if (now - _lastMouseSendTicks >= MouseSendIntervalTicks())
+            {
+                if (!TrySampleCurrentCursorNorm(out float nx, out float ny)) return false;
+                SendAbsoluteMouseLocked(handle, nx, ny, now);
+            }
+            else if (!_hasPendingAbsMove)
+            {
+                _hasPendingAbsMove = true;
+                _mousePacerWake.Set();
+            }
+            return true;
+        }
+    }
+
     private void SendAbsoluteMouseImmediate(float nx, float ny, bool force = false)
     {
         lock (_mousePacerLock)
         {
             IntPtr handle = _clientHandle;
             if (handle == IntPtr.Zero || _isCursorCaptured || _isClosed || _remoteSessionEnded) return;
-            if (!force && Math.Abs(nx - _lastSentNormX) < 1e-5f && Math.Abs(ny - _lastSentNormY) < 1e-5f)
-                return;
-
-            _lastSentNormX = nx;
-            _lastSentNormY = ny;
-            _hasPendingAbsMove = false;
-            _lastMouseSendTicks = Stopwatch.GetTimestamp();
-            NativeMethods.Osmium_ClientSendMouseMove(handle, 1, nx, ny);
+            SendAbsoluteMouseLocked(handle, nx, ny, Stopwatch.GetTimestamp(), force);
         }
+    }
+
+    private void SendAbsoluteMouseLocked(IntPtr handle, float nx, float ny, long nowTicks, bool force = false)
+    {
+        if (!force && Math.Abs(nx - _lastSentNormX) < 1e-5f && Math.Abs(ny - _lastSentNormY) < 1e-5f) return;
+        _hasPendingAbsMove = false;
+        _lastSentNormX = nx;
+        _lastSentNormY = ny;
+        _lastMouseSendTicks = nowTicks;
+        NativeMethods.Osmium_ClientSendMouseMove(handle, 1, nx, ny);
     }
 
     private void FlushPendingMouseLocked(IntPtr handle, long nowTicks)
@@ -949,14 +966,8 @@ public sealed partial class RemoteSessionWindow : Window
         else if (_hasPendingAbsMove)
         {
             _hasPendingAbsMove = false;
-            if (TrySampleCurrentCursorNorm(out float nx, out float ny) &&
-                (Math.Abs(nx - _lastSentNormX) >= 1e-5f || Math.Abs(ny - _lastSentNormY) >= 1e-5f))
-            {
-                _lastSentNormX = nx;
-                _lastSentNormY = ny;
-                _lastMouseSendTicks = nowTicks;
-                NativeMethods.Osmium_ClientSendMouseMove(handle, 1, nx, ny);
-            }
+            if (TrySampleCurrentCursorNorm(out float nx, out float ny))
+                SendAbsoluteMouseLocked(handle, nx, ny, nowTicks);
         }
     }
 }

@@ -50,6 +50,7 @@ namespace osmium
         int32_t HidMaestro(HidMaestroOp op, int32_t first = 0, int32_t second = 0);
 
         void InjectPacket(const uint8_t* data, size_t len);
+        uint64_t LastDesktopInputMs() const { return m_LastDesktopInputMs.load(std::memory_order_relaxed); }
         void ReleaseAllInputs();
 
 
@@ -106,6 +107,7 @@ namespace osmium
         std::optional<uint16_t> m_LastSecureTouchEdge;
         std::mutex m_RectMutex;
         std::atomic<bool> m_Enabled{true};
+        std::atomic<uint64_t> m_LastDesktopInputMs{0};
         std::atomic<proto::InputBackend> m_InputBackend{proto::InputBackend::UserMode};
         std::atomic<OsmiumHidMaestroCallback> m_HidMaestro{nullptr};
         UsbIpVirtualDevices* m_VirtualDevices = nullptr;

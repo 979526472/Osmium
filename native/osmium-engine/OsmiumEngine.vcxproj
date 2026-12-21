@@ -240,6 +240,7 @@
         <ClInclude Include="src\HostVideoProgress.h"/>
         <ClInclude Include="include\VideoStage.h"/>
         <ClInclude Include="src\KeyboardInput.h"/>
+        <ClInclude Include="src\MouseInput.h"/>
         <ClInclude Include="src\KeyboardHidReport.h"/>
         <ClInclude Include="src\OsmiumCommon.h"/>
         <ClInclude Include="src\OsmiumTransport.h"/>

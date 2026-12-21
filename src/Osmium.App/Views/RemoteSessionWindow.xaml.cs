@@ -35,7 +35,6 @@ public sealed partial class RemoteSessionWindow : Window
     private const int IdcArrow = 32512;
     private const int IdcPin = 32671;
     private const int IdcPerson = 32672;
-    private const int IdcReverseArrow = 32700;
     private const uint GaRoot = 2;
     private const uint GaRootOwner = 3;
     private const uint WmSize = 0x0005;
@@ -137,9 +136,7 @@ public sealed partial class RemoteSessionWindow : Window
     private static readonly object RawMouseRegistrationLock = new();
     private static IntPtr _rawMouseTarget;
     private IntPtr _blankCursor = IntPtr.Zero;
-    private IntPtr _reverseArrowHCursor = IntPtr.Zero;
     private InputCursor? _winUiBlankCursor;
-    private int _remoteCursorShape = IdcArrow;
     private readonly Dictionary<int, InputCursor> _remoteInputCursors = new();
 
     private volatile bool _isCursorCaptured;
@@ -912,23 +909,9 @@ public sealed partial class RemoteSessionWindow : Window
         _clientHandle = handle;
         PushDisplayModeToNative(syncRotation: true);
         ApplyOutputVolume();
-        _cursorShapeDel = shapeId =>
-        {
-            if (_isClosed || _remoteSessionEnded) return;
-            if (_mouseMode == 0)
-            {
-                QueueRemoteCursorImage(shapeId, 0, 0, 0, 0, 0, IntPtr.Zero, 0);
-                return;
-            }
-            DispatcherQueue.TryEnqueue(() =>
-            {
-                if (_isClosed || _remoteSessionEnded || _mouseMode == 0) return;
-                _remoteCursorShape = shapeId;
-                ApplyRemoteCursorShapeToSurface();
-            });
-        };
         if (!IsViewOnly)
         {
+            _cursorShapeDel = shapeId => QueueRemoteCursorImage(shapeId, 0, 0, 0, 0, 0, IntPtr.Zero, 0);
             NativeMethods.Osmium_ClientSetCursorShapeCallback(handle, _cursorShapeDel);
             _cursorImageDel = QueueRemoteCursorImage;
             NativeMethods.Osmium_ClientSetCursorImageCallback(handle, _cursorImageDel);

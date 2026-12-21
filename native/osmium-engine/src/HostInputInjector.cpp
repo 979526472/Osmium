@@ -340,6 +340,10 @@ namespace osmium
 
         if (!isInputPkt) return;
 
+        // Continuous gamepad state reports do not indicate desktop activity.
+        if (pktType != proto::AppPacketType::InputGamepad)
+            m_LastDesktopInputMs.store(NowMillis(), std::memory_order_relaxed);
+
         if (pktType == proto::AppPacketType::InputGamepad && len >= sizeof(proto::InputGamepadPayload))
         {
             HandleGamepad(*reinterpret_cast<const proto::InputGamepadPayload*>(data));

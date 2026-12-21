@@ -267,8 +267,8 @@ public sealed partial class RemoteSessionWindow
     {
         if (!HasInputBackendMenu || _clientHandle == IntPtr.Zero || _remoteSessionEnded || _linkInterrupted ||
             _hostStatus.Keyboard?.InputAllowed != true) return;
-        if (sender is not RadioMenuFlyoutItem { IsEnabled: true }) return;
-        int backend = sender == InputHidMaestroMenuItem ? 3 : sender == InputDriverMenuItem ? 2 : 0;
+        if (sender is not RadioMenuFlyoutItem { IsEnabled: true } item) return;
+        int backend = item == InputHidMaestroMenuItem ? 3 : item == InputDriverMenuItem ? 2 : 0;
         if (backend == 3 && (_hostStatus.Keyboard.HidMaestroAvailable != true || !NativeMethods.SupportsHidMaestroSelection)) return;
         ReleaseHeldRemoteInput(includeKeys: true);
         if (NativeMethods.SupportsHidMaestroSelection)

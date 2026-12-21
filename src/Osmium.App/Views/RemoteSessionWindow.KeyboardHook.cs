@@ -55,7 +55,9 @@ public sealed partial class RemoteSessionWindow
             Capture? previous = _capture;
             if (!acceptShortcuts)
             {
+                if (previous == null) return;
                 _capture = null;
+                _hookQueue.TryEnqueue(Uninstall);
                 return;
             }
             if (previous?.Forward == forward) return;

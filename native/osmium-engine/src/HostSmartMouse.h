@@ -44,6 +44,7 @@ namespace osmium
     public:
         static constexpr uint64_t SampleIntervalMs = 40;
 
+        static SmartMouseConfinement ClassifyClip(RECT display, RECT foreground, RECT clip);
         SmartMouseStatus Sample(RECT display, const SmartMouseInput& input, uint64_t nowMs);
         SmartMouseMode Update(const SmartMouseObservation& observation, uint64_t nowMs);
         void Reset();

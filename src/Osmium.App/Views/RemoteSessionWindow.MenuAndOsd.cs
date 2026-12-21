@@ -205,38 +205,32 @@ public sealed partial class RemoteSessionWindow : Window
             VideoInputSurface.CustomCursor = null;
         foreach (var cursor in _remoteInputCursors.Values) cursor.Dispose();
         _remoteInputCursors.Clear();
-        var previous = Interlocked.Exchange(ref _reverseArrowHCursor, IntPtr.Zero);
         if (_remoteImageSource is { Pixels.Length: > 0 }) RefreshRemoteCursorImage(force: true);
         else ApplyRemoteCursorShapeToSurface();
-        Win32CursorHelper.DestroyCursorHandle(previous);
     }
+
+    private bool UsesLocalCursor => _mouseMode is 0 or 2;
 
     private void ApplyRemoteCursorShapeToSurface()
     {
         lock (_videoCursorLock) _activeRemoteCursor = IntPtr.Zero;
         if (_isClosed || _isCursorCaptured) return;
-        if (_mouseMode == 0 && !CanUseRemoteCursor)
+        if (!CanUseRemoteCursor)
         {
             VideoInputSurface.CustomCursor = null;
             return;
         }
-        var image = _mouseMode == 0 ? _remoteImageSource : null;
-        int shapeId = image?.ShapeId ?? _remoteCursorShape;
-        if (ShouldHideLocalVideoCursor || (_mouseMode == 0 && shapeId == 0))
+        var image = UsesLocalCursor ? _remoteImageSource : null;
+        int shapeId = image?.ShapeId ?? IdcArrow;
+        if (ShouldHideLocalVideoCursor || shapeId == 0)
         {
             VideoInputSurface.CustomCursor = EnsureWinUiBlankCursor();
-            if (_mouseMode == 0) ActivateVideoCursor(_blankCursor);
+            if (UsesLocalCursor) ActivateVideoCursor(_blankCursor);
             else if (TrySampleCurrentCursorNorm(out _, out _)) SetCursor(_blankCursor);
             return;
         }
 
         IntPtr bitmap = image != null ? _remoteImageHCursor : IntPtr.Zero;
-        if (bitmap == IntPtr.Zero && shapeId == IdcReverseArrow && CanUseRemoteCursor)
-        {
-            if (_reverseArrowHCursor == IntPtr.Zero)
-                _reverseArrowHCursor = Win32CursorHelper.CreateMirroredSystemArrowHCursor();
-            bitmap = _reverseArrowHCursor;
-        }
         if (bitmap != IntPtr.Zero)
         {
             if (_inputBitmapHandle != bitmap)
@@ -288,14 +282,16 @@ public sealed partial class RemoteSessionWindow : Window
         }
 
         VideoInputSurface.CustomCursor = cursor;
-        if (_mouseMode == 0)
-            ActivateVideoCursor(LoadCursor(IntPtr.Zero, (IntPtr)shapeId));
+        ActivateVideoCursor(LoadCursor(IntPtr.Zero, (IntPtr)shapeId));
     }
 
     private OsmiumClientCursorImageDelegate? _cursorImageDel;
     private RemoteCursorImage? _queuedRemoteCursorImage;
     private RemoteCursorImage? _remoteImageSource;
+    private RemoteCursorRaster? _remoteCursorRaster;
     private (int Width, int Height) _remoteImageSize;
+    private (int W, int H, int InkW, int InkH, int TargetW, int TargetH, uint Dpi, string Format, string Filter) _lastCursorScale;
+    private long _lastCursorScaleLog;
     private readonly object _videoCursorLock = new();
     private volatile IntPtr _activeRemoteCursor;
     private bool _videoCursorRefreshPending;
@@ -316,7 +312,7 @@ public sealed partial class RemoteSessionWindow : Window
     private void QueueRemoteCursorImage(int shapeId, int width, int height, int hotX, int hotY,
         int hasColor, IntPtr pixels, int length)
     {
-        if (_isClosed || _remoteSessionEnded || _mouseMode != 0) return;
+        if (_isClosed || _remoteSessionEnded || !UsesLocalCursor) return;
         byte[] image = [];
         if (length != 0)
         {
@@ -336,33 +332,42 @@ public sealed partial class RemoteSessionWindow : Window
     private void ApplyQueuedRemoteCursorImage()
     {
         var frame = Interlocked.Exchange(ref _queuedRemoteCursorImage, null);
-        if (frame == null || _isClosed || _remoteSessionEnded || _mouseMode != 0) return;
+        if (frame == null || _isClosed || _remoteSessionEnded || !UsesLocalCursor) return;
         _remoteImageSource = frame;
+        _remoteCursorRaster = frame.Pixels.Length > 0 ? new RemoteCursorRaster(frame) : null;
         RefreshRemoteCursorImage(force: true);
     }
 
     private void RefreshRemoteCursorImage(bool force = false)
     {
-        if (_remoteImageSource is not { } frame || _isClosed || _remoteSessionEnded || _mouseMode != 0) return;
-        if (frame.Pixels.Length > 0)
+        if (_remoteImageSource is not { } frame || _isClosed || _remoteSessionEnded || !UsesLocalCursor) return;
+        bool useRemoteBitmap = _remoteCursorRaster != null;
+        if (_remoteCursorRaster is { } raster)
         {
             uint dpi = _hwnd != IntPtr.Zero ? GetDpiForWindow(_hwnd) : 96u;
-            int limit = Win32CursorHelper.CursorSizeForDpi(dpi);
-            double scale = VideoInputSurface.XamlRoot?.RasterizationScale ?? dpi / 96.0;
-            var view = CurrentVideoViewportDip();
-            int width = _hostStatus.NativeWidth > 0 ? _hostStatus.NativeWidth : _latestStats.NativeWidth;
-            int height = _hostStatus.NativeHeight > 0 ? _hostStatus.NativeHeight : _latestStats.NativeHeight;
-            if ((_viewQuarterTurns & 1) != 0) (width, height) = (height, width);
-            var size = frame.DisplaySize(limit, view.Width * scale, view.Height * scale, width, height);
+            var size = raster.DisplaySize(dpi);
             if (!force && size == _remoteImageSize) return;
-            frame = frame.Resize(size.Width, size.Height);
+            int sourceWidth = frame.Width, sourceHeight = frame.Height;
+            frame = raster.Render(size.Width, size.Height, out var filter);
+            var info = (sourceWidth, sourceHeight, raster.InkWidth, raster.InkHeight,
+                frame.Width, frame.Height, dpi, raster.Format, filter);
+            long now = Environment.TickCount64;
+            if (info != _lastCursorScale && (_lastCursorScaleLog == 0 || now - _lastCursorScaleLog >= 500))
+            {
+                _lastCursorScale = info;
+                _lastCursorScaleLog = now;
+                App.Engine.Logging.Info($"Client cursor {sourceWidth}x{sourceHeight} -> " +
+                    $"{frame.Width}x{frame.Height} ink={raster.InkWidth}x{raster.InkHeight} " +
+                    $"format={raster.Format} partial={raster.PartialAlpha} hot={frame.HotX},{frame.HotY} " +
+                    $"dpi={dpi} filter={filter} mode={_mouseMode}");
+            }
         }
         else if (!force) return;
 
-        _remoteImageSize = (frame.Width, frame.Height);
+        _remoteImageSize = useRemoteBitmap ? (frame.Width, frame.Height) : default;
         var previousHandle = _remoteImageHCursor;
         ReleaseInputBitmap();
-        _remoteImageHCursor = frame.Pixels.Length == 0 ? IntPtr.Zero :
+        _remoteImageHCursor = !useRemoteBitmap ? IntPtr.Zero :
             Win32CursorHelper.CreateBitmapCursor(frame.Pixels, frame.Width, frame.Height, frame.HotX, frame.HotY,
                 frame.HasColor);
         ApplyRemoteCursorShapeToSurface();
@@ -410,6 +415,9 @@ public sealed partial class RemoteSessionWindow : Window
         ReleaseInputBitmap();
         Interlocked.Exchange(ref _queuedRemoteCursorImage, null);
         _remoteImageSource = null;
+        _remoteCursorRaster = null;
+        _lastCursorScale = default;
+        _lastCursorScaleLog = 0;
         _remoteImageSize = default;
         lock (_videoCursorLock) _activeRemoteCursor = IntPtr.Zero;
         Win32CursorHelper.DestroyCursorHandle(Interlocked.Exchange(ref _remoteImageHCursor, IntPtr.Zero));
@@ -1364,7 +1372,7 @@ public sealed partial class RemoteSessionWindow : Window
         }
 
         _mouseMode = Math.Clamp(mode, 0, 2);
-        if (_mouseMode != 0) ClearRemoteCursorImage();
+        if (!UsesLocalCursor) ClearRemoteCursorImage();
         _smartMouseStatus = null;
         _userPausedVirtualCapture = false;
         UpdateMouseModeStatusLabel();
