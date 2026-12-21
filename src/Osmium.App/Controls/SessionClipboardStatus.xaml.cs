@@ -71,7 +71,8 @@ public sealed partial class SessionClipboardStatus : UserControl
         }
         else
         {
-            _content = update;
+            _content = update is ClipboardUpdate.Content { State: ClipboardContentState.Cancelled }
+                ? null : update;
             _lastUpdateWasFile = false;
         }
         Render();

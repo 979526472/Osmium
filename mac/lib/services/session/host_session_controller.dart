@@ -1782,7 +1782,7 @@ class HostSessionController extends ChangeNotifier {
       if (drainingAux) Timer.run(drainAux);
     }
 
-    attempt.auxPoll = Timer.periodic(const Duration(milliseconds: 20), (_) {
+    aux.pollHostPackets = () {
       if (!attempt.active) return;
       final current = _settings();
       final old = (aux.canSendClipboard, aux.canSendFile);
@@ -1797,7 +1797,7 @@ class HostSessionController extends ChangeNotifier {
         unawaited(_platform.setHostGamepadReports(reports));
       }
       if (old != (aux.canSendClipboard, aux.canSendFile)) _changed();
-    });
+    };
   }
 
   Future<void> _sendDesktopWallpaper(_HostAttempt attempt, AuxTransferChannel aux) async {

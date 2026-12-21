@@ -1017,7 +1017,6 @@ public sealed class AuxTransferChannel : IDisposable
             AuxTransferType.ClipboardRaw => _contentClipboard?.ValidateIncoming(totalBytes) ?? AuxTransferRejectReason.Disabled,
             _ => ValidateIncomingTransfer?.Invoke(type, totalBytes) ?? AuxTransferRejectReason.None
         };
-        bool orderedClipboard = clipboardContent;
         if (reject == AuxTransferRejectReason.None && clipboardFiles)
             reject = AuxTransferRejectReason.Disabled; // Unsolicited clipboard file bytes are never accepted.
         if (reject != AuxTransferRejectReason.None)
@@ -1065,15 +1064,21 @@ public sealed class AuxTransferChannel : IDisposable
         }
 
         bool added;
-        if (orderedClipboard)
+        uint previousId = 0;
+        bool stale = false;
+        if (clipboardContent)
         {
             // A new transfer's baseline must include any clipboard write already in progress.
             lock (_clipboardWriteLock)
             {
                 incoming.ClipboardSequenceAtStart = WindowsClipboardHelper.GetSequenceNumber();
-                added = _incoming.TryAdd(transferId, incoming);
-                if (added && IsNewerClipboardTransfer(transferId))
-                    _latestIncomingClipboard = transferId;
+                added = IsNewerClipboardTransfer(transferId) && _incoming.TryAdd(transferId, incoming);
+                stale = !added && !_incoming.ContainsKey(transferId);
+                if (added)
+                {
+                    previousId = _latestIncomingClipboard;
+                    Volatile.Write(ref _latestIncomingClipboard, transferId);
+                }
             }
         }
         else
@@ -1084,8 +1089,17 @@ public sealed class AuxTransferChannel : IDisposable
         if (!added)
         {
             incoming.DisposeAndCleanup(deleteStaging: true);
-            TransmitTransferStartAckPacket(transferId, accepted: true, AuxTransferRejectReason.None);
+            TransmitTransferStartAckPacket(transferId, !stale,
+                stale ? AuxTransferRejectReason.Cancelled : AuxTransferRejectReason.None);
             return;
+        }
+        // Retire an incomplete copy, but let completed bodies send their delivery receipt.
+        if (previousId != 0 && _incoming.TryGetValue(previousId, out var previous))
+        {
+            lock (previous.Sync)
+            {
+                if (!previous.IsDone) CancelIncoming(previousId, AuxTransferRejectReason.Cancelled, notifyPeer: true);
+            }
         }
         if (clipboardContent && transferId == Volatile.Read(ref _latestIncomingClipboard))
             _contentClipboard?.OnIncomingStarted();
@@ -1573,7 +1587,8 @@ public sealed class AuxTransferChannel : IDisposable
                         if (!_disposed && _incoming.ContainsKey(inc.TransferId))
                             result = inc.TransferId != _latestIncomingClipboard
                                 ? ClipboardWriteResult.Superseded
-                                : _contentClipboard?.WriteContent(packet, inc.ClipboardSequenceAtStart) ?? ClipboardWriteResult.Unavailable;
+                                : _contentClipboard?.WriteContent(packet, inc.ClipboardSequenceAtStart,
+                                    () => !_disposed && _incoming.ContainsKey(inc.TransferId)) ?? ClipboardWriteResult.Unavailable;
                     }
                     break;
             }
@@ -1683,7 +1698,8 @@ public sealed class AuxTransferChannel : IDisposable
         }
 
         if (IsClipboardContent(inc.TransferType) && inc.TransferId == Volatile.Read(ref _latestIncomingClipboard))
-            _contentClipboard?.OnIncomingFinished(ClipboardWriteResult.Unavailable);
+            _contentClipboard?.OnIncomingFinished(reason == AuxTransferRejectReason.Cancelled
+                ? ClipboardWriteResult.Superseded : ClipboardWriteResult.Unavailable);
 
         if (wasActive && inc.TransferType == AuxTransferType.FileBatch)
         {

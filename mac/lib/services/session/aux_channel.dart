@@ -362,6 +362,9 @@ class AuxTransferChannel {
   static const int _kindTransferChunk = 12;
   static const int _kindTransferAck = 13;
   static const int _kindTransferCancel = 14;
+  // AuxTransferRejectReason on the desktop wire.
+  static const int _ioError = 4;
+  static const int _cancelled = 5;
 
   static const int _chunkSize = 1160;
   static const int _windowSize = 48;
@@ -376,6 +379,7 @@ class AuxTransferChannel {
   final int _chunkRetransmitMs;
   final int _maxBurst;
   Timer? _pumpTimer;
+  void Function()? pollHostPackets;
   final bool _isHost;
   final bool clipboardOnly;
   int _nextId;
@@ -771,7 +775,14 @@ class AuxTransferChannel {
     clipboardContentChanged?.call(outgoing, phase);
   }
 
-  void withdrawClipboardContent() => _clipboard.clear();
+  void withdrawClipboardContent() {
+    _clipboard.clear();
+    // Release the receiver's slot before announcing a newer copy.
+    for (final tr in _outgoing.values.where((t) => _isClipboard(t.type)).toList()) {
+      _closeOutgoing(tr, false);
+      _sendCancel(tr.id, reason: _cancelled);
+    }
+  }
 
   Future<ClipboardReceipt> _sendContentBody(Uint8List bytes, bool Function() allowed) async {
     final completion = Completer<bool>();
@@ -1166,22 +1177,24 @@ class AuxTransferChannel {
     tr.completion?.complete(success);
   }
 
-  void _abortIncoming(int id, {bool notify = false}) {
+  void _abortIncoming(int id, {bool notify = false, bool cancelled = false}) {
     final inc = _incoming.remove(id);
     if (inc != null && _usesClipboardReceipt(inc.type)) {
       _rememberIncoming(inc, rejected: true);
-      if (_isClipboard(inc.type)) _receiver.endTransfer(id, 'failed');
+      if (_isClipboard(inc.type)) {
+        _receiver.endTransfer(id, cancelled ? 'cancelled' : 'failed');
+      }
     }
     final workspace = inc?.workspace;
     if (workspace != null) unawaited(workspace.abort());
     if (notify) _sendCancel(id);
   }
 
-  void _sendCancel(int id) {
+  void _sendCancel(int id, {int reason = _ioError}) {
     final cancel = ByteData(6)
       ..setUint8(0, _kindTransferCancel)
       ..setUint32(1, id, Endian.little)
-      ..setUint8(5, 4);
+      ..setUint8(5, reason);
     _sendRaw(cancel.buffer.asUint8List());
   }
 
@@ -1286,8 +1299,12 @@ class AuxTransferChannel {
         if (data.length >= 6) {
           final id = ByteData.sublistView(data).getUint32(1, Endian.little);
           final outgoing = _outgoing[id];
-          if (outgoing != null) _closeOutgoing(outgoing, false);
-          _abortIncoming(id);
+          final cancelled = data[5] == _cancelled;
+          if (outgoing != null) {
+            outgoing.superseded = cancelled;
+            _closeOutgoing(outgoing, false);
+          }
+          _abortIncoming(id, cancelled: cancelled);
           if (outgoing != null && outgoing.type == AuxTransferType.fileBatch) {
             _progressCtrl.add(
               AuxTransferProgressEvent(
@@ -1391,9 +1408,15 @@ class AuxTransferChannel {
         return;
       }
     }
-    if (clipboard && !_receiver.beginTransfer(id)) {
-      _sendStartAck(id, false, 4);
-      return;
+    if (clipboard) {
+      if (!_receiver.beginTransfer(id)) {
+        _sendStartAck(id, false, _cancelled);
+        return;
+      }
+      for (final old in _incoming.values.where((t) => _isClipboard(t.type)).toList()) {
+        _abortIncoming(old.id, cancelled: true);
+        _sendCancel(old.id, reason: _cancelled);
+      }
     }
     final inc = _incoming.putIfAbsent(
       id,
@@ -1422,6 +1445,7 @@ class AuxTransferChannel {
     if (tr == null) return;
     tr.lastActivityMs = DateTime.now().millisecondsSinceEpoch;
     if (!accepted) {
+      tr.superseded = data[6] == _cancelled;
       _closeOutgoing(tr, false);
       if (tr.type == AuxTransferType.fileBatch) {
         _progressCtrl.add(
@@ -1835,6 +1859,9 @@ class AuxTransferChannel {
 
   void _pump() {
     if (_disposed) return;
+    // An ACK may already be queued in the native host when the isolate resumes.
+    pollHostPackets?.call();
+    if (_disposed) return;
     final now = DateTime.now().millisecondsSinceEpoch;
     _expireClipboardRanges(now);
     if (_featureConfig != null && now >= _nextConfigSendMs) {
@@ -1907,7 +1934,11 @@ class AuxTransferChannel {
       final tr = _outgoing[id];
       if (tr != null) {
         _closeOutgoing(tr, false);
-        if (tr.source != null) _sendCancel(id);
+        if (_isClipboard(tr.type)) {
+          _sendCancel(id, reason: _cancelled);
+        } else if (tr.source != null) {
+          _sendCancel(id);
+        }
       }
       if (tr?.type != AuxTransferType.fileBatch) continue;
       _progressCtrl.add(
@@ -2150,6 +2181,7 @@ class AuxTransferChannel {
     if (_disposed) return;
     _disposed = true;
     _pumpTimer?.cancel();
+    pollHostPackets = null;
     clipboardContentChanged = null;
     _clipboard.clear();
     final peer = _peerClipboardInfo?.source;
