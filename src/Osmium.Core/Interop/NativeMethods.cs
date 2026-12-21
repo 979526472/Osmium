@@ -941,6 +941,9 @@ public static partial class NativeMethods
     [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
     public static partial void Osmium_ClientSelectInputBackend(IntPtr clientHandle, int backend);
 
+    private static readonly Lazy<IntPtr> EngineModule = new(() =>
+        NativeLibrary.Load(DllName, typeof(NativeMethods).Assembly, null));
+
     public static bool SupportsHidMaestroSelection => HidMaestroSelectionAvailable.Value;
 
     private static readonly Lazy<bool> HidMaestroSelectionAvailable =
@@ -1028,9 +1031,6 @@ public static partial class NativeMethods
     public static partial void Osmium_ToggleClientOverlay();
 
     // These exports use the runtime marshaler for legacy structs, callbacks, or writable strings.
-    private static readonly Lazy<IntPtr> EngineModule = new(() =>
-        NativeLibrary.Load(DllName, typeof(NativeMethods).Assembly, null));
-
     private static T GetEngineExport<T>(string name) where T : Delegate =>
         Marshal.GetDelegateForFunctionPointer<T>(NativeLibrary.GetExport(EngineModule.Value, name));
 
