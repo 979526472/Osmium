@@ -95,6 +95,7 @@ class OsmiumSettings {
     this.precisionDockEnabled = true,
     this.pinchZoomEnabled = true,
     this.autoShowIme = false,
+    this.altCapsLockAsAltTab = false,
     this.enableHaptics = true,
     this.desiredWidth = 1920,
     this.desiredHeight = 1080,
@@ -156,6 +157,7 @@ class OsmiumSettings {
   final bool precisionDockEnabled;
   final bool pinchZoomEnabled;
   final bool autoShowIme;
+  final bool altCapsLockAsAltTab;
   final bool enableHaptics;
   final int desiredWidth;
   final int desiredHeight;
@@ -305,6 +307,7 @@ class OsmiumSettings {
     bool? precisionDockEnabled,
     bool? pinchZoomEnabled,
     bool? autoShowIme,
+    bool? altCapsLockAsAltTab,
     bool? enableHaptics,
     int? desiredWidth,
     int? desiredHeight,
@@ -366,6 +369,8 @@ class OsmiumSettings {
       precisionDockEnabled: precisionDockEnabled ?? this.precisionDockEnabled,
       pinchZoomEnabled: pinchZoomEnabled ?? this.pinchZoomEnabled,
       autoShowIme: autoShowIme ?? this.autoShowIme,
+      altCapsLockAsAltTab:
+          altCapsLockAsAltTab ?? this.altCapsLockAsAltTab,
       enableHaptics: enableHaptics ?? this.enableHaptics,
       desiredWidth: desiredWidth ?? this.desiredWidth,
       desiredHeight: desiredHeight ?? this.desiredHeight,
@@ -432,6 +437,7 @@ class OsmiumSettings {
     'precisionDockEnabled': precisionDockEnabled,
     'pinchZoomEnabled': pinchZoomEnabled,
     'autoShowIme': autoShowIme,
+    'altCapsLockAsAltTab': altCapsLockAsAltTab,
     'enableHaptics': enableHaptics,
     'desiredWidth': desiredWidth,
     'desiredHeight': desiredHeight,
@@ -589,6 +595,7 @@ class OsmiumSettings {
       precisionDockEnabled: json['precisionDockEnabled'] != false,
       pinchZoomEnabled: json['pinchZoomEnabled'] != false,
       autoShowIme: json['autoShowIme'] == true,
+      altCapsLockAsAltTab: json['altCapsLockAsAltTab'] == true,
       enableHaptics: json['enableHaptics'] != false,
       desiredWidth: (json['desiredWidth'] as num?)?.toInt() ?? 1920,
       desiredHeight: (json['desiredHeight'] as num?)?.toInt() ?? 1080,

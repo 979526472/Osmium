@@ -3501,6 +3501,11 @@ class RemoteSessionController extends ChangeNotifier {
     );
   }
 
+  static bool _isPhysicalAlt(WinKeySpec key) =>
+      key.vk == WinKeys.lAlt.vk ||
+      key.vk == WinKeys.rAlt.vk ||
+      key.vk == WinKeys.alt.vk;
+
   void _releasePhysicalKeys() {
     for (final key in _pressedPhysicalKeys.values.toSet()) {
       sendKey(key, false);
@@ -3516,11 +3521,18 @@ class RemoteSessionController extends ChangeNotifier {
   void sendPhysicalKey(Object identity, WinKeySpec key, bool isDown) {
     if (isDown) {
       if (!_physicalKeyboardActive || _viewOnly || _sessionHandle == null) return;
-      _pressedPhysicalKeys[identity] = key;
-      sendKey(key, true);
+      final resolved = _pressedPhysicalKeys[identity] ??
+          (_settings.altCapsLockAsAltTab &&
+                  key.vk == WinKeys.capsLock.vk &&
+                  _pressedPhysicalKeys.values.any(_isPhysicalAlt)
+              ? WinKeys.tab
+              : key);
+      _pressedPhysicalKeys[identity] = resolved;
+      sendKey(resolved, true);
     } else {
       final pressed = _pressedPhysicalKeys.remove(identity);
-      if (pressed != null && !_pressedPhysicalKeys.containsValue(pressed)) {
+      if (pressed != null &&
+          !_pressedPhysicalKeys.values.any((k) => k.vk == pressed.vk)) {
         sendKey(pressed, false);
       }
     }

@@ -816,6 +816,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get physicalKeyboardAccessibilityUnavailable => '无法打开系统无障碍设置';
 
   @override
+  String get altCapsLockAsAltTab => 'Alt+CapsLock映射为Alt+Tab';
+
+  @override
+  String get altCapsLockAsAltTabHint =>
+      '使用实体键盘时将Alt+CapsLock作为远程Alt+Tab发送，绕过系统对Alt+Tab的拦截。';
+
+  @override
   String get captureExternalMouse => '外接鼠标捕获';
 
   @override

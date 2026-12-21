@@ -832,6 +832,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Could not open Accessibility settings';
 
   @override
+  String get altCapsLockAsAltTab => 'Map Alt+CapsLock to Alt+Tab';
+
+  @override
+  String get altCapsLockAsAltTabHint =>
+      'Send Alt+CapsLock as remote Alt+Tab on a physical keyboard when the system intercepts Alt+Tab.';
+
+  @override
   String get captureExternalMouse => 'Capture external mouse';
 
   @override
