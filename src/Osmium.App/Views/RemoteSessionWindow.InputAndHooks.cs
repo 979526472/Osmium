@@ -213,7 +213,7 @@ public sealed partial class RemoteSessionWindow : Window
             if (IsSessionWindowForeground(out IntPtr fg) && fg == _hwnd)
             {
                 _isWindowFocused = true;
-                if (_mouseMode == 0) ApplyRemoteCursorShapeToSurface();
+                if (UsesLocalCursor) ApplyRemoteCursorShapeToSurface();
             }
             else if (_mouseMode != 0)
                 return;

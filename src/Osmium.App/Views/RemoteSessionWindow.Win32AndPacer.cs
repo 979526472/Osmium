@@ -405,11 +405,6 @@ public sealed partial class RemoteSessionWindow : Window
         _winUiBlankCursor = null;
         foreach (var cur in _remoteInputCursors.Values) cur.Dispose();
         _remoteInputCursors.Clear();
-        IntPtr revCursor = Interlocked.Exchange(ref _reverseArrowHCursor, IntPtr.Zero);
-        if (revCursor != IntPtr.Zero)
-        {
-            Win32CursorHelper.DestroyCursorHandle(revCursor);
-        }
         _mousePacerWake.Dispose();
 
         IntPtr handle = Interlocked.Exchange(ref _clientHandle, IntPtr.Zero);

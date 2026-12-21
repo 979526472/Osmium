@@ -478,7 +478,8 @@ namespace
         int32_t mouseMode = 0;
         bool hideHostCursorInHostMode = true;
         bool hideHostCursorOnSecureDesktop = false;
-        std::atomic<uint64_t> cursorImageReceived{UINT64_MAX};
+        uint64_t cursorImageReceived = 0;
+        int32_t cursorImageMode = -1;
         bool refreshControllerCursor = false;
         SmartMouseStatus smartMouse;
         SmartMouseInput smartMouseInput;
@@ -1471,9 +1472,6 @@ namespace
         int maxX = -1;
         int minY = 0;
         int maxY = -1;
-        int visibleCount = 0;
-        double cx = 0.0;
-        double cy = 0.0;
         std::vector<uint8_t> visible;
     };
 
@@ -1554,10 +1552,6 @@ namespace
                 out.minY = h;
                 out.maxX = -1;
                 out.maxY = -1;
-                out.visibleCount = 0;
-                double sumX = 0.0;
-                double sumY = 0.0;
-
                 for (int y = 0; y < h; ++y)
                 {
                     for (int x = 0; x < w; ++x)
@@ -1579,18 +1573,9 @@ namespace
                             out.maxX = std::max(out.maxX, x);
                             out.minY = std::min(out.minY, y);
                             out.maxY = std::max(out.maxY, y);
-                            ++out.visibleCount;
-                            sumX += x;
-                            sumY += y;
+                            ok = true;
                         }
                     }
-                }
-
-                if (out.visibleCount > 0)
-                {
-                    out.cx = sumX / static_cast<double>(out.visibleCount);
-                    out.cy = sumY / static_cast<double>(out.visibleCount);
-                    ok = true;
                 }
             }
 
@@ -1606,7 +1591,7 @@ namespace
         return ok;
     }
 
-    double ComputeCursorBoxIoU(const HostCursorSilhouette& a, const HostCursorSilhouette& b, bool flipB)
+    double ComputeCursorBoxIoU(const HostCursorSilhouette& a, const HostCursorSilhouette& b)
     {
         const int aBw = a.maxX - a.minX + 1;
         const int aBh = a.maxY - a.minY + 1;
@@ -1624,8 +1609,7 @@ namespace
             for (int gx = 0; gx < kGrid; ++gx)
             {
                 const int ax = a.minX + (gx * aBw) / kGrid;
-                const int bxOff = flipB ? (bBw - 1 - (gx * bBw) / kGrid) : ((gx * bBw) / kGrid);
-                const int bx = b.minX + bxOff;
+                const int bx = b.minX + (gx * bBw) / kGrid;
                 const bool va = a.visible[static_cast<size_t>(ay) * a.w + ax] != 0;
                 const bool vb = b.visible[static_cast<size_t>(by) * b.w + bx] != 0;
                 if (va && vb) ++inter;
@@ -1635,115 +1619,18 @@ namespace
         return uni > 0 ? static_cast<double>(inter) / static_cast<double>(uni) : 0.0;
     }
 
-    bool IsReverseArrowSilhouette(const HostCursorSilhouette& c, const HostCursorSilhouette& stdArrow)
-    {
-        const int aBw = stdArrow.maxX - stdArrow.minX + 1;
-        const int aBh = stdArrow.maxY - stdArrow.minY + 1;
-        const int cBw = c.maxX - c.minX + 1;
-        const int cBh = c.maxY - c.minY + 1;
-        if (aBw < 6 || aBh < 8 || cBw < 6 || cBh < 8) return false;
-
-        // Only match against standard right-handed (top-left tip) system arrow.
-        const double aRelX = static_cast<double>(stdArrow.hotX - stdArrow.minX) / std::max(1, aBw - 1);
-        const double aRelY = static_cast<double>(stdArrow.hotY - stdArrow.minY) / std::max(1, aBh - 1);
-        if (aRelX >= 0.45 || aRelY >= 0.35) return false;
-
-        const double cRelX = static_cast<double>(c.hotX - c.minX) / std::max(1, cBw - 1);
-        const double cRelY = static_cast<double>(c.hotY - c.minY) / std::max(1, cBh - 1);
-        const double centroidRelX = (c.cx - c.minX) / std::max(1, cBw - 1);
-        const double centroidRelY = (c.cy - c.minY) / std::max(1, cBh - 1);
-
-        // Reverse arrow has hotspot near top-right with body extending down and left.
-        if (cRelX < 0.70 || cRelX > 1.15 || cRelY < -0.15 || cRelY > 0.28) return false;
-        if (centroidRelX > 0.72 || centroidRelX > cRelX - 0.14 || centroidRelY < 0.28) return false;
-
-        const double aspect = static_cast<double>(cBw) / static_cast<double>(cBh);
-        if (aspect < 0.32 || aspect > 1.35) return false;
-
-        // Verify a narrow top-right tip widening below (rejects flat boxes/badges).
-        const int topBandEnd = c.minY + std::max(2, cBh / 5);
-        double topSumX = 0.0;
-        int topCount = 0;
-        int topRows = 0;
-        int topSpanSum = 0;
-        int maxRowSpan = 0;
-        for (int y = c.minY; y <= c.maxY; ++y)
-        {
-            int rowMin = c.w;
-            int rowMax = -1;
-            for (int x = c.minX; x <= c.maxX; ++x)
-            {
-                if (c.visible[static_cast<size_t>(y) * c.w + x])
-                {
-                    rowMin = std::min(rowMin, x);
-                    rowMax = std::max(rowMax, x);
-                    if (y < topBandEnd)
-                    {
-                        topSumX += x;
-                        ++topCount;
-                    }
-                }
-            }
-            if (rowMax >= rowMin)
-            {
-                const int span = rowMax - rowMin + 1;
-                maxRowSpan = std::max(maxRowSpan, span);
-                if (y < topBandEnd)
-                {
-                    topSpanSum += span;
-                    ++topRows;
-                }
-            }
-        }
-        if (topCount == 0 || topRows == 0 || maxRowSpan < 5) return false;
-        const double topMeanRelX = ((topSumX / topCount) - c.minX) / std::max(1, cBw - 1);
-        const double topAvgSpan = static_cast<double>(topSpanSum) / static_cast<double>(topRows);
-        if (topMeanRelX < 0.60 || topAvgSpan > 0.62 * static_cast<double>(maxRowSpan)) return false;
-
-        const double iouMirror = ComputeCursorBoxIoU(c, stdArrow, true);
-        const double iouNormal = ComputeCursorBoxIoU(c, stdArrow, false);
-        return (iouMirror >= 0.48) && (iouMirror > iouNormal + 0.12);
-    }
-
     HCURSOR QueryCurrentCursor()
     {
         CURSORINFO ci{sizeof(CURSORINFO)};
         return GetCursorInfo(&ci) && (ci.flags & CURSOR_SHOWING) && !(ci.flags & CURSOR_SUPPRESSED) ? ci.hCursor : nullptr;
     }
 
-    uint16_t QueryHostStandardCursorId(HCURSOR cursor)
+    // Only peers without bitmap support need approximate matches for private copies.
+    uint16_t LegacyCursorShapeId(HCURSOR handle)
     {
-        if (!cursor) return proto::kCursorShapeHidden;
-
-        static constexpr uint16_t kStdCursorIds[] = {
-            proto::kCursorShapeArrow, // 32512 IDC_ARROW
-            32513,                    // IDC_IBEAM
-            32514,                    // IDC_WAIT
-            32515,                    // IDC_CROSS
-            32516,                    // IDC_UPARROW
-            32642,                    // IDC_SIZENWSE
-            32643,                    // IDC_SIZENESW
-            32644,                    // IDC_SIZEWE
-            32645,                    // IDC_SIZENS
-            32646,                    // IDC_SIZEALL
-            32648,                    // IDC_NO
-            32649,                    // IDC_HAND
-            32650,                    // IDC_APPSTARTING
-            32651,                    // IDC_HELP
-            proto::kCursorShapePin,   // 32671 IDC_PIN
-            proto::kCursorShapePerson // 32672 IDC_PERSON
-        };
-
-        HCURSOR hStdArrow = nullptr;
-        for (const uint16_t id : kStdCursorIds)
-        {
-            HCURSOR hStd = LoadCursorW(nullptr, MAKEINTRESOURCEW(id));
-            if (id == proto::kCursorShapeArrow) hStdArrow = hStd;
-            if (hStd && cursor == hStd)
-            {
-                return id;
-            }
-        }
+        if (auto id = cursor::SystemShapeId(handle)) return *id;
+        const HCURSOR hStdArrow = LoadCursorW(nullptr, IDC_ARROW);
+        using cursor::kStdCursorIds;
 
         struct CustomCursorCacheEntry
         {
@@ -1770,7 +1657,7 @@ namespace
         const uint64_t nowMs = GetTickCount64();
         for (const auto& e : s_CustomCache)
         {
-            if (e.handle == cursor &&
+            if (e.handle == handle &&
                 e.stdArrow == hStdArrow &&
                 (nowMs - e.cachedAtMs) < 5000ULL)
             {
@@ -1780,7 +1667,7 @@ namespace
 
         uint16_t classified = proto::kCursorShapeArrow;
         HostCursorSilhouette cand{};
-        if (ExtractHostCursorSilhouette(cursor, cand))
+        if (ExtractHostCursorSilhouette(handle, cand))
         {
             // Lazily refresh standard cursor silhouettes whenever handles change or cache ages out.
             const bool stdStale = (s_StdSilhouettesRefreshedAtMs == 0) ||
@@ -1797,44 +1684,37 @@ namespace
             }
             if (stdStale) s_StdSilhouettesRefreshedAtMs = nowMs;
 
-            if (s_StdSilhouettes[0].valid && IsReverseArrowSilhouette(cand, s_StdSilhouettes[0].sil))
-            {
-                classified = proto::kCursorShapeReverseArrow;
-            }
-            else
-            {
-                // Also recognize private/copied clones of standard cursors (e.g. CopyCursor / non-shared LoadImage).
-                const int cBw = cand.maxX - cand.minX + 1;
-                const int cBh = cand.maxY - cand.minY + 1;
-                const double cRelX = static_cast<double>(cand.hotX - cand.minX) / std::max(1, cBw - 1);
-                const double cRelY = static_cast<double>(cand.hotY - cand.minY) / std::max(1, cBh - 1);
-                const double cAspect = static_cast<double>(cBw) / std::max(1, cBh);
+            // Also recognize private/copied clones of standard cursors (e.g. CopyCursor / non-shared LoadImage).
+            const int cBw = cand.maxX - cand.minX + 1;
+            const int cBh = cand.maxY - cand.minY + 1;
+            const double cRelX = static_cast<double>(cand.hotX - cand.minX) / std::max(1, cBw - 1);
+            const double cRelY = static_cast<double>(cand.hotY - cand.minY) / std::max(1, cBh - 1);
+            const double cAspect = static_cast<double>(cBw) / std::max(1, cBh);
 
-                double bestIoU = 0.88;
-                for (const auto& stdItem : s_StdSilhouettes)
+            double bestIoU = 0.88;
+            for (const auto& stdItem : s_StdSilhouettes)
+            {
+                if (!stdItem.valid) continue;
+                const int sBw = stdItem.sil.maxX - stdItem.sil.minX + 1;
+                const int sBh = stdItem.sil.maxY - stdItem.sil.minY + 1;
+                const double sRelX = static_cast<double>(stdItem.sil.hotX - stdItem.sil.minX) / std::max(1, sBw - 1);
+                const double sRelY = static_cast<double>(stdItem.sil.hotY - stdItem.sil.minY) / std::max(1, sBh - 1);
+                const double sAspect = static_cast<double>(sBw) / std::max(1, sBh);
+                const double aspectRatio = cAspect / std::max(1e-6, sAspect);
+
+                if (std::abs(cRelX - sRelX) > 0.15 || std::abs(cRelY - sRelY) > 0.15) continue;
+                if (aspectRatio < 0.75 || aspectRatio > 1.33) continue;
+
+                const double iou = ComputeCursorBoxIoU(cand, stdItem.sil);
+                if (iou >= bestIoU)
                 {
-                    if (!stdItem.valid) continue;
-                    const int sBw = stdItem.sil.maxX - stdItem.sil.minX + 1;
-                    const int sBh = stdItem.sil.maxY - stdItem.sil.minY + 1;
-                    const double sRelX = static_cast<double>(stdItem.sil.hotX - stdItem.sil.minX) / std::max(1, sBw - 1);
-                    const double sRelY = static_cast<double>(stdItem.sil.hotY - stdItem.sil.minY) / std::max(1, sBh - 1);
-                    const double sAspect = static_cast<double>(sBw) / std::max(1, sBh);
-                    const double aspectRatio = cAspect / std::max(1e-6, sAspect);
-
-                    if (std::abs(cRelX - sRelX) > 0.15 || std::abs(cRelY - sRelY) > 0.15) continue;
-                    if (aspectRatio < 0.75 || aspectRatio > 1.33) continue;
-
-                    const double iou = ComputeCursorBoxIoU(cand, stdItem.sil, false);
-                    if (iou >= bestIoU)
-                    {
-                        bestIoU = iou;
-                        classified = stdItem.id;
-                    }
+                    bestIoU = iou;
+                    classified = stdItem.id;
                 }
             }
         }
 
-        s_CustomCache[s_CustomCacheNext] = {cursor, hStdArrow, nowMs, classified};
+        s_CustomCache[s_CustomCacheNext] = {handle, hStdArrow, nowMs, classified};
         s_CustomCacheNext = (s_CustomCacheNext + 1) % std::size(s_CustomCache);
         return classified;
     }
@@ -3310,8 +3190,10 @@ namespace
         uint64_t lastStatsMs = NowMillis();
         uint64_t lastMonitorTickMs = 0;
         uint64_t lastCursorShapePollMs = 0;
-        uint64_t cursorPollMs = 33;
+        uint64_t cursorPollMs = 0;
         int32_t lastSentCursorShapeId = -1;
+        int lastCursorPath = -1;
+        uint64_t lastCursorLogMs = 0;
         cursor::ImageSender cursorImages;
         uint64_t lastEncodedPacketMs = NowMillis();
         uint64_t lastEncoderRecoverMs = 0;
@@ -4111,44 +3993,6 @@ namespace
                 }
             }
 
-            if (nowMs - lastCursorShapePollMs >= cursorPollMs && ctx->transport && ctx->transport->IsConnected())
-            {
-                lastCursorShapePollMs = nowMs;
-                const HCURSOR cursor = QueryCurrentCursor();
-                const uint16_t shapeId = QueryHostStandardCursorId(cursor);
-                const uint64_t receivedRevision = ctx->cursorImageReceived.load(std::memory_order_relaxed);
-                bool sendCursorImage = false;
-                if (receivedRevision != UINT64_MAX)
-                {
-                    std::lock_guard<std::mutex> lock(ctx->cfgMutex);
-                    sendCursorImage = ctx->mouseMode == 0 && !ctx->isExtendedDisplay &&
-                        !ctx->sessionLocked && !ctx->secureDesktopActive && !ShouldCaptureHostCursor(ctx);
-                    if (sendCursorImage && ctx->refreshControllerCursor)
-                    {
-                        cursorImages.Deactivate();
-                        ctx->refreshControllerCursor = false;
-                    }
-                }
-                cursorPollMs = sendCursorImage ? 8ULL : 33ULL;
-                if (sendCursorImage)
-                {
-                    lastSentCursorShapeId = -1;
-                    cursorImages.Update(*ctx->transport, nowMs, cursor, ctx->capture.GetCursorShape(cursor), shapeId,
-                                        receivedRevision);
-                }
-                else
-                {
-                    cursorImages.Deactivate();
-                    if (shapeId != lastSentCursorShapeId)
-                    {
-                        proto::HostCursorShapePayload cp{};
-                        cp.shapeId = shapeId;
-                        if (ctx->transport->SendEncrypted(proto::AppPacketType::HostCursorShape, &cp, sizeof(cp)))
-                            lastSentCursorShapeId = shapeId;
-                    }
-                }
-            }
-
             const bool privacyActive = ctx->privacyScreen.IsActive();
             bool mirrorVisible = false;
             if (mirror && mirror->Active())
@@ -4200,6 +4044,64 @@ namespace
             const auto captureEndUs = NowMicros();
             ctx->videoLoopProgress.Set("frame", captureEndUs / 1000);
             captureTiming.Record(captureEndUs - captureStartUs);
+            // Sample after acquisition so GetCursorInfo and the most recent DXGI
+            // shape describe the same hover, including pointer-only updates.
+            const auto cursorNowMs = captureEndUs / 1000;
+            if (cursorNowMs - lastCursorShapePollMs >= cursorPollMs && ctx->transport && ctx->transport->IsConnected())
+            {
+                lastCursorShapePollMs = cursorNowMs;
+                int32_t mode;
+                bool sendCursorImage;
+                bool inVideo;
+                SmartMouseMode smartMode;
+                uint64_t receivedRevision;
+                {
+                    std::lock_guard<std::mutex> lock(ctx->cfgMutex);
+                    mode = ctx->mouseMode;
+                    receivedRevision = ctx->cursorImageReceived;
+                    inVideo = ShouldCaptureHostCursor(ctx);
+                    smartMode = ctx->smartMouse.mode;
+                    sendCursorImage = cursor::UsesLocalCursor(mode) && ctx->cursorImageMode == mode &&
+                        ctx->config.allowInputControl && !ctx->isExtendedDisplay && !ctx->desktopPairActive.load() &&
+                        !ctx->sessionLocked && !ctx->secureDesktopActive && !ctx->capture.OnSecureDesktop() &&
+                        !inVideo;
+                    if (sendCursorImage && ctx->refreshControllerCursor)
+                    {
+                        cursorImages.Deactivate();
+                        ctx->refreshControllerCursor = false;
+                    }
+                }
+                cursorPollMs = sendCursorImage ? 0ULL : 33ULL;
+                const HCURSOR handle = QueryCurrentCursor();
+                const int path = inVideo ? 0 : (sendCursorImage ? (handle ? 1 : 2) : 3);
+                const int state = (mode * 3 + static_cast<int>(smartMode)) * 4 + path;
+                if (state != lastCursorPath && (lastCursorPath < 0 || cursorNowMs - lastCursorLogMs >= 500))
+                {
+                    OSM_LOG_INFO("Host cursor mode=%d smart=%d path=%s", mode, static_cast<int>(smartMode),
+                                 inVideo ? "video" : (sendCursorImage ? (handle ? "separate" : "hidden") : "shape"));
+                    lastCursorPath = state;
+                    lastCursorLogMs = cursorNowMs;
+                }
+                if (sendCursorImage)
+                {
+                    lastSentCursorShapeId = -1;
+                    cursorImages.Update(*ctx->transport, cursorNowMs, handle, ctx->capture.GetCursorShape(handle),
+                                        receivedRevision, mode);
+                }
+                else
+                {
+                    cursorImages.Deactivate();
+                    const uint16_t shapeId = LegacyCursorShapeId(handle);
+                    if (shapeId != lastSentCursorShapeId)
+                    {
+                        proto::HostCursorShapePayload cp{};
+                        cp.shapeId = shapeId;
+                        if (ctx->transport->SendEncrypted(proto::AppPacketType::HostCursorShape, &cp, sizeof(cp)))
+                            lastSentCursorShapeId = shapeId;
+                    }
+                }
+            }
+
             const auto capturedGeneration = pipelineGeneration;
             if (!finishEncoding()) return;
             handoffTiming.Record(priorHandoffUs + NowMicros() - captureEndUs);
@@ -4979,7 +4881,12 @@ namespace
                          plain.size() == sizeof(proto::ClientCursorImageStatePayload))
                 {
                     const auto* state = reinterpret_cast<const proto::ClientCursorImageStatePayload*>(plain.data());
-                    ctx->cursorImageReceived.store(state->receivedRevision, std::memory_order_relaxed);
+                    std::lock_guard lock(ctx->cfgMutex);
+                    if (cursor::UsesLocalCursor(ctx->mouseMode) && state->hdr.flags == cursor::ModeFlag(ctx->mouseMode))
+                    {
+                        ctx->cursorImageMode = ctx->mouseMode;
+                        ctx->cursorImageReceived = state->receivedRevision;
+                    }
                 }
                 else if (type == proto::AppPacketType::ControlMouseMode && plain.size() >= sizeof(
                     proto::ControlMouseModePayload))
@@ -4996,7 +4903,7 @@ namespace
                             ++ctx->smartMouseGeneration;
                         }
                         ctx->mouseMode = mode;
-                        if (mode == 0) ctx->refreshControllerCursor = true;
+                        if (cursor::UsesLocalCursor(mode)) ctx->refreshControllerCursor = true;
                         ctx->hideHostCursorInHostMode = (p->hideHostCursor != proto::kHideHostCursorOff);
                         ctx->hideHostCursorOnSecureDesktop = (p->hideHostCursor == proto::kHideHostCursorAlways);
                         ApplyHostMouseModeLocked(ctx);
@@ -5890,6 +5797,8 @@ namespace
         bool hasPendingCursorShape = false;
         int32_t pendingCursorShape = 32512;
         OsmiumClientCursorShapeCallback cursorShapeCallback = nullptr;
+        // Status JSON can still describe the previous mode while a switch is in flight.
+        std::atomic<int32_t> requestedMouseMode{0};
         std::atomic<bool> acceptsCursorImages{false};
         std::optional<cursor::Image> pendingCursorImage;
         OsmiumClientCursorImageCallback cursorImageCallback = nullptr;
@@ -5900,6 +5809,16 @@ namespace
         std::thread renderThread;
         std::thread callbackThread;
     };
+
+    void SendCursorImageState(EmbeddedClientContext* ctx, uint64_t revision)
+    {
+        const int32_t mode = ctx->requestedMouseMode.load();
+        if (!ctx->transport || !ctx->acceptsCursorImages.load() || !cursor::UsesLocalCursor(mode)) return;
+        proto::ClientCursorImageStatePayload state{};
+        state.hdr.flags = cursor::ModeFlag(mode);
+        state.receivedRevision = revision;
+        ctx->transport->SendEncrypted(proto::AppPacketType::ClientCursorImageState, &state, sizeof(state));
+    }
 
     // Hosts refresh status every two seconds. Expire both unconfirmed and lost routes.
     constexpr uint64_t kMicStatusTimeoutMs = 10000;
@@ -6234,13 +6153,7 @@ namespace
                 }
                 ping.timestampUs = NowMicros();
                 ctx->transport->SendEncrypted(proto::AppPacketType::Ping, &ping, sizeof(ping));
-                if (ctx->acceptsCursorImages.load(std::memory_order_relaxed) &&
-                    ctx->mouseMode.load(std::memory_order_relaxed) == 0)
-                {
-                    proto::ClientCursorImageStatePayload state{};
-                    state.receivedRevision = cursorImages.GetReceivedRevision();
-                    ctx->transport->SendEncrypted(proto::AppPacketType::ClientCursorImageState, &state, sizeof(state));
-                }
+                SendCursorImageState(ctx, cursorImages.GetReceivedRevision());
             }
 
             if (!ctx->audioTransport.load(std::memory_order_acquire) &&
@@ -6450,10 +6363,9 @@ namespace
                     ctx->callbackCv.notify_one();
                 }
                 else if (type == proto::AppPacketType::HostCursorImage &&
-                         ctx->acceptsCursorImages.load(std::memory_order_relaxed) &&
-                         ctx->mouseMode.load(std::memory_order_relaxed) == 0)
+                         ctx->acceptsCursorImages.load())
                 {
-                    if (auto image = cursorImages.Receive(plain))
+                    if (auto image = cursorImages.Receive(plain, ctx->requestedMouseMode.load()))
                     {
                         {
                             std::lock_guard<std::mutex> lock(ctx->callbackMutex);
@@ -6461,15 +6373,12 @@ namespace
                             ctx->pendingCursorImage = std::move(image);
                         }
                         ctx->callbackCv.notify_one();
-                        proto::ClientCursorImageStatePayload state{};
-                        state.receivedRevision = cursorImages.GetReceivedRevision();
-                        ctx->transport->SendEncrypted(proto::AppPacketType::ClientCursorImageState, &state, sizeof(state));
+                        SendCursorImageState(ctx, cursorImages.GetReceivedRevision());
                     }
                 }
                 else if (type == proto::AppPacketType::HostCursorShape &&
                     plain.size() >= sizeof(proto::HostCursorShapePayload) &&
-                    (ctx->mouseMode.load(std::memory_order_relaxed) != 0 ||
-                     !ctx->acceptsCursorImages.load(std::memory_order_relaxed) || cursorImages.GetReceivedRevision() == 0))
+                    (!ctx->acceptsCursorImages.load() || !cursorImages.HasImageFor(ctx->requestedMouseMode.load())))
                 {
                     const auto* cp = reinterpret_cast<const proto::HostCursorShapePayload*>(plain.data());
                     bool shouldNotify = false;
@@ -8675,6 +8584,7 @@ static int32_t StartEmbeddedClient(
     ctx->config.localMicDeviceId = nullptr;
     ctx->config.preferredDecoderGpuId = nullptr;
     if (callbacks) ctx->callbacks = *callbacks;
+    ctx->requestedMouseMode.store(config->mouseMode);
     ctx->mouseMode.store(config->mouseMode);
     ctx->enableHdr.store(0);
     ctx->enableYuv444.store(config->enableYuv444);
@@ -9003,12 +8913,14 @@ OSMIUM_API void Osmium_ClientSetMouseMode(void* clientHandle, int32_t mouseMode,
 {
     if (!clientHandle) return;
     auto* ctx = static_cast<EmbeddedClientContext*>(clientHandle);
+    ctx->requestedMouseMode.store(mouseMode);
     ctx->mouseMode.store(mouseMode);
     if (!ctx->transport) return;
     proto::ControlMouseModePayload pkt{};
     pkt.mouseMode = mouseMode;
     pkt.hideHostCursor = hideHostCursor;
     SendMustExecuteAction(ctx, proto::AppPacketType::ControlMouseMode, &pkt, sizeof(pkt));
+    SendCursorImageState(ctx, 0);
 }
 
 OSMIUM_API void Osmium_ClientSetCursorShapeCallback(void* clientHandle, OsmiumClientCursorShapeCallback cb)
@@ -9041,11 +8953,7 @@ OSMIUM_API void Osmium_ClientSetCursorImageCallback(void* clientHandle, OsmiumCl
         if (!cb) ctx->pendingCursorImage.reset();
         ctx->acceptsCursorImages.store(cb != nullptr, std::memory_order_release);
     }
-    if (cb && ctx->transport && ctx->mouseMode.load(std::memory_order_relaxed) == 0)
-    {
-        proto::ClientCursorImageStatePayload state{};
-        ctx->transport->SendEncrypted(proto::AppPacketType::ClientCursorImageState, &state, sizeof(state));
-    }
+    if (cb) SendCursorImageState(ctx, 0);
 }
 
 OSMIUM_API void Osmium_ClientSetVirtualAudio(

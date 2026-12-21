@@ -142,7 +142,16 @@ namespace osmium
         void ReleaseGdiBitmap();
         bool CaptureViaGdi(CapturedFrame& outFrame, bool captureCursor, bool requireSecure = false);
         bool CaptureSecureDesktop(CapturedFrame& outFrame, bool captureCursor);
-        void OverlayCursor(CapturedFrame& frame);
+        struct CursorOverlay
+        {
+            int x = 0;
+            int y = 0;
+            HCURSOR handle = nullptr;
+            uint64_t shape = 0;
+            bool operator==(const CursorOverlay&) const = default;
+        };
+        void OverlayCursor(CapturedFrame& frame, CursorOverlay& overlay);
+        CursorOverlay m_LastOverlay;
         bool EnsureHdrTonemapPipeline(UINT width, UINT height, DXGI_FORMAT srcFmt, DXGI_FORMAT dstFmt);
         bool IsHdrCaptureFormat(DXGI_FORMAT format) const;
         bool ConvertAcquiredTexture(ID3D11Texture2D* srcTex, const D3D11_TEXTURE2D_DESC& srcDesc, bool outputPqHdr,

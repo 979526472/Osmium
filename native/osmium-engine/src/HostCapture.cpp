@@ -715,6 +715,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
         m_DxgiPointerShapeGen = 0;
         m_DxgiPointerShapeBytes = 0;
         m_DxgiPointerHandle = nullptr;
+        m_LastOverlay = {};
         m_DxgiPointerRawBuf.clear();
         m_DxgiPointerBlack.clear();
         m_DxgiPointerWhite.clear();
@@ -1437,6 +1438,8 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
         if (!OpenDuplication(m_CaptureOutput.Get(), false)) return false;
         m_HasLastFrame = m_HasTonemapSource = false;
         m_DxgiPointerSeen = m_DxgiPointerVisible = m_DxgiPointerHasShape = false;
+        m_DxgiPointerShapeBytes = 0;
+        m_DxgiPointerHandle = nullptr;
         m_Yuv420.readbackPending = m_Yuv420.readbackHasUnflushed = false;
         m_HdrReadbackQueuedUs = 0;
         m_InitialHdrTimeouts = m_TimeoutsSinceFrame = 0;
@@ -2199,7 +2202,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
             changed = true;
         }
 
-        if (!changed) return true;
+        if (!changed) return false;
 
         if (!BlitYuv420()) return false;
         if (!keepOnGpu)
@@ -2212,8 +2215,8 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
             {
                 return false;
             }
-            ++m_LastFrameRevision;
         }
+        ++m_LastFrameRevision;
         return true;
     }
 
@@ -2607,7 +2610,6 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
         auto copyCachedFrame = [&](bool updated)
         {
             if (m_GdiBitmap) ReleaseGdiBitmap();
-            if (!updated) ++m_DiagCachedFrames;
             if (m_MissingFrameSinceMs && m_HasLastFrame)
             {
                 OSM_LOG_INFO("%s first frame recovered after %llums (generation=%llu, retries=%u)",
@@ -2616,9 +2618,16 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
                 m_MissingFrameSinceMs = m_NextFrameRetryMs = 0;
                 m_FrameRetries = 0;
             }
+            // A cached desktop can still have a new cursor. Propagate that change
+            // to the encoder even when WGC/DXGI reported no new desktop pixels.
             if (m_LastFrameIsYuv420 && !updated)
             {
-                RefreshCachedYuv420Cursor(m_LastFrameInGpu, captureCursor);
+                updated = RefreshCachedYuv420Cursor(m_LastFrameInGpu, captureCursor);
+                if (!updated && FlushPendingYuv420Readback())
+                {
+                    ++m_LastFrameRevision;
+                    updated = true;
+                }
             }
             const uint64_t revision = (captureCursor && !m_LastFrameIsYuv420) ? 0 : m_LastFrameRevision;
             if (m_LastFrameInGpu)
@@ -2633,11 +2642,15 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
             outFrame.height = m_LastFrameHeight;
             outFrame.stride = m_LastFrameIsYuv420 ? m_Yuv420.RowBytes() : m_LastFrameWidth * 4;
             outFrame.pixelRevision = revision;
-            outFrame.updated = updated;
             outFrame.isHdr10Pq = m_LastFrameIsHdr10Pq;
             outFrame.isYuv420 = m_LastFrameIsYuv420;
             if (newHdrFrame && outFrame.isHdr10Pq && !outFrame.isYuv420) outFrame.captureTimeUs = hdrCaptureUs;
-            if (captureCursor && !m_LastFrameIsYuv420) OverlayCursor(outFrame);
+            CursorOverlay overlay{};
+            if (captureCursor && !m_LastFrameIsYuv420) OverlayCursor(outFrame, overlay);
+            outFrame.updated = updated || overlay != m_LastOverlay;
+            m_LastOverlay = overlay;
+            if (outFrame.updated) m_TimeoutsSinceFrame = 0;
+            else ++m_DiagCachedFrames;
             return true;
         };
 
@@ -2667,6 +2680,9 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
             const int steps = std::min<int>(static_cast<int>(m_TimeoutsSinceFrame), 3);
             waitMs = std::max(waitMs, std::min(33, std::max(waitMs, 4) << steps));
         }
+        // Before the first DXGI pointer event we poll GDI for cursor motion.
+        if (captureCursor && !m_DxgiPointerSeen && hasUsableCache())
+            waitMs = std::min(waitMs, std::max(initialWaitMs - 2, 1));
         if (newHdrFrame || m_MonitorCapture.Active()) waitMs = 0;
         else if (!m_HasLastFrame && m_MissingFrameSinceMs) waitMs = std::min(waitMs, 2);
         m_DiagLastWaitMs = waitMs;
@@ -2740,27 +2756,10 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
             if (frameInfo.LastPresentTime.QuadPart == 0 && hasUsableCache() && m_ConsecutiveDuplFailures == 0)
             {
                 ++m_DiagPointerOnly;
-                // [PATCH] DWM 的 pointer-only 更新（桌面内容没变、只有光标位置/形状变了）。
-                // 开着光标捕获时，光标位置变了就是用户可见的画面变化：刷进缓存并标记为 updated。
-                if (captureCursor || newHdrFrame)
+                if (captureCursor || newHdrFrame || (m_LastFrameIsYuv420 && m_Yuv420.hasDrawnCursor))
                 {
                     m_TimeoutsSinceFrame = 0;
-                    if (m_LastFrameIsYuv420)
-                    {
-                        RefreshCachedYuv420Cursor(m_LastFrameInGpu, captureCursor);
-                        ++m_LastFrameRevision;
-                    }
-                    return copyCachedFrame(true);
-                }
-
-                // If host cursor capture was just disabled while a cursor was still drawn on the cached frame,
-                // erase it immediately and emit an updated frame so the stale cursor does not linger.
-                if (m_LastFrameIsYuv420 && m_Yuv420.hasDrawnCursor)
-                {
-                    m_TimeoutsSinceFrame = 0;
-                    RefreshCachedYuv420Cursor(m_LastFrameInGpu, false);
-                    ++m_LastFrameRevision;
-                    return copyCachedFrame(true);
+                    return copyCachedFrame(newHdrFrame);
                 }
 
                 // Flush any pipelined NV12 tail frame instead of holding it behind pointer-only events.
@@ -2777,6 +2776,10 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
                 // and keep waiting within the current timeout budget for a real desktop pixel Present.
                 desktopRes.Reset();
                 ReleaseDuplicationFrame();
+                // Deliver a shape change immediately. Draining more positions
+                // can otherwise swallow a brief hover over a resize boundary.
+                if (frameInfo.PointerShapeBufferSize != 0)
+                    return copyCachedFrame(false);
                 ++pointerOnlyDrains;
                 continue;
             }
@@ -2820,24 +2823,11 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
         {
             if (hasUsableCache())
             {
-                if (FlushPendingYuv420Readback())
-                {
-                    ++m_LastFrameRevision;
-                    m_TimeoutsSinceFrame = 0;
-                    return copyCachedFrame(true);
-                }
                 if (m_LastFrameIsYuv420 && !m_LastFrameInGpu)
                 {
                     // Desktop went idle; reset double-buffered staging so the next discrete UI update
                     // is read immediately instead of waiting behind an old staging slot.
                     m_Yuv420.readbackPending = false;
-                }
-                if (m_LastFrameIsYuv420 && !captureCursor && m_Yuv420.hasDrawnCursor)
-                {
-                    RefreshCachedYuv420Cursor(m_LastFrameInGpu, false);
-                    ++m_LastFrameRevision;
-                    m_TimeoutsSinceFrame = 0;
-                    return copyCachedFrame(true);
                 }
             }
 
@@ -3298,7 +3288,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
         return true;
     }
 
-    void HostCapture::OverlayCursor(CapturedFrame& frame)
+    void HostCapture::OverlayCursor(CapturedFrame& frame, CursorOverlay& overlay)
     {
         auto pqToSrgbChan = [](double v) -> uint8_t
         {
@@ -3348,6 +3338,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
             const int drawY = m_DxgiPointerY;
             const int curW = m_DxgiPointerW;
             const int curH = m_DxgiPointerH;
+            overlay = {drawX, drawY, m_DxgiPointerHandle, m_DxgiPointerShapeGen};
             const double whiteNits = std::max(1.0f, m_SdrWhiteScale) * 80.0;
 
             auto blendChan = [](uint8_t dst, uint8_t b, uint8_t w) -> uint8_t
@@ -3430,6 +3421,7 @@ float2 Chroma(float4 pos : SV_POSITION) : SV_TARGET {
 
         if (!EnsureCursorScratch(std::max(curW, curH))) return;
         const UINT aniStep = ResolveGdiAniStep(ci.hCursor, curW, curH, NowMillis());
+        overlay = {drawX, drawY, ci.hCursor, aniStep};
         HDC hMem = m_CursorBlackDc;
         uint32_t* pixels = m_CursorBlackBits;
         const int stride = m_CursorScratchSize;

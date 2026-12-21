@@ -572,7 +572,6 @@ namespace osmium::proto
     constexpr uint16_t kCursorShapeArrow = 32512;
     constexpr uint16_t kCursorShapePin = 32671;
     constexpr uint16_t kCursorShapePerson = 32672;
-    constexpr uint16_t kCursorShapeReverseArrow = 32700;
 
     struct HostCursorShapePayload
     {
@@ -585,6 +584,9 @@ namespace osmium::proto
     constexpr size_t kCursorImageChunkBytes = 1024;
     constexpr uint8_t kCursorImageHasColor = 0x01;
     constexpr uint8_t kCursorImageCompressed = 0x02;
+    // Set on both the state request and its image chunks. Unflagged peers only
+    // support bitmap cursors in controller mode, even after a mode switch.
+    constexpr uint8_t kCursorImageSmartMode = 0x04;
 
     struct HostCursorImageHeader
     {
