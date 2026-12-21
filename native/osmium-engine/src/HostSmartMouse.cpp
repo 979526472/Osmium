@@ -18,23 +18,6 @@ namespace osmium
             return std::abs(a.x - b.x) <= radius && std::abs(a.y - b.y) <= radius;
         }
 
-        SmartMouseConfinement ReadConfinement(RECT display, RECT foreground)
-        {
-            RECT clip{};
-            RECT visible{};
-            const LONG x = GetSystemMetrics(SM_XVIRTUALSCREEN);
-            const LONG y = GetSystemMetrics(SM_YVIRTUALSCREEN);
-            const RECT desktop{x, y, x + GetSystemMetrics(SM_CXVIRTUALSCREEN),
-                y + GetSystemMetrics(SM_CYVIRTUALSCREEN)};
-            if (!GetClipCursor(&clip) || EqualRect(&clip, &desktop) ||
-                !IntersectRect(&visible, &clip, &display) || !EqualRect(&visible, &clip) ||
-                !IntersectRect(&visible, &clip, &foreground))
-                return SmartMouseConfinement::None;
-
-            return clip.right - clip.left <= kPointClipSize && clip.bottom - clip.top <= kPointClipSize
-                ? SmartMouseConfinement::Point : SmartMouseConfinement::Area;
-        }
-
         SmartMouseObservation Observe(RECT display, const SmartMouseInput& input, uint64_t nowMs)
         {
             SmartMouseObservation observation{};
@@ -70,7 +53,9 @@ namespace osmium
                 GUI_SYSTEMMENUMODE | GUI_INMOVESIZE)) != 0 ||
                 (gui.hwndCaret && gui.hwndFocus &&
                     (gui.hwndCaret == gui.hwndFocus || IsChild(gui.hwndFocus, gui.hwndCaret)));
-            observation.confinement = ReadConfinement(display, window);
+            RECT clip{};
+            if (GetClipCursor(&clip))
+                observation.confinement = HostSmartMouse::ClassifyClip(display, window, clip);
 
             RECT client{};
             if (GetClientRect(foreground, &client))
@@ -95,6 +80,19 @@ namespace osmium
             }
             return observation;
         }
+    }
+
+    SmartMouseConfinement HostSmartMouse::ClassifyClip(RECT display, RECT foreground, RECT clip)
+    {
+        RECT visible{};
+        // Absolute input already spans exactly the captured display. A clip
+        // covering it cannot displace the cursor, even on multi-monitor hosts.
+        if (!IntersectRect(&visible, &clip, &display) || EqualRect(&visible, &display) ||
+            !EqualRect(&visible, &clip) || !IntersectRect(&visible, &clip, &foreground))
+            return SmartMouseConfinement::None;
+
+        return clip.right - clip.left <= kPointClipSize && clip.bottom - clip.top <= kPointClipSize
+            ? SmartMouseConfinement::Point : SmartMouseConfinement::Area;
     }
 
     void HostSmartMouse::Reset()
