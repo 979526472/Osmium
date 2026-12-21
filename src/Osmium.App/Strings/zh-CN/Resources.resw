@@ -61,6 +61,7 @@
   <data name="Nav_ControlledDeviceBadge" xml:space="preserve"><value>被控中</value></data>
   <data name="Status_Online" xml:space="preserve"><value>在线</value></data>
   <data name="Status_Offline" xml:space="preserve"><value>离线</value></data>
+  <data name="Status_Controlling" xml:space="preserve"><value>控制中</value></data>
   <data name="Status_Streaming" xml:space="preserve"><value>被控中</value></data>
   <data name="Home_MenuGoAssist" xml:space="preserve"><value>打开远程协助</value></data>
   <data name="Home_MenuReconnect" xml:space="preserve"><value>重新连接设备</value></data>

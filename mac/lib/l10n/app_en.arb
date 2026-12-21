@@ -314,6 +314,7 @@
   "constantFrameRateHint": "Send frames at the target rate even when the screen is unchanged.",
   "contactingTheHost": "Contacting the host",
   "continueLabel": "Continue",
+  "controlling": "Controlling",
   "controlCenter": "Control Center",
   "controlPartnerDevice": "Control Partner Device",
   "controlThisDevice": "control this device",

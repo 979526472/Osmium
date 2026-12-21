@@ -171,6 +171,9 @@ class OsmiumMacTheme {
   static Color divider(BuildContext context) =>
       isDark(context) ? const Color(0x18FFFFFF) : const Color(0x10000000);
 
+  static Color controllingStatusColor(BuildContext context) =>
+      isDark(context) ? brandDark : brandLight;
+
   static Color controlledStatusColor(BuildContext context) =>
       isDark(context) ? const Color(0xFFFF9090) : danger;
 

@@ -1697,9 +1697,7 @@ public sealed partial class AccountPage : Page
         {
             string normId = DeviceIdentity.NormalizeDeviceId(dev.DeviceId);
             bool isCurrentDevice = string.Equals(normId, localId, StringComparison.Ordinal);
-            string statusText = dev.IsBeingControlled
-                ? LocalizationService.GetString("Status_Streaming")
-                : LocalizationService.GetString(dev.IsOnline ? "Status_Online" : "Status_Offline");
+            string statusText = LocalizationService.GetString(App.DeviceStatusKey(dev));
             string ipText = string.IsNullOrWhiteSpace(dev.LastIp) ? "-" : dev.LastIp;
 
             var card = new Controls.SettingsRowCard

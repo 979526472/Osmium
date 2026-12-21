@@ -64,6 +64,31 @@ public partial class App : Application
         lock (_remoteWindowsLock) return _remoteWindows.Values.ToArray();
     }
 
+    // A signed-in observer sees the same busy flag. Only our live session knows its mode.
+    internal static string? LocalSessionBadge(AccountDeviceDto peer)
+    {
+        if (CurrentApp is not { } app || !peer.IsOnline) return null;
+        string target = DeviceIdentity.NormalizeDeviceId(peer.DeviceId);
+        if (target.Length == 0 || target == Engine.SettingsService.Identity.DeviceId) return null;
+        if (!string.IsNullOrWhiteSpace(peer.ControllerDeviceId) &&
+            DeviceIdentity.NormalizeDeviceId(peer.ControllerDeviceId) != Engine.SettingsService.Identity.DeviceId)
+            return null;
+
+        lock (app._remoteWindowsLock)
+        {
+            foreach (var (sessionId, window) in app._remoteWindows)
+            {
+                if (!string.IsNullOrEmpty(peer.ActiveSessionId) && sessionId != peer.ActiveSessionId) continue;
+                if (window.SessionBadgeFor(target) is { } badge) return badge;
+            }
+        }
+        return null;
+    }
+
+    internal static string DeviceStatusKey(AccountDeviceDto peer) =>
+        LocalSessionBadge(peer) ?? (peer.IsBeingControlled ? "Status_Streaming" :
+            peer.IsOnline ? "Status_Online" : "Status_Offline");
+
     internal bool IsRemoteClipboardWindow(IntPtr window) =>
         window != IntPtr.Zero && GetRemoteWindows().Any(session => session.OwnsClipboardWindow(window));
 

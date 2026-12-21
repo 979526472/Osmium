@@ -1456,9 +1456,7 @@ public sealed partial class SettingsPage : Page
                 ? $"{displayName} - {dev.FormattedDeviceId} - {LocalizationService.GetString("Set_DeviceThisTag")}"
                 : $"{displayName} - {dev.FormattedDeviceId}";
 
-            string statusText = dev.IsBeingControlled
-                ? LocalizationService.GetString("Status_Streaming")
-                : LocalizationService.GetString(dev.IsOnline ? "Status_Online" : "Status_Offline");
+            string statusText = LocalizationService.GetString(App.DeviceStatusKey(dev));
             string ipText = string.IsNullOrWhiteSpace(dev.LastIp) ? "-" : dev.LastIp;
 
             var card = new Controls.SettingsRowCard

@@ -223,6 +223,12 @@ public sealed partial class MainWindow : Window
     private void OnDevicePresenceChanged(SignalingConnectionState state, string message) =>
         DispatcherQueue.TryEnqueue(SyncSameAccountPeerNavItems);
 
+    internal void RefreshControlStatus()
+    {
+        SyncSameAccountPeerNavItems();
+        if (ContentFrame.Content is PeerDevicePage peer) peer.RefreshPeerDeviceState();
+    }
+
     public void SyncSameAccountPeerNavItems()
     {
         if (NavView?.MenuItems == null) return;
@@ -286,7 +292,12 @@ public sealed partial class MainWindow : Window
                 : peer.DeviceName;
             string tooltipText =
                 $"{baseName} - {LocalizationService.GetString(peer.IsOnline ? "Status_Online" : "Status_Offline")}";
-            if (peer.IsBeingControlled)
+            string? localBadge = App.LocalSessionBadge(peer);
+            if (localBadge != null)
+            {
+                tooltipText = $"{baseName} - {LocalizationService.GetString(localBadge)}";
+            }
+            else if (peer.IsBeingControlled)
             {
                 tooltipText = $"{baseName} - {LocalizationService.GetString("Nav_ControlledDeviceBadge")}";
                 bool isSameAccountCtrl = !string.IsNullOrWhiteSpace(peer.ControllerUserId) &&
@@ -308,14 +319,14 @@ public sealed partial class MainWindow : Window
             if (_peerDeviceNavItems.TryGetValue(devId, out var existingItem))
             {
                 if (existingItem.Content is DevicePresenceLabel label)
-                    label.Update(baseName, peer.IsOnline, tagColor: peer.TagColor, isBeingControlled: peer.IsBeingControlled);
+                    label.Update(baseName, peer.IsOnline, tagColor: peer.TagColor, isBeingControlled: peer.IsBeingControlled, localBadge: localBadge);
 
                 ToolTipService.SetToolTip(existingItem, tooltipText);
             }
             else
             {
                 var labelBlock = new DevicePresenceLabel();
-                labelBlock.Update(baseName, peer.IsOnline, tagColor: peer.TagColor, isBeingControlled: peer.IsBeingControlled);
+                labelBlock.Update(baseName, peer.IsOnline, tagColor: peer.TagColor, isBeingControlled: peer.IsBeingControlled, localBadge: localBadge);
 
                 var navItem = new NavigationViewItem
                 {

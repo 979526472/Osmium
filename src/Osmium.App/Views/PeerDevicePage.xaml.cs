@@ -259,7 +259,7 @@ public sealed partial class PeerDevicePage : Page
                string.Equals(dev.ControllerUserId, currentUid, StringComparison.OrdinalIgnoreCase);
     }
 
-    private void RefreshPeerDeviceState()
+    internal void RefreshPeerDeviceState()
     {
         if (!IsLoaded) return;
         var dev = App.Engine.AccountService.FindPeerDevice(_targetDeviceId);
@@ -301,7 +301,8 @@ public sealed partial class PeerDevicePage : Page
         MenuRenameItem.IsEnabled = !hostStreaming;
         FlyoutRenameDevice.IsEnabled = !hostStreaming;
 
-        SetPillState(dev.IsOnline, dev.IsBeingControlled);
+        string? localBadge = App.LocalSessionBadge(dev);
+        SetPillState(dev.IsOnline, dev.IsBeingControlled, localBadge);
 
         var activeExt = App.Engine.Coordinator.FindExtendedDisplayByDevice(_targetDeviceId);
         bool isMobilePeer = !dev.IsComputerDevice;
@@ -328,6 +329,7 @@ public sealed partial class PeerDevicePage : Page
         MenuExtendedDisplayItem.IsEnabled = canToggleExt;
 
         bool isSelfAccount = IsSelfAccountController(dev);
+        bool showControl = dev.IsBeingControlled && localBadge != "Peer_ViewOnlyAction";
         var bannerDisplay = dev.IsBeingControlled ? null : activeExt;
         BannerDisconnectDisplayBtn.Visibility = bannerDisplay != null ? Visibility.Visible : Visibility.Collapsed;
         if (bannerDisplay != null)
@@ -348,7 +350,7 @@ public sealed partial class PeerDevicePage : Page
 
             PeerControllingTitleText.Text = ActivePeerBannerTitle.Text;
         }
-        else if (dev.IsBeingControlled)
+        else if (showControl)
         {
             string who;
             string whom;
@@ -392,7 +394,7 @@ public sealed partial class PeerDevicePage : Page
         }
 
         UpdateDockPowerState(dev);
-        UpdatePeerControllingOverlay(dev.IsBeingControlled);
+        UpdatePeerControllingOverlay(showControl);
         UpdateDockCooldownState();
         _ = UpdateWallpaperAsync();
     }
@@ -502,10 +504,16 @@ public sealed partial class PeerDevicePage : Page
         sb.Begin();
     }
 
-    private void SetPillState(bool online, bool streaming)
+    private void SetPillState(bool online, bool streaming, string? localBadge = null)
     {
         string bgKey, fgKey, textKey;
-        if (streaming)
+        if (localBadge != null)
+        {
+            bgKey = "OsmiumBadgeInfoBg";
+            fgKey = "OsmiumBadgeInfoFg";
+            textKey = localBadge;
+        }
+        else if (streaming)
         {
             bgKey = "OsmiumBadgeDangerBg";
             fgKey = "OsmiumBadgeDangerFg";
