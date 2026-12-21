@@ -753,18 +753,15 @@ class TouchControlLayerState extends State<TouchControlLayer>
       (current.dx + delta.dx).clamp(0.0, 1.0),
       (current.dy + delta.dy).clamp(0.0, 1.0),
     );
-    if (widget.signals.showsControllerCursor.value &&
-        !_input.isMouseButtonHeld(_rightButton)) {
-      _relativeFraction = Offset.zero;
-      _sendPointer(next);
-    } else {
-      final raw = Offset(delta.dx * width, delta.dy * height) + _relativeFraction;
-      final pixels = Offset(raw.dx.roundToDouble(), raw.dy.roundToDouble());
-      _relativeFraction = raw - pixels;
-      _cursorNorm.value = next;
-      if (pixels != Offset.zero) {
-        widget.controller.sendRelativeMouse(pixels.dx, pixels.dy);
-      }
+    // The game look pad must stay relative even when the host cursor is
+    // visible. Absolute coordinates stop producing movement at the edge of
+    // the video frame, which prevents continuous turning.
+    final raw = Offset(delta.dx * width, delta.dy * height) + _relativeFraction;
+    final pixels = Offset(raw.dx.roundToDouble(), raw.dy.roundToDouble());
+    _relativeFraction = raw - pixels;
+    _cursorNorm.value = next;
+    if (pixels != Offset.zero) {
+      widget.controller.sendRelativeMouse(pixels.dx, pixels.dy);
     }
     _keepCursorInView(viewport);
   }
