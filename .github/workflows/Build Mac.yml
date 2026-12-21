@@ -7,6 +7,10 @@ on:
         description: Use an Intel runner when Apple silicon runners are busy
         type: boolean
         default: false
+      upload_appstore:
+        description: Upload signed App Store pkg to App Store Connect
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -19,7 +23,7 @@ jobs:
   package:
     name: Package macOS app
     runs-on: ${{ inputs.use_intel_runner && 'macos-15-intel' || 'macos-15' }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: mac
@@ -61,8 +65,7 @@ jobs:
       - name: Build Release app
         run: flutter build macos --release --no-pub
 
-      - name: Verify and package universal app
-        id: package
+      - name: Verify built universal app
         run: |
           app="build/macos/Build/Products/Release/Osmium.app"
           lipo "$app/Contents/MacOS/Osmium" -verify_arch arm64 x86_64
@@ -71,7 +74,6 @@ jobs:
           codesign --verify --deep --strict "$app"
           codesign -d --entitlements - "$app"
 
-          # Launch through LaunchServices like Finder does; AMFI rejections kill it at exec.
           open -n "$app"
           sleep 15
           if ! pgrep -x Osmium >/dev/null; then
@@ -81,18 +83,193 @@ jobs:
           fi
           pkill -x Osmium || true
 
+      - name: Import signing certificates
+        env:
+          MACOS_APPSTORE_CERT_P12: ${{ secrets.MACOS_APPSTORE_CERT_P12 }}
+          MACOS_APPSTORE_CERT_PWD: ${{ secrets.MACOS_APPSTORE_CERT_PWD }}
+          MACOS_INSTALLER_CERT_P12: ${{ secrets.MACOS_INSTALLER_CERT_P12 }}
+          MACOS_INSTALLER_CERT_PWD: ${{ secrets.MACOS_INSTALLER_CERT_PWD }}
+          MACOS_DIRECT_CERT_P12: ${{ secrets.MACOS_DIRECT_CERT_P12 }}
+          MACOS_DIRECT_CERT_PWD: ${{ secrets.MACOS_DIRECT_CERT_PWD }}
+        run: |
+          set -o pipefail
+          if [ -z "$MACOS_APPSTORE_CERT_P12" ] || [ -z "$MACOS_INSTALLER_CERT_P12" ]; then
+            echo "::error::Missing MACOS_APPSTORE_CERT_P12 or MACOS_INSTALLER_CERT_P12 secret"
+            exit 1
+          fi
+
+          keychain_path="$RUNNER_TEMP/osmium-signing.keychain-db"
+          keychain_pwd="$(openssl rand -hex 24)"
+          echo "SIGNING_KEYCHAIN_PATH=$keychain_path" >> "$GITHUB_ENV"
+
+          security create-keychain -p "$keychain_pwd" "$keychain_path"
+          security set-keychain-settings -lut 21600 "$keychain_path"
+          security unlock-keychain -p "$keychain_pwd" "$keychain_path"
+
+          printf '%s' "$MACOS_APPSTORE_CERT_P12" | base64 --decode > "$RUNNER_TEMP/appstore.p12"
+          security import "$RUNNER_TEMP/appstore.p12" -P "$MACOS_APPSTORE_CERT_PWD" -A -t cert -f pkcs12 -k "$keychain_path"
+
+          printf '%s' "$MACOS_INSTALLER_CERT_P12" | base64 --decode > "$RUNNER_TEMP/installer.p12"
+          security import "$RUNNER_TEMP/installer.p12" -P "$MACOS_INSTALLER_CERT_PWD" -A -t cert -f pkcs12 -k "$keychain_path"
+
+          if [ -n "$MACOS_DIRECT_CERT_P12" ]; then
+            printf '%s' "$MACOS_DIRECT_CERT_P12" | base64 --decode > "$RUNNER_TEMP/direct.p12"
+            security import "$RUNNER_TEMP/direct.p12" -P "$MACOS_DIRECT_CERT_PWD" -A -t cert -f pkcs12 -k "$keychain_path"
+          fi
+
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_pwd" "$keychain_path"
+          security list-keychains -d user -s "$keychain_path"
+          security default-keychain -s "$keychain_path"
+          security find-identity -v "$keychain_path"
+
+      - name: Sign and package App Store PKG and DMG
+        id: package
+        env:
+          MACOS_APPSTORE_SIGNING_IDENTITY: ${{ secrets.MACOS_APPSTORE_SIGNING_IDENTITY }}
+          MACOS_INSTALLER_SIGNING_IDENTITY: ${{ secrets.MACOS_INSTALLER_SIGNING_IDENTITY }}
+          MACOS_PROVISIONING_PROFILE: ${{ secrets.MACOS_PROVISIONING_PROFILE }}
+          MACOS_DIRECT_CERT_P12: ${{ secrets.MACOS_DIRECT_CERT_P12 }}
+          MACOS_DIRECT_SIGNING_IDENTITY: ${{ secrets.MACOS_DIRECT_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PWD: ${{ secrets.APPLE_APP_SPECIFIC_PWD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -o pipefail
+          if [ -z "$MACOS_APPSTORE_SIGNING_IDENTITY" ] || [ -z "$MACOS_INSTALLER_SIGNING_IDENTITY" ] || [ -z "$MACOS_PROVISIONING_PROFILE" ]; then
+            echo "::error::Missing required App Store signing secrets"
+            exit 1
+          fi
+
+          sign_app_bundle() {
+            local target_app="$1"
+            local identity="$2"
+            local entitlements="$3"
+
+            if [ -d "$target_app/Contents/Frameworks" ]; then
+              find "$target_app/Contents/Frameworks" -type f \( -name "*.dylib" -o -name "*.so" \) -print0 | while IFS= read -r -d '' f; do
+                codesign --force --options runtime --timestamp --sign "$identity" "$f"
+              done
+              find "$target_app/Contents/Frameworks" -depth -type d -name "*.framework" -print0 | while IFS= read -r -d '' fw; do
+                codesign --force --options runtime --timestamp --sign "$identity" "$fw"
+              done
+            fi
+
+            if [ -d "$target_app/Contents/PlugIns" ]; then
+              find "$target_app/Contents/PlugIns" -depth -type d \( -name "*.appex" -o -name "*.bundle" \) -print0 | while IFS= read -r -d '' p; do
+                codesign --force --options runtime --timestamp --sign "$identity" "$p"
+              done
+            fi
+
+            if [ -d "$target_app/Contents/XPCServices" ]; then
+              find "$target_app/Contents/XPCServices" -depth -type d -name "*.xpc" -print0 | while IFS= read -r -d '' x; do
+                codesign --force --options runtime --timestamp --sign "$identity" "$x"
+              done
+            fi
+
+            if [ -d "$target_app/Contents/Library/LoginItems" ]; then
+              find "$target_app/Contents/Library/LoginItems" -depth -type d -name "*.app" -print0 | while IFS= read -r -d '' li; do
+                codesign --force --options runtime --timestamp --sign "$identity" "$li"
+              done
+            fi
+
+            codesign --force --options runtime --timestamp --entitlements "$entitlements" --sign "$identity" "$target_app"
+          }
+
+          app="build/macos/Build/Products/Release/Osmium.app"
           version=$(awk '$1 == "version:" {print $2; exit}' pubspec.yaml)
           package="Osmium-macOS-v${version}-${GITHUB_SHA:0:7}"
-          mkdir -p "$RUNNER_TEMP/osmium-image" "$RUNNER_TEMP/osmium-artifacts"
-          ditto "$app" "$RUNNER_TEMP/osmium-image/Osmium.app"
+
+          rm -rf "$RUNNER_TEMP/osmium-appstore" "$RUNNER_TEMP/osmium-image" "$RUNNER_TEMP/osmium-artifacts"
+          mkdir -p "$RUNNER_TEMP/osmium-appstore" "$RUNNER_TEMP/osmium-image" "$RUNNER_TEMP/osmium-artifacts"
+
+          appstore_app="$RUNNER_TEMP/osmium-appstore/Osmium.app"
+          ditto "$app" "$appstore_app"
+
+          profile_path="$appstore_app/Contents/embedded.provisionprofile"
+          printf '%s' "$MACOS_PROVISIONING_PROFILE" | base64 --decode > "$profile_path"
+          security cms -D -i "$profile_path" -o "$RUNNER_TEMP/profile.plist"
+
+          app_id=$(/usr/libexec/PlistBuddy -c "Print :Entitlements:com.apple.application-identifier" "$RUNNER_TEMP/profile.plist" 2>/dev/null || true)
+          if [ -z "$app_id" ]; then
+            echo "::error::Provisioning profile is missing com.apple.application-identifier"
+            exit 1
+          fi
+          team_id=$(/usr/libexec/PlistBuddy -c "Print :Entitlements:com.apple.developer.team-identifier" "$RUNNER_TEMP/profile.plist" 2>/dev/null || printf '%s' "$APPLE_TEAM_ID")
+
+          appstore_entitlements="$RUNNER_TEMP/appstore.entitlements"
+          if [ -f "macos/Runner/Release.entitlements" ]; then
+            cp "macos/Runner/Release.entitlements" "$appstore_entitlements"
+          else
+            printf '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict/></plist>\n' > "$appstore_entitlements"
+          fi
+          /usr/libexec/PlistBuddy -c "Delete :com.apple.security.get-task-allow" "$appstore_entitlements" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Set :com.apple.security.app-sandbox true" "$appstore_entitlements" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :com.apple.security.app-sandbox bool true" "$appstore_entitlements"
+          /usr/libexec/PlistBuddy -c "Set :com.apple.application-identifier $app_id" "$appstore_entitlements" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :com.apple.application-identifier string $app_id" "$appstore_entitlements"
+          /usr/libexec/PlistBuddy -c "Set :com.apple.developer.team-identifier $team_id" "$appstore_entitlements" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :com.apple.developer.team-identifier string $team_id" "$appstore_entitlements"
+
+          sign_app_bundle "$appstore_app" "$MACOS_APPSTORE_SIGNING_IDENTITY" "$appstore_entitlements"
+          codesign --verify --deep --strict --verbose=2 "$appstore_app"
+
+          appstore_pkg="$RUNNER_TEMP/osmium-artifacts/${package}-AppStore.pkg"
+          productbuild --component "$appstore_app" /Applications --sign "$MACOS_INSTALLER_SIGNING_IDENTITY" "$appstore_pkg"
+          pkgutil --check-signature "$appstore_pkg"
+
+          direct_app="$RUNNER_TEMP/osmium-image/Osmium.app"
+          ditto "$app" "$direct_app"
+          if [ -n "$MACOS_DIRECT_CERT_P12" ] && [ -n "$MACOS_DIRECT_SIGNING_IDENTITY" ]; then
+            direct_entitlements="$RUNNER_TEMP/direct.entitlements"
+            if [ -f "macos/Runner/Release.entitlements" ]; then
+              cp "macos/Runner/Release.entitlements" "$direct_entitlements"
+            else
+              printf '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict/></plist>\n' > "$direct_entitlements"
+            fi
+            /usr/libexec/PlistBuddy -c "Delete :com.apple.security.get-task-allow" "$direct_entitlements" 2>/dev/null || true
+
+            sign_app_bundle "$direct_app" "$MACOS_DIRECT_SIGNING_IDENTITY" "$direct_entitlements"
+            codesign --verify --deep --strict --verbose=2 "$direct_app"
+          fi
+
           cp ../LICENSE ../NOTICE "$RUNNER_TEMP/osmium-image/"
           ln -s /Applications "$RUNNER_TEMP/osmium-image/Applications"
-          bash macos/packaging/build_pkg.sh "$app" "$RUNNER_TEMP/osmium-artifacts/$package.pkg" "$version"
+
+          dmg_path="$RUNNER_TEMP/osmium-artifacts/${package}.dmg"
+          hdiutil create -volname Osmium -srcfolder "$RUNNER_TEMP/osmium-image" -ov -format UDZO "$dmg_path"
+          hdiutil verify "$dmg_path"
+
+          if [ -n "$MACOS_DIRECT_CERT_P12" ] && [ -n "$MACOS_DIRECT_SIGNING_IDENTITY" ]; then
+            codesign --force --timestamp --sign "$MACOS_DIRECT_SIGNING_IDENTITY" "$dmg_path"
+            if [ -n "$APPLE_ID" ] && [ -n "$APPLE_APP_SPECIFIC_PWD" ] && [ -n "$APPLE_TEAM_ID" ]; then
+              notary_out=$(xcrun notarytool submit "$dmg_path" --apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PWD" --team-id "$APPLE_TEAM_ID" --wait --output-format json)
+              echo "$notary_out"
+              notary_status=$(printf '%s' "$notary_out" | jq -r '.status')
+              notary_id=$(printf '%s' "$notary_out" | jq -r '.id')
+              if [ "$notary_status" != "Accepted" ]; then
+                xcrun notarytool log "$notary_id" --apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PWD" --team-id "$APPLE_TEAM_ID" || true
+                echo "::error::DMG notarization failed with status $notary_status"
+                exit 1
+              fi
+              xcrun stapler staple "$dmg_path"
+              spctl -a -vvv -t open --context context:primary-signature "$dmg_path"
+            fi
+          fi
+
           cd "$RUNNER_TEMP/osmium-artifacts"
-          hdiutil create -volname Osmium -srcfolder "$RUNNER_TEMP/osmium-image" -format UDZO "$package.dmg"
-          hdiutil verify "$package.dmg"
-          shasum -a 256 "$package.dmg" "$package.pkg" > SHA256SUMS.txt
+          shasum -a 256 "${package}.dmg" "${package}-AppStore.pkg" > SHA256SUMS.txt
           echo "name=$package" >> "$GITHUB_OUTPUT"
+          echo "appstore_pkg=${package}-AppStore.pkg" >> "$GITHUB_OUTPUT"
+
+      - name: Upload to App Store Connect
+        if: ${{ inputs.upload_appstore }}
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PWD: ${{ secrets.APPLE_APP_SPECIFIC_PWD }}
+          APPSTORE_PKG: ${{ steps.package.outputs.appstore_pkg }}
+        run: |
+          if [ -z "$APPLE_ID" ] || [ -z "$APPLE_APP_SPECIFIC_PWD" ]; then
+            echo "::error::Missing APPLE_ID or APPLE_APP_SPECIFIC_PWD secret"
+            exit 1
+          fi
+          xcrun altool --upload-app --type macos --file "$RUNNER_TEMP/osmium-artifacts/$APPSTORE_PKG" --username "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PWD"
 
       - name: Upload macOS packages
         uses: actions/upload-artifact@v4
@@ -101,3 +278,11 @@ jobs:
           path: ${{ runner.temp }}/osmium-artifacts/
           if-no-files-found: error
           compression-level: 0
+
+      - name: Clean up signing assets
+        if: always()
+        run: |
+          if [ -n "${SIGNING_KEYCHAIN_PATH:-}" ]; then
+            security delete-keychain "$SIGNING_KEYCHAIN_PATH" || true
+          fi
+          rm -f "$RUNNER_TEMP/appstore.p12" "$RUNNER_TEMP/installer.p12" "$RUNNER_TEMP/direct.p12" "$RUNNER_TEMP/profile.plist" "$RUNNER_TEMP/appstore.entitlements" "$RUNNER_TEMP/direct.entitlements"
