@@ -11,6 +11,7 @@ namespace Osmium.App.Views;
 
 public sealed partial class RemoteSessionWindow
 {
+    private string _connectionDevice = string.Empty;
     private TextBlock? _connectionHeading;
     private TextBlock? _connectionStage;
     private string _connectionStageLabel = string.Empty;
@@ -27,10 +28,10 @@ public sealed partial class RemoteSessionWindow
 
     internal RemoteSessionWindow(string targetName, string? heading, string? initialStage) : this()
     {
-        string device = string.IsNullOrWhiteSpace(targetName)
+        _connectionDevice = string.IsNullOrWhiteSpace(targetName)
             ? LocalizationService.GetString("Session_DefaultHostTitle")
             : targetName;
-        Title = LocalizationService.Format("Session_WindowTitleFmt", device);
+        Title = LocalizationService.Format("Session_ConnectingTitleFmt", _connectionDevice);
 
         _connectionHeading = new TextBlock
         {
@@ -41,7 +42,7 @@ public sealed partial class RemoteSessionWindow
         };
         var deviceText = new TextBlock
         {
-            Text = LocalizationService.Format("Assist_TargetLabel", device),
+            Text = LocalizationService.Format("Assist_TargetLabel", _connectionDevice),
             Opacity = 0.72,
             TextWrapping = TextWrapping.Wrap
         };
@@ -171,6 +172,7 @@ public sealed partial class RemoteSessionWindow
         _connectionDeadlineMs = null;
         UpdateConnectionCountdown();
         _connectionHeading.Text = LocalizationService.GetString("Assist_ErrorTitle");
+        Title = $"{_connectionDevice} · {_connectionHeading.Text}";
         _connectionStage.IsTextSelectionEnabled = true;
         _connectionProgress.IsActive = false;
         _connectionProgress.Visibility = Visibility.Collapsed;

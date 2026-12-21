@@ -471,17 +471,6 @@ public sealed partial class RemoteSessionWindow : Window
             }
         };
 
-        string hostTitle = string.IsNullOrWhiteSpace(_launchArgs.HostName)
-            ? DeviceIdentity.FormatDeviceId(_launchArgs.TargetDeviceId)
-            : _launchArgs.HostName;
-        Title = LocalizationService.Format("Session_WindowTitleFmt", hostTitle);
-        string chipTitle = !string.IsNullOrWhiteSpace(_launchArgs.TargetDeviceName)
-            ? _launchArgs.TargetDeviceName
-            : hostTitle;
-        RemoteHostTitleText.Text = string.IsNullOrWhiteSpace(chipTitle)
-            ? LocalizationService.GetString("Session_DefaultHostTitle")
-            : chipTitle;
-
         SetSessionWindowIcon(_appWindow);
 
         var pref = App.Engine.SettingsService.Settings.UiTheme;
@@ -590,16 +579,22 @@ public sealed partial class RemoteSessionWindow : Window
         _isUpdatingUi = true;
         try
         {
+            var peer = _launchArgs.TargetDeviceName;
+            if (string.IsNullOrWhiteSpace(peer) && !_launchArgs.IsLan)
+                peer = DeviceIdentity.FormatDeviceId(_launchArgs.TargetDeviceId);
+            if (string.IsNullOrWhiteSpace(peer))
+                peer = LocalizationService.GetString("Session_DefaultHostTitle");
+
             if (IsViewOnly)
             {
-                var peer = string.IsNullOrWhiteSpace(_launchArgs.TargetDeviceName)
-                    ? DeviceIdentity.FormatDeviceId(_launchArgs.TargetDeviceId) : _launchArgs.TargetDeviceName;
-                RemoteHostTitleText.Text = $"{LocalizationService.GetString("Peer_ViewOnlyAction")} · {peer}";
+                string mode = LocalizationService.GetString("Peer_ViewOnlyAction");
+                Title = $"{peer} · {mode}";
+                RemoteHostTitleText.Text = $"{mode} · {peer}";
             }
-            else if (string.IsNullOrWhiteSpace(_launchArgs.HostName) &&
-                     string.IsNullOrWhiteSpace(_launchArgs.TargetDeviceId))
+            else
             {
-                RemoteHostTitleText.Text = LocalizationService.GetString("Session_DefaultHostTitle");
+                Title = peer;
+                RemoteHostTitleText.Text = peer;
             }
 
             if (_pipelineInitFailed)
