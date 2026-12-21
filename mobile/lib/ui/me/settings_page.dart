@@ -380,6 +380,15 @@ class ControlSettingsPage extends ConsumerWidget {
                             ),
                           const MobileDivider(),
                           _SwitchRow(
+                            title: context.l10n.altCapsLockAsAltTab,
+                            subtitle: context.l10n.altCapsLockAsAltTabHint,
+                            value: s.altCapsLockAsAltTab,
+                            onChanged: (v) => update(
+                              s.copyWith(altCapsLockAsAltTab: v),
+                            ),
+                          ),
+                          const MobileDivider(),
+                          _SwitchRow(
                             title: context.l10n.haptics,
                             value: s.enableHaptics,
                             onChanged: (v) =>

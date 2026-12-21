@@ -258,6 +258,8 @@
   "iosPhysicalKeyboardShortcutsHint": "远控画面获得焦点时转发外接键盘输入。iOS保留的系统快捷键由系统处理。",
   "physicalKeyboardShortcutsEnabled": "已开启",
   "physicalKeyboardAccessibilityUnavailable": "无法打开系统无障碍设置",
+  "altCapsLockAsAltTab": "Alt+CapsLock映射为Alt+Tab",
+  "altCapsLockAsAltTabHint": "使用实体键盘时将Alt+CapsLock作为远程Alt+Tab发送，绕过系统对Alt+Tab的拦截。",
   "captureExternalMouse": "外接鼠标捕获",
   "externalMouseSensitivity": "外接鼠标灵敏度",
   "externalScrollSensitivity": "外接滚动灵敏度",
