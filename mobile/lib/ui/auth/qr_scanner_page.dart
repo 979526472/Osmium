@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -34,14 +35,19 @@ class QrScannerPage extends ConsumerStatefulWidget {
 }
 
 class _QrScannerPageState extends ConsumerState<QrScannerPage> {
+  static const _formats = [BarcodeFormat.qrCode];
   late final MobileScannerController _controller = MobileScannerController(
-    formats: const [BarcodeFormat.qrCode],
+    formats: _formats,
     detectionSpeed: DetectionSpeed.normal,
     autoStart: true,
   );
 
   bool _handling = false;
   bool _scanning = false;
+  bool _pickingImage = false;
+
+  bool get _canHandleCode =>
+      mounted && !_handling && ModalRoute.isCurrentOf(context) == true;
 
   @override
   void initState() {
@@ -77,7 +83,7 @@ class _QrScannerPageState extends ConsumerState<QrScannerPage> {
   bool _applyingZoom = false;
 
   bool get _canAdjustCamera =>
-      mounted && !_handling && _controller.value.isRunning;
+      mounted && !_handling && !_pickingImage && _controller.value.isRunning;
 
   @override
   void dispose() {
@@ -125,8 +131,71 @@ class _QrScannerPageState extends ConsumerState<QrScannerPage> {
   }
 
   Future<void> _onDetect(BarcodeCapture capture) async {
-    if (capture.barcodes.isEmpty) return;
+    if (_pickingImage || capture.barcodes.isEmpty) return;
     await _handleCodes(capture.barcodes.map((barcode) => barcode.rawValue));
+  }
+
+  Future<void> _stopCamera() async {
+    if (isHarmonyOS || !_controller.value.isRunning) return;
+    try {
+      await _controller.stop();
+    } on PlatformException {
+      return;
+    }
+  }
+
+  Future<BarcodeCapture?> _readImage() async {
+    final strings = context.l10n;
+    try {
+      final picked = await FilePicker.platform.pickFiles(
+        type: FileType.image,
+        allowCompression: false,
+      );
+      if (!_canHandleCode || picked == null || picked.files.isEmpty) {
+        return null;
+      }
+      final path = picked.files.first.path;
+      if (path == null || path.isEmpty) {
+        _showInvalidNotice(strings.couldnTReadTheSelectedImage);
+        return null;
+      }
+      final capture = await _controller.analyzeImage(path, formats: _formats);
+      if (!_canHandleCode) return null;
+      if (capture == null || capture.barcodes.isEmpty) {
+        _showInvalidNotice(strings.noQrCodeInImage);
+        return null;
+      }
+      return capture;
+    } catch (_) {
+      if (_canHandleCode) {
+        _showInvalidNotice(strings.imageProcessingFailedTryADifferentImage);
+      }
+      return null;
+    }
+  }
+
+  Future<void> _pickImage() async {
+    if (_pickingImage || !_canHandleCode) return;
+    OsmiumHaptics.selection();
+    _noticeTimer?.cancel();
+    setState(() {
+      _pickingImage = true;
+      _invalidNotice = null;
+    });
+    final restartCamera = _controller.value.isRunning;
+    try {
+      if (restartCamera) await _stopCamera();
+      if (!_canHandleCode) return;
+      final capture = await _readImage();
+      if (capture != null) {
+        await _handleCodes(capture.barcodes.map((barcode) => barcode.rawValue));
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _pickingImage = false);
+        if (restartCamera && _canHandleCode) await _controller.start();
+      }
+    }
   }
 
   String get _hint => widget.lanOnly
@@ -136,11 +205,11 @@ class _QrScannerPageState extends ConsumerState<QrScannerPage> {
   void _acceptCode() {
     _handling = true;
     OsmiumHaptics.confirm();
-    if (!isHarmonyOS) unawaited(_controller.stop());
+    unawaited(_stopCamera());
   }
 
   Future<void> _handleCodes(Iterable<String?> values) async {
-    if (_handling || !mounted || ModalRoute.isCurrentOf(context) != true) return;
+    if (!_canHandleCode) return;
     for (final value in values) {
       if (value == null || value.length > 2048) continue;
       final raw = value.trim();
@@ -220,9 +289,14 @@ class _QrScannerPageState extends ConsumerState<QrScannerPage> {
     }
     final media = MediaQuery.of(context);
     final colors = MiuixTheme.of(context).colors;
-    final canAdjustCamera = !kIsWeb &&
+    final supportsImages =
+        !kIsWeb &&
         (defaultTargetPlatform == TargetPlatform.android ||
             defaultTargetPlatform == TargetPlatform.iOS);
+    final canAdjustCamera = supportsImages && !_pickingImage && !_handling;
+    final bottom =
+        media.padding.bottom +
+        (media.orientation == Orientation.landscape ? 12.0 : 32.0);
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -274,8 +348,8 @@ class _QrScannerPageState extends ConsumerState<QrScannerPage> {
           ),
           Positioned(
             top: media.padding.top + 8,
-            left: 12,
-            right: 12,
+            left: media.padding.left + 12,
+            right: media.padding.right + 12,
             child: Row(
               children: [
                 _OverlayIconButton(
@@ -288,6 +362,8 @@ class _QrScannerPageState extends ConsumerState<QrScannerPage> {
                   builder: (context, state, _) {
                     final torchOn = state.torchState == TorchState.on;
                     final available =
+                        state.isRunning &&
+                        !_pickingImage &&
                         state.torchState != TorchState.unavailable;
                     if (!available) return const SizedBox.shrink();
                     return _OverlayIconButton(
@@ -308,7 +384,7 @@ class _QrScannerPageState extends ConsumerState<QrScannerPage> {
           Positioned(
             left: 24,
             right: 24,
-            bottom: media.padding.bottom + 56,
+            bottom: supportsImages ? bottom + 60 : media.padding.bottom + 56,
             child: IgnorePointer(
               child: AnimatedOpacity(
                 opacity: _invalidNotice != null ? 1 : 0,
@@ -336,6 +412,36 @@ class _QrScannerPageState extends ConsumerState<QrScannerPage> {
               ),
             ),
           ),
+          if (supportsImages)
+            Positioned(
+              bottom: bottom,
+              left: media.padding.left + 16,
+              right: media.padding.right + 16,
+              child: Center(
+                child: FilledButton.icon(
+                  onPressed: _pickingImage || _handling ? null : _pickImage,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xE6242428),
+                    disabledBackgroundColor: const Color(0xE6242428),
+                    foregroundColor: Colors.white,
+                    disabledForegroundColor: Colors.white70,
+                    side: const BorderSide(color: Colors.white24),
+                    minimumSize: const Size(0, 48),
+                    padding: const EdgeInsets.symmetric(horizontal: 22),
+                  ),
+                  icon: _pickingImage
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(
+                            color: Colors.white,
+                            strokeWidth: 2,
+                          ),
+                        )
+                      : const Icon(Icons.photo_library_outlined, size: 21),
+                  label: Text(context.l10n.scanFromAlbum),
+                ),
+              ),
+            ),
         ],
       ),
     );

@@ -1138,6 +1138,8 @@
   "offlineDevices": "Offline",
   "lanPairedTab": "Paired. Connect from the LAN tab.",
   "scanQrCode": "Scan QR code",
+  "scanFromAlbum": "Choose from photos",
+  "noQrCodeInImage": "No QR code found in this image",
   "invalidQrCode": "Invalid or unsupported QR code",
   "lanScanPair": "Scan to pair",
   "lanScanHint": "Scan the pairing code on a trusted computer",

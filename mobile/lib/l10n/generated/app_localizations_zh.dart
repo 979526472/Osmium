@@ -3410,6 +3410,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get scanQrCode => '扫一扫';
 
   @override
+  String get scanFromAlbum => '从相册选择';
+
+  @override
+  String get noQrCodeInImage => '图片中未识别到二维码';
+
+  @override
   String get invalidQrCode => '二维码无效或不合法';
 
   @override

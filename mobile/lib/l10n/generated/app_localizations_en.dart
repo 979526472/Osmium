@@ -3547,6 +3547,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get scanQrCode => 'Scan QR code';
 
   @override
+  String get scanFromAlbum => 'Choose from photos';
+
+  @override
+  String get noQrCodeInImage => 'No QR code found in this image';
+
+  @override
   String get invalidQrCode => 'Invalid or unsupported QR code';
 
   @override

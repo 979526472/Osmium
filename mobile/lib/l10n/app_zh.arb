@@ -1137,6 +1137,8 @@
   "offlineDevices": "离线设备",
   "lanPairedTab": "已配对，可在“局域网”中连接",
   "scanQrCode": "扫一扫",
+  "scanFromAlbum": "从相册选择",
+  "noQrCodeInImage": "图片中未识别到二维码",
   "invalidQrCode": "二维码无效或不合法",
   "lanScanPair": "扫码配对",
   "lanScanHint": "扫描可信电脑上的配对二维码",

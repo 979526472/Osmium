@@ -5445,6 +5445,10 @@ abstract class AppLocalizations {
 
   String get scanQrCode;
 
+  String get scanFromAlbum;
+
+  String get noQrCodeInImage;
+
   String get invalidQrCode;
 
   String get lanScanPair;
