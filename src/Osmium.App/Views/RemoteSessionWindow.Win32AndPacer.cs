@@ -66,6 +66,14 @@ public sealed partial class RemoteSessionWindow : Window
         }
     }
 
+    private long MouseSendIntervalTicks(bool captured)
+    {
+        // Relative packets carry motion, not a replaceable position. Keep the
+        // batching window short even on a 30/60 Hz or mostly idle desktop.
+        int hz = captured ? Math.Max(250, _targetMouseSamplingHz) : _targetMouseSamplingHz;
+        return Math.Max(1L, Stopwatch.Frequency / hz);
+    }
+
     private void MousePacerLoop()
     {
         while (!_mousePacerStop)
@@ -94,7 +102,7 @@ public sealed partial class RemoteSessionWindow : Window
                     continue;
                 }
 
-                long minTicks = Math.Max(1L, Stopwatch.Frequency / Math.Max(60, _targetMouseSamplingHz));
+                long minTicks = MouseSendIntervalTicks(_isCursorCaptured);
                 long now = Stopwatch.GetTimestamp();
                 long remaining = (_lastMouseSendTicks + minTicks) - now;
                 if (remaining <= 0)
@@ -143,38 +151,33 @@ public sealed partial class RemoteSessionWindow : Window
         bool captured = _isCursorCaptured;
         ushort bf = rm.ButtonFlags;
         long now = Stopwatch.GetTimestamp();
-        long minTicks = Math.Max(1L, Stopwatch.Frequency / Math.Max(60, _targetMouseSamplingHz));
+        long minTicks = MouseSendIntervalTicks(captured);
 
         if (!captured)
         {
-            if (IsOsdPointerActive) return;
-            if ((rm.LastX != 0 || rm.LastY != 0) && !_pointerInTopBar)
+            // XAML handles presses. Raw releases also cover drags ending
+            // outside the video surface, without moving during a local pan.
+            const ushort upFlags = 0x0002 | 0x0008 | 0x0020 | 0x0080 | 0x0200;
+            ushort releases = (ushort)(bf & upFlags);
+            if (releases == 0 && (IsOsdPointerActive || _isPanningView || _pointerInTopBar ||
+                                  (rm.LastX == 0 && rm.LastY == 0))) return;
+            IntPtr handle;
+            lock (_mousePacerLock)
             {
-                lock (_mousePacerLock)
+                handle = _clientHandle;
+                if (handle == IntPtr.Zero || _isClosed || _remoteSessionEnded) return;
+                if (releases != 0 || now - _lastMouseSendTicks >= minTicks)
                 {
-                    IntPtr handle = _clientHandle;
-                    if (handle == IntPtr.Zero || _isClosed || _remoteSessionEnded) return;
-                    if ((now - _lastMouseSendTicks) >= minTicks)
-                    {
-                        if (TrySampleCurrentCursorNorm(out float nx, out float ny) &&
-                            (Math.Abs(nx - _lastSentNormX) >= 1e-5f || Math.Abs(ny - _lastSentNormY) >= 1e-5f))
-                        {
-                            _lastSentNormX = nx;
-                            _lastSentNormY = ny;
-                            _hasPendingAbsMove = false;
-                            _lastMouseSendTicks = now;
-                            NativeMethods.Osmium_ClientSendMouseMove(handle, 1, nx, ny);
-                        }
-                    }
-                    else
-                    {
-                        _hasPendingAbsMove = true;
-                        _mousePacerWake.Set();
-                    }
+                    if (TrySampleCurrentCursorNorm(out float nx, out float ny))
+                        SendAbsoluteMouseLocked(handle, nx, ny, now, force: releases != 0);
+                }
+                else if (!_hasPendingAbsMove)
+                {
+                    _hasPendingAbsMove = true;
+                    _mousePacerWake.Set();
                 }
             }
-
-            ForwardRawButtonReleases(bf);
+            if (releases != 0) ForwardRawButtons(handle, releases);
             return;
         }
 
@@ -190,18 +193,22 @@ public sealed partial class RemoteSessionWindow : Window
         {
             if (_hasPrevRawAbs)
             {
-                double adx = (rm.LastX - _prevRawAbsX) / 40.0;
-                double ady = (rm.LastY - _prevRawAbsY) / 40.0;
-                if (Math.Abs(adx) >= 0.5 || Math.Abs(ady) >= 0.5)
-                {
-                    dx = adx;
-                    dy = ady;
-                }
+                // Keep sub-count motion in the origin instead of discarding
+                // slow movement or rounding each high-rate report separately.
+                const int unitsPerCount = 40;
+                int stepX = (rm.LastX - _prevRawAbsX) / unitsPerCount;
+                int stepY = (rm.LastY - _prevRawAbsY) / unitsPerCount;
+                _prevRawAbsX += stepX * unitsPerCount;
+                _prevRawAbsY += stepY * unitsPerCount;
+                dx = stepX;
+                dy = stepY;
             }
-
-            _prevRawAbsX = rm.LastX;
-            _prevRawAbsY = rm.LastY;
-            _hasPrevRawAbs = true;
+            else
+            {
+                _prevRawAbsX = rm.LastX;
+                _prevRawAbsY = rm.LastY;
+                _hasPrevRawAbs = true;
+            }
         }
 
         bool hasButtons = (bf & 0x03FF) != 0;
@@ -228,47 +235,22 @@ public sealed partial class RemoteSessionWindow : Window
 
         IntPtr btnHandle = Volatile.Read(ref _clientHandle);
         if (btnHandle == IntPtr.Zero) return;
-        if ((bf & 0x0001) != 0) NativeMethods.Osmium_ClientSendMouseButton(btnHandle, 1, 1);
-        if ((bf & 0x0002) != 0) NativeMethods.Osmium_ClientSendMouseButton(btnHandle, 1, 0);
-        if ((bf & 0x0004) != 0) NativeMethods.Osmium_ClientSendMouseButton(btnHandle, 3, 1);
-        if ((bf & 0x0008) != 0) NativeMethods.Osmium_ClientSendMouseButton(btnHandle, 3, 0);
-        if ((bf & 0x0010) != 0) NativeMethods.Osmium_ClientSendMouseButton(btnHandle, 2, 1);
-        if ((bf & 0x0020) != 0) NativeMethods.Osmium_ClientSendMouseButton(btnHandle, 2, 0);
-        if ((bf & 0x0040) != 0) NativeMethods.Osmium_ClientSendMouseButton(btnHandle, 4, 1);
-        if ((bf & 0x0080) != 0) NativeMethods.Osmium_ClientSendMouseButton(btnHandle, 4, 0);
-        if ((bf & 0x0100) != 0) NativeMethods.Osmium_ClientSendMouseButton(btnHandle, 5, 1);
-        if ((bf & 0x0200) != 0) NativeMethods.Osmium_ClientSendMouseButton(btnHandle, 5, 0);
+        if (hasButtons) ForwardRawButtons(btnHandle, bf);
         if ((bf & 0x0400) != 0) SendMouseWheelInput(0, (short)rm.ButtonData);
         if ((bf & 0x0800) != 0) SendMouseWheelInput((short)rm.ButtonData, 0);
     }
 
-    
-    
-    
-    
-    private void ForwardRawButtonReleases(ushort bf)
+    private static void ForwardRawButtons(IntPtr handle, ushort bf)
     {
-        const ushort upFlags = 0x0002 | 0x0008 | 0x0020 | 0x0080 | 0x0200;
-        if ((bf & upFlags) == 0) return;
-        IntPtr handle = Volatile.Read(ref _clientHandle);
-        if (handle == IntPtr.Zero || _isClosed || _remoteSessionEnded) return;
-
-        lock (_mousePacerLock)
-        {
-            if (TrySampleCurrentCursorNorm(out float nx, out float ny))
-            {
-                _lastSentNormX = nx;
-                _lastSentNormY = ny;
-                _hasPendingAbsMove = false;
-                _lastMouseSendTicks = Stopwatch.GetTimestamp();
-                NativeMethods.Osmium_ClientSendMouseMove(handle, 1, nx, ny);
-            }
-        }
-
+        if ((bf & 0x0001) != 0) NativeMethods.Osmium_ClientSendMouseButton(handle, 1, 1);
         if ((bf & 0x0002) != 0) NativeMethods.Osmium_ClientSendMouseButton(handle, 1, 0);
+        if ((bf & 0x0004) != 0) NativeMethods.Osmium_ClientSendMouseButton(handle, 3, 1);
         if ((bf & 0x0008) != 0) NativeMethods.Osmium_ClientSendMouseButton(handle, 3, 0);
+        if ((bf & 0x0010) != 0) NativeMethods.Osmium_ClientSendMouseButton(handle, 2, 1);
         if ((bf & 0x0020) != 0) NativeMethods.Osmium_ClientSendMouseButton(handle, 2, 0);
+        if ((bf & 0x0040) != 0) NativeMethods.Osmium_ClientSendMouseButton(handle, 4, 1);
         if ((bf & 0x0080) != 0) NativeMethods.Osmium_ClientSendMouseButton(handle, 4, 0);
+        if ((bf & 0x0100) != 0) NativeMethods.Osmium_ClientSendMouseButton(handle, 5, 1);
         if ((bf & 0x0200) != 0) NativeMethods.Osmium_ClientSendMouseButton(handle, 5, 0);
     }
 

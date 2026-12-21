@@ -17,7 +17,7 @@ public sealed partial class RemoteSessionWindow
     private volatile int _viewQuarterTurns;
     private float _viewPanX;
     private float _viewPanY;
-    private bool _isPanningView;
+    private volatile bool _isPanningView;
     private Point _panLastPoint;
     private float _panStartX;
     private float _panStartY;

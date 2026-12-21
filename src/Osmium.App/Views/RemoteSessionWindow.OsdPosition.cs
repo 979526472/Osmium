@@ -111,7 +111,7 @@ public sealed partial class RemoteSessionWindow
 
     private void Osd_PointerExited(object sender, PointerRoutedEventArgs e)
     {
-        if (_hoveredOsd == sender) _hoveredOsd = null;
+        if (ReferenceEquals(_hoveredOsd, sender)) _hoveredOsd = null;
     }
 
     private void Osd_PointerPressed(object sender, PointerRoutedEventArgs e)
@@ -131,7 +131,7 @@ public sealed partial class RemoteSessionWindow
 
     private void Osd_PointerMoved(object sender, PointerRoutedEventArgs e)
     {
-        if (_draggedOsd != sender || e.Pointer.PointerId != _osdDragPointer?.PointerId) return;
+        if (!ReferenceEquals(_draggedOsd, sender) || e.Pointer.PointerId != _osdDragPointer?.PointerId) return;
         e.Handled = true;
         var panel = (CursorLockGrid)sender;
         var point = e.GetCurrentPoint(VideoStageGrid).Position;
@@ -155,13 +155,13 @@ public sealed partial class RemoteSessionWindow
     private void Osd_PointerReleased(object sender, PointerRoutedEventArgs e)
     {
         e.Handled = true;
-        if (_draggedOsd == sender && e.Pointer.PointerId == _osdDragPointer?.PointerId)
+        if (ReferenceEquals(_draggedOsd, sender) && e.Pointer.PointerId == _osdDragPointer?.PointerId)
             FinishOsdDrag();
     }
 
     private void Osd_PointerCanceled(object sender, PointerRoutedEventArgs e)
     {
-        if (_draggedOsd == sender && e.Pointer.PointerId == _osdDragPointer?.PointerId)
+        if (ReferenceEquals(_draggedOsd, sender) && e.Pointer.PointerId == _osdDragPointer?.PointerId)
             FinishOsdDrag(releaseCapture: false);
     }
 

@@ -28,8 +28,7 @@
                                      PointerPressed="VideoInputSurface_PointerPressed"
                                      PointerReleased="VideoInputSurface_PointerReleased"
                                      PointerMoved="VideoInputSurface_PointerMoved"
-                                     PointerWheelChanged="VideoInputSurface_PointerWheelChanged"
-                                     PointerExited="VideoInputSurface_PointerExited" />
+                                     PointerWheelChanged="VideoInputSurface_PointerWheelChanged" />
 
             <Border x:Name="WaitingVideoOverlay"
                     Background="#CC0B0D12"
