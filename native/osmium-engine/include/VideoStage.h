@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <condition_variable>
@@ -99,6 +100,15 @@ namespace osmium::video
         bool m_Busy = false;
         std::thread m_Worker;
     };
+
+    // Bound the cached desktop wait during interaction without changing the
+    // first-frame budget, the fixed-rate policy or the idle backoff.
+    constexpr int CachedFrameWaitMs(int initialMs, bool fixedRate, uint64_t nowMs, uint64_t inputMs)
+    {
+        if (fixedRate) return std::clamp(initialMs / 4, 1, 6);
+        if (!inputMs || (nowMs >= inputMs && nowMs - inputMs >= 150)) return -1;
+        return std::clamp(initialMs / 4, 1, 4);
+    }
 
     struct StageTiming
     {

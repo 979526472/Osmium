@@ -214,6 +214,11 @@ public sealed partial class RemoteSessionWindow : Window
                 return;
         }
 
+        // A queued mouse event can predate the position already sent by raw
+        // input. Sample the live cursor instead. Keep routed coordinates for
+        // pen/touch and for captured drags outside the video surface.
+        if (pt.PointerDeviceType == PointerDeviceType.Mouse && Volatile.Read(ref _rawMouseTarget) == _hwnd &&
+            ScheduleAbsoluteMouseSample()) return;
         if (TryComputeNormalizedVideoCoords(pt.Position, out float cx, out float cy))
             SendAbsoluteMouseImmediate(cx, cy);
     }
@@ -223,11 +228,8 @@ public sealed partial class RemoteSessionWindow : Window
         if (IsViewOnly || _clientHandle == IntPtr.Zero || _isCursorCaptured || _isClosed || _remoteSessionEnded ||
             _openFlyoutCount > 0) return;
         var pt = e.GetCurrentPoint(VideoInputSurface);
-        if (_desktopPairRequested || DisplayTransitionBlocksPointer)
-        {
-            if (!TryComputeNormalizedVideoCoords(pt.Position, out float nx, out float ny)) return;
-            SendAbsoluteMouseImmediate(nx, ny, force: true);
-        }
+        if (!TryComputeNormalizedVideoCoords(pt.Position, out float nx, out float ny)) return;
+        SendAbsoluteMouseImmediate(nx, ny, force: _desktopPairRequested);
         short delta = (short)pt.Properties.MouseWheelDelta;
         if (pt.Properties.IsHorizontalMouseWheel)
         {
@@ -905,6 +907,27 @@ public sealed partial class RemoteSessionWindow : Window
         return TryComputeNormFromClientPx(scr.X, scr.Y, out nx, out ny);
     }
 
+    private bool ScheduleAbsoluteMouseSample()
+    {
+        lock (_mousePacerLock)
+        {
+            IntPtr handle = _clientHandle;
+            if (handle == IntPtr.Zero || _isCursorCaptured || _isClosed || _remoteSessionEnded) return true;
+            long now = Stopwatch.GetTimestamp();
+            if (now - _lastMouseSendTicks >= MouseSendIntervalTicks())
+            {
+                if (!TrySampleCurrentCursorNorm(out float nx, out float ny)) return false;
+                SendAbsoluteMouseLocked(handle, nx, ny, now);
+            }
+            else if (!_hasPendingAbsMove)
+            {
+                _hasPendingAbsMove = true;
+                _mousePacerWake.Set();
+            }
+            return true;
+        }
+    }
+
     private void SendAbsoluteMouseImmediate(float nx, float ny, bool force = false)
     {
         lock (_mousePacerLock)
@@ -917,8 +940,8 @@ public sealed partial class RemoteSessionWindow : Window
 
     private void SendAbsoluteMouseLocked(IntPtr handle, float nx, float ny, long nowTicks, bool force = false)
     {
-        _hasPendingAbsMove = false;
         if (!force && Math.Abs(nx - _lastSentNormX) < 1e-5f && Math.Abs(ny - _lastSentNormY) < 1e-5f) return;
+        _hasPendingAbsMove = false;
         _lastSentNormX = nx;
         _lastSentNormY = ny;
         _lastMouseSendTicks = nowTicks;

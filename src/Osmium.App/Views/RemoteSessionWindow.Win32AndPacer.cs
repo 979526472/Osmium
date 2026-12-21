@@ -66,13 +66,10 @@ public sealed partial class RemoteSessionWindow : Window
         }
     }
 
-    private long MouseSendIntervalTicks(bool captured)
-    {
-        // Relative packets carry motion, not a replaceable position. Keep the
-        // batching window short even on a 30/60 Hz or mostly idle desktop.
-        int hz = captured ? Math.Max(250, _targetMouseSamplingHz) : _targetMouseSamplingHz;
-        return Math.Max(1L, Stopwatch.Frequency / hz);
-    }
+    // Absolute and relative motion both need a short batching window,
+    // including on a low frame rate desktop. Preserve higher configured rates.
+    private long MouseSendIntervalTicks() =>
+        Math.Max(1L, Stopwatch.Frequency / Math.Max(250, _targetMouseSamplingHz));
 
     private void MousePacerLoop()
     {
@@ -102,7 +99,7 @@ public sealed partial class RemoteSessionWindow : Window
                     continue;
                 }
 
-                long minTicks = MouseSendIntervalTicks(_isCursorCaptured);
+                long minTicks = MouseSendIntervalTicks();
                 long now = Stopwatch.GetTimestamp();
                 long remaining = (_lastMouseSendTicks + minTicks) - now;
                 if (remaining <= 0)
@@ -150,9 +147,6 @@ public sealed partial class RemoteSessionWindow : Window
         ref readonly RawMouse rm = ref pkt->Mouse;
         bool captured = _isCursorCaptured;
         ushort bf = rm.ButtonFlags;
-        long now = Stopwatch.GetTimestamp();
-        long minTicks = MouseSendIntervalTicks(captured);
-
         if (!captured)
         {
             // XAML handles presses. Raw releases also cover drags ending
@@ -161,23 +155,17 @@ public sealed partial class RemoteSessionWindow : Window
             ushort releases = (ushort)(bf & upFlags);
             if (releases == 0 && (IsOsdPointerActive || _isPanningView || _pointerInTopBar ||
                                   (rm.LastX == 0 && rm.LastY == 0))) return;
-            IntPtr handle;
-            lock (_mousePacerLock)
+            if (releases == 0)
             {
-                handle = _clientHandle;
-                if (handle == IntPtr.Zero || _isClosed || _remoteSessionEnded) return;
-                if (releases != 0 || now - _lastMouseSendTicks >= minTicks)
-                {
-                    if (TrySampleCurrentCursorNorm(out float nx, out float ny))
-                        SendAbsoluteMouseLocked(handle, nx, ny, now, force: releases != 0);
-                }
-                else if (!_hasPendingAbsMove)
-                {
-                    _hasPendingAbsMove = true;
-                    _mousePacerWake.Set();
-                }
+                ScheduleAbsoluteMouseSample();
+                return;
             }
-            if (releases != 0) ForwardRawButtons(handle, releases);
+
+            IntPtr handle = _clientHandle;
+            if (handle == IntPtr.Zero || _isClosed || _remoteSessionEnded) return;
+            if (TrySampleCurrentCursorNorm(out float nx, out float ny))
+                SendAbsoluteMouseImmediate(nx, ny, force: true);
+            ForwardRawButtons(handle, releases);
             return;
         }
 
@@ -212,6 +200,7 @@ public sealed partial class RemoteSessionWindow : Window
         }
 
         bool hasButtons = (bf & 0x03FF) != 0;
+        bool hasWheel = (bf & 0x0C00) != 0;
         lock (_mousePacerLock)
         {
             IntPtr handle = _clientHandle;
@@ -223,7 +212,8 @@ public sealed partial class RemoteSessionWindow : Window
                 _pendingRelY += dy;
             }
 
-            if (hasButtons || (now - _lastMouseSendTicks) >= minTicks)
+            long now = Stopwatch.GetTimestamp();
+            if (hasButtons || hasWheel || now - _lastMouseSendTicks >= MouseSendIntervalTicks())
             {
                 FlushPendingMouseLocked(handle, now);
             }
@@ -233,6 +223,7 @@ public sealed partial class RemoteSessionWindow : Window
             }
         }
 
+        if (!hasButtons && !hasWheel) return;
         IntPtr btnHandle = Volatile.Read(ref _clientHandle);
         if (btnHandle == IntPtr.Zero) return;
         if (hasButtons) ForwardRawButtons(btnHandle, bf);

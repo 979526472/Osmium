@@ -98,6 +98,9 @@ namespace osmium::proto
     constexpr uint8_t kVideoIdrFlagDecoderFailure = 0x02;
     constexpr uint8_t kVideoIdrFlagHdrPlaybackFailure = 0x04;
     constexpr uint8_t kMouseMotionFlagModeChange = 0x01;
+    // Absolute moves only. hdr.reserved is a wrapping position sequence,
+    // independent of the action sequence used for reliable input.
+    constexpr uint8_t kMouseMotionFlagPositionSeq = 0x02;
     constexpr uint8_t kMouseButtonCount = 8;
     constexpr size_t kKeyboardKeyCount = 1024;
     constexpr size_t kKeyboardStateBytes = kKeyboardKeyCount / 8;

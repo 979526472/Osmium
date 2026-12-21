@@ -29,6 +29,7 @@
 #include "HostInputInjector.h"
 #include "HostTextFocus.h"
 #include "KeyboardInput.h"
+#include "MouseInput.h"
 #include "ClientVideoDecoder.h"
 #include "ClientAudioPlayer.h"
 #include "ClientMicCapture.h"
@@ -3202,6 +3203,8 @@ namespace
         double avgEncodeMs = 0.0;
         video::StageTiming captureTiming, prepareTiming, codecTiming, encodeTiming, handoffTiming;
         video::StageTiming submitTiming, receiveTiming;
+        video::StageTiming activeCaptureTiming;
+        uint32_t activeUpdates = 0;
         uint32_t producedFrames = 0;
         uint32_t missedDeadlines = 0;
         uint32_t freshCaptureCount = 0;
@@ -4033,7 +4036,9 @@ namespace
             // time out just before DWM's VSync Present (e.g. 60Hz = 16.67ms needs >= 19ms).
             const int initialCaptureWaitMs = std::clamp<int>(
                 static_cast<int>((frameIntervalUs + 999ULL) / 1000ULL) + 2, 5, 36);
-            const int cachedFrameWaitMs = fixedFrameRate ? std::clamp(initialCaptureWaitMs / 4, 1, 6) : -1;
+            const int cachedFrameWaitMs = video::CachedFrameWaitMs(initialCaptureWaitMs, fixedFrameRate,
+                                                                  NowMillis(), ctx->injector.LastDesktopInputMs());
+            const bool interactive = !fixedFrameRate && cachedFrameWaitMs >= 0;
 
             const int previousDisplay = ctx->capture.GetDisplayIndex();
             const uint64_t captureStartUs = NowMicros();
@@ -4044,6 +4049,11 @@ namespace
             const auto captureEndUs = NowMicros();
             ctx->videoLoopProgress.Set("frame", captureEndUs / 1000);
             captureTiming.Record(captureEndUs - captureStartUs);
+            if (interactive)
+            {
+                activeCaptureTiming.Record(captureEndUs - captureStartUs);
+                if (captured && capFrame.updated) ++activeUpdates;
+            }
             // Sample after acquisition so GetCursorInfo and the most recent DXGI
             // shape describe the same hover, including pointer-only updates.
             const auto cursorNowMs = captureEndUs / 1000;
@@ -4316,6 +4326,14 @@ namespace
                              encodeTiming.PercentileMs(95), encodeTiming.PercentileMs(99),
                              tx.send.PercentileMs(95), tx.send.PercentileMs(99),
                              submitTiming.MeanMs(), submitTiming.MaxMs(), receiveTiming.MeanMs(), receiveTiming.MaxMs());
+                if (activeCaptureTiming.samples)
+                {
+                    OSM_LOG_INFO("Host interactive capture calls=%u updated=%u avg=%.2f p95=%.2f max=%.2f ms",
+                                 activeCaptureTiming.samples, activeUpdates, activeCaptureTiming.MeanMs(),
+                                 activeCaptureTiming.PercentileMs(95), activeCaptureTiming.MaxMs());
+                    activeCaptureTiming = {};
+                    activeUpdates = 0;
+                }
                 lastTimingMs = nowMs;
                 lastTimingEncodedFrames = encoded;
                 freshCaptureCount = 0;
@@ -4370,8 +4388,13 @@ namespace
             {
                 nextFrameDeadlineUs = afterFrameUs;
             }
-            const auto acquireLeadUs = exclusiveCapture && highRefresh && captured && capFrame.updated
-                ? std::min<uint64_t>(frameIntervalUs / 3, 2000) : 0;
+            // Let DXGI wait for the next desktop update inside the current
+            // frame budget instead of sleeping through it and then waiting.
+            const bool earlyAcquire = interactive && ctx->capture.HasDuplicationFrame();
+            const auto acquireLeadUs = earlyAcquire
+                ? std::min<uint64_t>(frameIntervalUs / 3, cachedFrameWaitMs * 1000ULL)
+                : (exclusiveCapture && highRefresh && captured && capFrame.updated
+                    ? std::min<uint64_t>(frameIntervalUs / 3, 2000) : 0);
             ctx->videoLoopProgress.Set("pace");
             hiResTimer.WaitUntilUs(nextFrameDeadlineUs - acquireLeadUs);
         }
@@ -4427,7 +4450,22 @@ namespace
         RumbleFeedback rumbleFeedback[UsbIpVirtualDevices::kMaxVirtualGamepads]{};
         constexpr uint64_t kInputSyncSilenceReleaseMs = 3000;
         uint64_t lastInputSyncMs = lastPeerRxMs;
-        uint16_t lastMouseMotionEpoch = 0;
+        mouse::MotionBurst mouseMotion;
+        auto applyMotion = [&](const proto::InputMouseMovePayload& move)
+        {
+            ctx->injector.InjectPacket(reinterpret_cast<const uint8_t*>(&move), sizeof(move));
+            if (!move.isAbsolute) return;
+            std::lock_guard<std::mutex> lock(ctx->cfgMutex);
+            if (ctx->mouseMode == 2 && ctx->config.allowInputControl && !ctx->isExtendedDisplay &&
+                ctx->activeDisplayIndex == ctx->captureDisplayIndex.load())
+            {
+                auto& input = ctx->smartMouseInput;
+                ++input.sequence;
+                input.timeMs = NowMillis();
+                input.x = std::clamp(move.xOrDeltaX, 0.0f, 1.0f);
+                input.y = std::clamp(move.yOrDeltaY, 0.0f, 1.0f);
+            }
+        };
         uint64_t lastAudioPosition = 0;
         uint64_t lastDisplayPosition = 0;
         // Partial updates leave omitted fields available to earlier packets. HDR and YUV always travel together.
@@ -4566,6 +4604,7 @@ namespace
                 lastPeerRxMs = nowMs;
                 const auto* appHdr = reinterpret_cast<const proto::AppPacketHeader*>(plain.data());
                 auto type = static_cast<proto::AppPacketType>(plain[0]);
+                if (type != proto::AppPacketType::InputMouseMove) mouseMotion.Flush(applyMotion);
                 if (type == proto::AppPacketType::InputLockPin)
                 {
                     if (plain.size() == sizeof(proto::InputLockPinPayload) && CanUseLockPin(ctx))
@@ -5085,30 +5124,7 @@ namespace
                 }
                 else if (type == proto::AppPacketType::InputMouseMove && plain.size() >= sizeof(proto::InputMouseMovePayload))
                 {
-                    const auto& move = *reinterpret_cast<const proto::InputMouseMovePayload*>(plain.data());
-                    if (move.motionEpoch != 0)
-                    {
-                        const auto distance = static_cast<uint16_t>(move.motionEpoch - lastMouseMotionEpoch);
-                        if (lastMouseMotionEpoch != 0 && distance > 0x7FFF) continue;
-                        lastMouseMotionEpoch = move.motionEpoch;
-                    }
-                    if ((move.motionFlags & proto::kMouseMotionFlagModeChange) ||
-                        !std::isfinite(move.xOrDeltaX) || !std::isfinite(move.yOrDeltaY)) continue;
-
-                    ctx->injector.InjectPacket(plain.data(), plain.size());
-                    if (move.isAbsolute)
-                    {
-                        std::lock_guard<std::mutex> lock(ctx->cfgMutex);
-                        if (ctx->mouseMode == 2 && ctx->config.allowInputControl && !ctx->isExtendedDisplay &&
-                            ctx->activeDisplayIndex == ctx->captureDisplayIndex.load())
-                        {
-                            auto& input = ctx->smartMouseInput;
-                            ++input.sequence;
-                            input.timeMs = NowMillis();
-                            input.x = std::clamp(move.xOrDeltaX, 0.0f, 1.0f);
-                            input.y = std::clamp(move.yOrDeltaY, 0.0f, 1.0f);
-                        }
-                    }
+                    mouseMotion.Push(*reinterpret_cast<const proto::InputMouseMovePayload*>(plain.data()), applyMotion);
                 }
                 else
                 {
@@ -5129,7 +5145,8 @@ namespace
                     }
                 }
             }
-            if (closed) break;
+            if (closed || ctx->stopFlag.load()) break;
+            mouseMotion.Flush(applyMotion);
         }
     }
 
@@ -5734,6 +5751,7 @@ namespace
         float lastAbsMouseY = 0.5f;
         bool mouseMotionAbsolute = true;
         uint16_t mouseMotionEpoch = 1;
+        uint16_t mousePositionSeq = 0;
 
         bool SetMouseMotionMode(bool absolute)
         {
@@ -9102,6 +9120,7 @@ OSMIUM_API void Osmium_ClientSendMouseMove(void* clientHandle, int32_t isAbsolut
     proto::InputMouseMovePayload pkt{};
     pkt.isAbsolute = isAbsolute ? 1 : 0;
     pkt.motionEpoch = ctx->mouseMotionEpoch;
+    if (isAbsolute) mouse::StampPosition(pkt, ++ctx->mousePositionSeq);
     pkt.xOrDeltaX = xOrDeltaX;
     pkt.yOrDeltaY = yOrDeltaY;
     ctx->transport->SendEncrypted(proto::AppPacketType::InputMouseMove, &pkt, sizeof(pkt));
@@ -9149,6 +9168,8 @@ OSMIUM_API void Osmium_ClientSendMouseButton(void* clientHandle, uint8_t button,
         proto::InputMouseMovePayload mv{};
         mv.isAbsolute = 1;
         mv.motionEpoch = ctx->mouseMotionEpoch;
+        // Repeat the last sample for loss protection, not as a new position.
+        mouse::StampPosition(mv, ctx->mousePositionSeq);
         mv.xOrDeltaX = ctx->lastAbsMouseX;
         mv.yOrDeltaY = ctx->lastAbsMouseY;
         ctx->transport->SendEncrypted(proto::AppPacketType::InputMouseMove, &mv, sizeof(mv));
