@@ -783,6 +783,7 @@ final class OsmiumNativePlugin: NSObject, FlutterPlugin {
       })
     case "hostPermissionStatus":
       result([
+        "supported": supportsRemoteHost,
         "screen": hasHostScreenAccess(request: false),
         "input": hasHostInputAccess(request: false),
         "microphone": AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
@@ -800,12 +801,10 @@ final class OsmiumNativePlugin: NSObject, FlutterPlugin {
       // Register the app with TCC before opening the pane. Without an actual
       // request macOS never lists the app, so the user cannot grant it there.
       switch key {
-      case "screen":
-        _ = hasHostScreenAccess(request: true)
-        result(NSWorkspace.shared.open(url))
-      case "input":
-        _ = hasHostInputAccess(request: true)
-        result(NSWorkspace.shared.open(url))
+      case "screen", "input":
+        let hasAccess = key == "screen" ? hasHostScreenAccess(request:) : hasHostInputAccess(request:)
+        let newlyGranted = !hasAccess(false) && hasAccess(true)
+        result(newlyGranted || NSWorkspace.shared.open(url))
       case "microphone":
         if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
           AVCaptureDevice.requestAccess(for: .audio) { granted in
@@ -817,7 +816,7 @@ final class OsmiumNativePlugin: NSObject, FlutterPlugin {
       default: result(false)
       }
     case "hostPermissions":
-      guard #available(macOS 12.3, *) else { result("unsupported"); return }
+      guard supportsRemoteHost else { result("unsupported"); return }
       let request = args["request"] as? Bool ?? false
       let input = args["input"] as? Bool ?? true
       if !hasHostScreenAccess(request: request) {
@@ -1052,17 +1051,22 @@ final class OsmiumNativePlugin: NSObject, FlutterPlugin {
     interceptedKeys.removeAll()
   }
 
+  private var supportsRemoteHost: Bool {
+    if #available(macOS 12.3, *) { return true }
+    return false
+  }
+
   private func hasHostScreenAccess(request: Bool) -> Bool {
-    if CGPreflightScreenCaptureAccess() { return true }
-    guard request else { return false }
-    return CGRequestScreenCaptureAccess() || CGPreflightScreenCaptureAccess()
+    if request { _ = CGRequestScreenCaptureAccess() }
+    return CGPreflightScreenCaptureAccess()
   }
 
   private func hasHostInputAccess(request: Bool) -> Bool {
-    if AXIsProcessTrusted() || CGPreflightPostEventAccess() { return true }
-    guard request else { return false }
-    let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
-    return AXIsProcessTrustedWithOptions(options as CFDictionary) || CGPreflightPostEventAccess()
+    if request {
+      let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
+      _ = AXIsProcessTrustedWithOptions(options as CFDictionary)
+    }
+    return AXIsProcessTrusted() || CGPreflightPostEventAccess()
   }
 
   private func setSystemKeyCapture(_ enabled: Bool) -> Bool {

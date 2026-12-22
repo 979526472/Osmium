@@ -198,12 +198,12 @@ class HostSessionController extends ChangeNotifier {
       : Platform.isLinux
       ? _HostAuthorization.x11
       : _HostAuthorization.unavailable;
-  int? _remainingMacPermissions = 0;
-  bool _macInputMissing = false;
+  ({bool screen, bool input})? _macPermissions;
+  bool _macPermissionReadFailed = false;
   bool _requestingPortal = false;
   ({bool screen, bool input})? _portalPermissions;
   StreamSubscription<void>? _portalPermissionChanges;
-  bool _portalRefreshPending = false;
+  bool _authorizationRefreshPending = false;
   String? _controllerTargetId;
   String _code = '';
   String? _error;
@@ -233,8 +233,17 @@ class HostSessionController extends ChangeNotifier {
   }
 
   bool get inputEnabled => _enabled && _inputEnabled;
-  bool get needsViewConsent => _macInputMissing &&
-      _settings().allowRemoteControl && !_settings().hostViewOnlyApproved;
+  bool get needsMacScreenAccess =>
+      _settings().allowRemoteControl && _macPermissions?.screen == false;
+  bool get needsMacInputAccess =>
+      _settings().allowRemoteControl &&
+      _settings().hostAllowInputControl &&
+      _macPermissions?.input == false;
+  bool get needsViewConsent =>
+      _macPermissions?.screen == true &&
+      _macPermissions?.input == false &&
+      _settings().allowRemoteControl &&
+      !_settings().hostViewOnlyApproved;
 
   bool get enabled => _enabled;
   bool get standaloneFileTransferEnabled {
@@ -260,15 +269,7 @@ class HostSessionController extends ChangeNotifier {
   String? get authorizationPrompt {
     if (!_settings().allowRemoteControl) return null;
     if (_usesSystemSettings) {
-      if (_macInputMissing && _settings().hostAllowInputControl) {
-        return appStrings.allowKeyboardAndMouseControl;
-      }
-      return switch (_remainingMacPermissions) {
-        0 => null,
-        2 => appStrings.authorizeRemoteAccess2PermissionsNeeded,
-        1 => appStrings.authorizeRemoteAccess1PermissionNeeded,
-        _ => appStrings.authorizeRemoteAccess,
-      };
+      return _macPermissionReadFailed ? appStrings.checkRemoteAccessAgain : null;
     }
     if (!_usesWaylandPortal) {
       return _usesLinuxAuthorization && !_enabled && _error != null
@@ -557,8 +558,7 @@ class HostSessionController extends ChangeNotifier {
     if (enabled) {
       await _checkHostAuthorization(
         request: _usesLinuxAuthorization,
-        openSettings: _usesSystemSettings,
-        enabling: true,
+        macPane: _usesSystemSettings ? 'screen' : null,
       );
       return;
     }
@@ -569,7 +569,7 @@ class HostSessionController extends ChangeNotifier {
     if (_usesLinuxAuthorization) {
       await _releaseRemotePermissions();
       _changing = false;
-      if (_portalRefreshPending) {
+      if (_authorizationRefreshPending) {
         await refreshAuthorization();
       } else {
         _changed();
@@ -578,9 +578,22 @@ class HostSessionController extends ChangeNotifier {
   }
 
   Future<void> refreshAuthorization() async {
-    if (_changing || _disposed) return;
+    if (_disposed) return;
+    if (_changing) {
+      if (_usesSystemSettings) _authorizationRefreshPending = true;
+      return;
+    }
+    _authorizationRefreshPending = false;
+    if (_usesSystemSettings) {
+      if (_settings().allowRemoteControl) {
+        await _checkHostAuthorization(request: false);
+      } else {
+        _updateEnabled(false);
+        _changed();
+      }
+      return;
+    }
     _changing = true;
-    _portalRefreshPending = false;
     final status = await _platform.hostPermissionStatus();
     if (_disposed) return;
     switch (status['wayland']) {
@@ -588,23 +601,23 @@ class HostSessionController extends ChangeNotifier {
         _authorization = _HostAuthorization.waylandPortal;
         _portalPermissionChanges ??= _platform.hostPermissionChanges.listen(
           (_) {
-            _portalRefreshPending = true;
+            _authorizationRefreshPending = true;
             unawaited(refreshAuthorization());
           },
           onError: (Object _) {},
         );
-        _portalPermissions = _readPortalPermissions(status) ?? _portalPermissions;
+        _portalPermissions = _readPermissions(status) ?? _portalPermissions;
       case false:
         _authorization = _HostAuthorization.x11;
     }
     _changing = false;
-    if (_portalRefreshPending) {
+    if (_authorizationRefreshPending) {
       await refreshAuthorization();
       return;
     }
     if (!_settings().allowRemoteControl) {
       _updateEnabled(false);
-    } else if (_usesSystemSettings || _authorization == _HostAuthorization.x11) {
+    } else if (_authorization == _HostAuthorization.x11) {
       await _checkHostAuthorization(request: false);
       return;
     } else if (_usesWaylandPortal) {
@@ -615,15 +628,15 @@ class HostSessionController extends ChangeNotifier {
     _changed();
   }
 
-  Future<void> authorizeRemoteAccess() async {
+  Future<void> authorizeRemoteAccess({String? macPane}) async {
     if (!_settings().allowRemoteControl) return;
     await _checkHostAuthorization(
       request: _usesLinuxAuthorization,
-      openSettings: _usesSystemSettings,
+      macPane: macPane,
     );
   }
 
-  ({bool screen, bool input})? _readPortalPermissions(
+  ({bool screen, bool input})? _readPermissions(
     Map<Object?, Object?> status,
   ) {
     final screen = status['screen'];
@@ -642,26 +655,21 @@ class HostSessionController extends ChangeNotifier {
     await _platform.releaseHostPermissions();
   }
 
-  Future<int?> _countMissingMacPermissions(
-    String? permission, {
-    required bool input,
-  }) async {
-    return switch (permission) {
-      'input' => input ? 1 : 0,
-      'screen' when !input => 1,
-      'screen' => switch ((await _platform.hostPermissionStatus())['input']) {
-        true => 1,
-        false => 2,
-        _ => null,
-      },
-      _ => 0,
-    };
+  String? _applyMacPermissions(Map<Object?, Object?> status, bool input) {
+    final supported = status['supported'] != false;
+    final access = supported ? _readPermissions(status) : null;
+    _macPermissions = access;
+    _macPermissionReadFailed = supported && access == null;
+    if (!supported) return 'unsupported';
+    if (access == null) return null;
+    if (!access.screen) return 'screen';
+    if (input && !access.input) return 'input';
+    return 'ready';
   }
 
   Future<void> _checkHostAuthorization({
     required bool request,
-    bool openSettings = false,
-    bool enabling = false,
+    String? macPane,
   }) async {
     if (_changing || _disposed) return;
     _changing = true;
@@ -671,34 +679,32 @@ class HostSessionController extends ChangeNotifier {
     final input = _settings().hostAllowInputControl;
     // A saved default is not consent to start sharing a previously unavailable Mac.
     final needsConsent = _usesSystemSettings && !_settings().hostViewOnlyApproved;
-    final permission = await _platform.hostPermissions(
-      request: request,
-      input: input || needsConsent,
-      remember: request && _settings().hostRememberAuthorization,
-    );
-    if (_disposed) return;
-    if (_usesSystemSettings && permission != null) {
-      _macInputMissing = permission == 'input';
-      _remainingMacPermissions = await _countMissingMacPermissions(
-        permission,
+    final String? permission;
+    var settingsFailed = false;
+    if (_usesSystemSettings) {
+      var status = await _platform.hostPermissionStatus();
+      if (_disposed) return;
+      if (macPane != null &&
+          status['supported'] != false &&
+          status[macPane] == false) {
+        settingsFailed = !await _platform.openHostPermissionSettings(macPane);
+        if (_disposed) return;
+        status = await _platform.hostPermissionStatus();
+        if (_disposed) return;
+        settingsFailed = settingsFailed && status[macPane] == false;
+      }
+      permission = _applyMacPermissions(status, input || needsConsent);
+    } else {
+      permission = await _platform.hostPermissions(
+        request: request,
         input: input,
+        remember: request && _settings().hostRememberAuthorization,
       );
       if (_disposed) return;
     }
-    if (openSettings && (permission == 'screen' || (!enabling && permission == 'input'))) {
-      await _platform.openHostPermissionSettings(permission!);
-      if (_disposed) return;
-    }
-    if (permission == null && _usesSystemSettings) {
-      _changing = false;
-      _updateEnabled(false);
-      _macInputMissing = false;
-      _remainingMacPermissions = null;
-      _error = appStrings.couldNotReadHostPermissionsTryAgain;
-      _changed();
-      return;
-    }
     _error = switch (permission) {
+      null when _usesSystemSettings =>
+        appStrings.couldNotReadHostPermissionsTryAgain,
       'ready' when _engine.isAvailable => null,
       'input' when _usesSystemSettings && _engine.isAvailable => null,
       'screen' => appStrings.screenRecordingSettingsHint,
@@ -717,12 +723,13 @@ class HostSessionController extends ChangeNotifier {
       await _releaseRemotePermissions();
     } else if (_usesWaylandPortal) {
       final status = await _platform.hostPermissionStatus();
-      if (!_disposed) _portalPermissions = _readPortalPermissions(status);
+      if (!_disposed) _portalPermissions = _readPermissions(status);
     }
     if (_disposed) return;
     _requestingPortal = false;
     _changing = false;
-    if (_portalRefreshPending || input != _settings().hostAllowInputControl) {
+    if (_authorizationRefreshPending ||
+        input != _settings().hostAllowInputControl) {
       await refreshAuthorization();
       return;
     }
@@ -733,6 +740,7 @@ class HostSessionController extends ChangeNotifier {
           (!_usesWaylandPortal || _portalReady),
       inputGranted: permission == 'ready',
     );
+    if (settingsFailed) _error = appStrings.couldNotOpenSystemSettings;
     _changed();
   }
 
@@ -1030,22 +1038,16 @@ class HostSessionController extends ChangeNotifier {
         final permission = await _platform.hostPermissions(input: !viewOnly);
         if (permission != 'ready') {
           if (!attempt.active) return;
-          if (_usesSystemSettings && permission == 'input') {
-            _reject(request, 'REMOTE_DISABLED', 'Keyboard and mouse access is unavailable');
+          if (_usesSystemSettings) {
+            final reason = switch (permission) {
+              'input' => 'Keyboard and mouse access is unavailable',
+              null => 'Could not verify Mac host permissions',
+              _ => 'Mac host permissions are missing',
+            };
+            _reject(request, 'REMOTE_DISABLED', reason);
+            _cancelAttempt(attempt, notifyPeer: false);
             await refreshAuthorization();
             return;
-          }
-          if (permission == null && _usesSystemSettings) {
-            debugPrint('macOS remote authorization unavailable for this connection');
-            return _reject(request, 'REMOTE_DISABLED', 'Could not verify Mac host permissions');
-          }
-          if (_usesSystemSettings) {
-            final remaining = await _countMissingMacPermissions(
-              permission,
-              input: !viewOnly,
-            );
-            if (!attempt.active) return;
-            _remainingMacPermissions = remaining;
           }
           _enabled = false;
           refreshHostAccess();

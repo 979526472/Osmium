@@ -214,9 +214,10 @@ jobs:
           productbuild --component "$appstore_app" /Applications --sign "$MACOS_INSTALLER_SIGNING_IDENTITY" "$appstore_pkg"
           pkgutil --check-signature "$appstore_pkg"
 
-          direct_app="$RUNNER_TEMP/osmium-image/Osmium.app"
-          ditto "$app" "$direct_app"
+          packages=("${package}-AppStore.pkg")
           if [ -n "$MACOS_DIRECT_CERT_P12" ] && [ -n "$MACOS_DIRECT_SIGNING_IDENTITY" ]; then
+            direct_app="$RUNNER_TEMP/osmium-image/Osmium.app"
+            ditto "$app" "$direct_app"
             direct_entitlements="$RUNNER_TEMP/direct.entitlements"
             if [ -f "macos/Runner/Release.entitlements" ]; then
               cp "macos/Runner/Release.entitlements" "$direct_entitlements"
@@ -227,16 +228,16 @@ jobs:
 
             sign_app_bundle "$direct_app" "$MACOS_DIRECT_SIGNING_IDENTITY" "$direct_entitlements"
             codesign --verify --deep --strict --verbose=2 "$direct_app"
-          fi
+            direct_team="${APPLE_TEAM_ID:-$team_id}"
+            requirement="anchor apple generic and identifier \"com.osmium.osmiumMac\" and certificate leaf[subject.OU] = \"$direct_team\" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
+            codesign --verify --strict --all-architectures -R="$requirement" "$direct_app"
 
-          cp ../LICENSE ../NOTICE "$RUNNER_TEMP/osmium-image/"
-          ln -s /Applications "$RUNNER_TEMP/osmium-image/Applications"
+            cp ../LICENSE ../NOTICE "$RUNNER_TEMP/osmium-image/"
+            ln -s /Applications "$RUNNER_TEMP/osmium-image/Applications"
 
-          dmg_path="$RUNNER_TEMP/osmium-artifacts/${package}.dmg"
-          hdiutil create -volname Osmium -srcfolder "$RUNNER_TEMP/osmium-image" -ov -format UDZO "$dmg_path"
-          hdiutil verify "$dmg_path"
-
-          if [ -n "$MACOS_DIRECT_CERT_P12" ] && [ -n "$MACOS_DIRECT_SIGNING_IDENTITY" ]; then
+            dmg_path="$RUNNER_TEMP/osmium-artifacts/${package}.dmg"
+            hdiutil create -volname Osmium -srcfolder "$RUNNER_TEMP/osmium-image" -ov -format UDZO "$dmg_path"
+            hdiutil verify "$dmg_path"
             codesign --force --timestamp --sign "$MACOS_DIRECT_SIGNING_IDENTITY" "$dmg_path"
             if [ -n "$APPLE_ID" ] && [ -n "$APPLE_APP_SPECIFIC_PWD" ] && [ -n "$APPLE_TEAM_ID" ]; then
               notary_out=$(xcrun notarytool submit "$dmg_path" --apple-id "$APPLE_ID" --password "$APPLE_APP_SPECIFIC_PWD" --team-id "$APPLE_TEAM_ID" --wait --output-format json)
@@ -251,10 +252,13 @@ jobs:
               xcrun stapler staple "$dmg_path"
               spctl -a -vvv -t open --context context:primary-signature "$dmg_path"
             fi
+            packages+=("${package}.dmg")
+          else
+            echo "::warning::Skipping external DMG because Developer ID signing is not configured. Only the App Store package will be available."
           fi
 
           cd "$RUNNER_TEMP/osmium-artifacts"
-          shasum -a 256 "${package}.dmg" "${package}-AppStore.pkg" > SHA256SUMS.txt
+          shasum -a 256 "${packages[@]}" > SHA256SUMS.txt
           echo "name=$package" >> "$GITHUB_OUTPUT"
           echo "appstore_pkg=${package}-AppStore.pkg" >> "$GITHUB_OUTPUT"
 

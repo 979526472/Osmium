@@ -1,6 +1,5 @@
 import 'dart:io';
 import 'dart:io' show Platform;
-import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/cupertino.dart';
@@ -14,6 +13,7 @@ import '../../core/models/device_identity.dart';
 import '../../services/session/host_session_controller.dart';
 import '../../services/signaling/signaling_client.dart';
 import '../../state/app_controller.dart';
+import '../settings/mac_permission_help.dart';
 import '../shell/shell_scope.dart';
 import '../files/file_directory_picker.dart';
 import '../theme/osmium_mac_theme.dart';
@@ -189,6 +189,14 @@ class _LocalDevicePageState extends ConsumerState<LocalDevicePage> {
                         ? null
                         : () => app.setAllowRemoteControl(true, viewOnly: true),
                   )
+                else if (host.needsMacInputAccess)
+                  DockAction(
+                    CupertinoIcons.keyboard,
+                    context.l10n.keyboardAndMouse,
+                    host.changing
+                        ? null
+                        : () => host.authorizeRemoteAccess(macPane: 'input'),
+                  )
                 else if (s.hostAllowInputControl &&
                     (!host.enabled || host.inputEnabled))
                   DockAction(
@@ -203,7 +211,7 @@ class _LocalDevicePageState extends ConsumerState<LocalDevicePage> {
                     CupertinoIcons.eye,
                     context.l10n.viewOnlyMode,
                     s.hostAllowInputControl
-                        ? host.authorizeRemoteAccess
+                        ? () => host.authorizeRemoteAccess(macPane: 'input')
                         : () => app.updateSettings(
                             s.copyWith(hostAllowInputControl: true),
                           ),
@@ -275,25 +283,54 @@ class _LocalDevicePageState extends ConsumerState<LocalDevicePage> {
               onDisconnect: host.disconnectExtendedDisplay,
             );
             final prompt = host.authorizationPrompt;
+            final needsMacAccess =
+                host.needsMacScreenAccess || host.needsMacInputAccess;
             final needsFiles =
                 Platform.isMacOS &&
                 app.initialized &&
                 app.supportsStandaloneFileHost &&
                 host.standaloneFileTransferEnabled &&
                 !app.standaloneFileDirectoryAvailable;
-            if (prompt == null && !needsFiles && host.error == null) {
+            if (prompt == null &&
+                !needsMacAccess &&
+                !needsFiles &&
+                host.error == null) {
               return extendedDisplays;
             }
-            final authorize = !app.initialized || host.changing
-                ? null
-                : () => unawaited(host.authorizeRemoteAccess());
+            final canAuthorize = app.initialized && !host.changing;
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 18,
               children: [
+                if (needsMacAccess)
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      for (final (pane, label) in [
+                        if (host.needsMacScreenAccess)
+                          ('screen', context.l10n.allowScreenRecording),
+                        if (host.needsMacInputAccess)
+                          ('input', context.l10n.allowKeyboardAndMouseControl),
+                      ])
+                        OsmiumButton(
+                          onPressed: canAuthorize
+                              ? () => host.authorizeRemoteAccess(macPane: pane)
+                              : null,
+                          child: Text(label),
+                        ),
+                      OsmiumButton(
+                        secondary: true,
+                        onPressed: () =>
+                            showMacPermissionHelp(context, app.platformBridge),
+                        child: Text(context.l10n.macPermissionHelp),
+                      ),
+                    ],
+                  ),
                 if (prompt != null)
                   OsmiumButton(
-                    onPressed: authorize,
+                    onPressed: canAuthorize ? host.authorizeRemoteAccess : null,
                     controlSize: ControlSize.large,
                     child: Text(prompt),
                   ),

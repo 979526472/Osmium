@@ -401,6 +401,16 @@ abstract class AppLocalizations {
   /// **'Allow keyboard and mouse control'**
   String get allowKeyboardAndMouseControl;
 
+  String get allowScreenRecording;
+
+  String get macPermissionHelp;
+
+  String get macPermissionRepairHint;
+
+  String get macPermissionInstallHint;
+
+  String get revealCurrentApp;
+
   /// No description provided for @allowLabel.
   ///
   /// In en, this message translates to:

@@ -31,6 +31,7 @@ import '../widgets/glass_focus.dart';
 import '../widgets/osmium_card.dart';
 import '../widgets/osmium_dialogs.dart';
 import '../widgets/osmium_page.dart';
+import 'mac_permission_help.dart';
 
 /// Mirrors the Windows SettingsPage: same tabs, section headers, grouped
 /// cards and row order. Rows without an icon indent their title to the icon
@@ -1203,6 +1204,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           ? () async {
                               final ok = await _platform
                                   .openHostPermissionSettings(permission);
+                              if (Platform.isMacOS &&
+                                  permission != 'microphone') {
+                                unawaited(app.host.refreshAuthorization());
+                              }
                               if (!mounted) return;
                               setState(() {
                                 _hostPermissions = _platform
@@ -1227,6 +1232,16 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             _Row(
               title: context.l10n.canTFindOsmiumInTheList,
               caption: context.l10n.addPermissionHint,
+              captionMaxLines: null,
+              trailing: Platform.isMacOS &&
+                      (snapshot.data?['screen'] == false ||
+                          snapshot.data?['input'] == false)
+                  ? OsmiumButton(
+                      secondary: true,
+                      onPressed: () => showMacPermissionHelp(context, _platform),
+                      child: Text(context.l10n.macPermissionHelp),
+                    )
+                  : null,
             ),
           ],
         ),
