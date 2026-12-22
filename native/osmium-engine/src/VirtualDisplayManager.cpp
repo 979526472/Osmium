@@ -1,5 +1,6 @@
 #include "VirtualDisplayManager.h"
 #include "DisplayRecovery.h"
+#include "HeadlessDisplay.h"
 #include "DriverSetupHelper.h"
 #include "HostCapture.h"
 #include "OsmiumCommon.h"
@@ -162,6 +163,19 @@ namespace osmium
             if (result == ERROR_SUCCESS && MatchesCurrentLayout(topology)) return true;
             OSM_LOG_WARN("Could not restore the exact pre-stream display topology (result=%ld)", result);
             return ApplyTopology(topology, SDC_ALLOW_CHANGES) == ERROR_SUCCESS;
+        }
+
+        void RestoreWindowsTopology(const LUID* removedAdapter, UINT32 removedId)
+        {
+            VirtualDisplayTopology all;
+            if (removedAdapter && (!ReadTopology(QDC_ALL_PATHS, all) ||
+                !display::HasReplacement(all.paths, *removedAdapter, removedId)))
+            {
+                OSM_LOG_WARN("No connected display to restore; preserving the Windows fallback desktop");
+                return;
+            }
+            const LONG result = SetDisplayConfig(0, nullptr, 0, nullptr, SDC_APPLY | SDC_USE_DATABASE_CURRENT);
+            if (result != ERROR_SUCCESS) OSM_LOG_ERROR("Could not restore Windows display topology (result=%ld)", result);
         }
 
         bool PlacementFits(const VirtualDisplayTopology& topology, const DISPLAYCONFIG_PATH_INFO& display,
@@ -828,13 +842,17 @@ namespace osmium
         };
         VirtualDisplayTopology original;
         const auto before = readSlots();
-        if (!before || !ReadTopology(QDC_ONLY_ACTIVE_PATHS, original) || original.paths.empty() || !SetEvent(ready))
+        if (!before || !ReadTopology(QDC_ONLY_ACTIVE_PATHS, original) || !SetEvent(ready))
             return 2;
         DisplayRecovery::Target target{};
         DWORD count = 0;
         if (!ReadFile(pipe, &target, sizeof(target), &count, nullptr) || count != sizeof(target)) return 0;
         if (target.slot == UINT32_MAX) return 0;
-        if (target.slot >= OSMIUM_VDD_MAX_MONITORS || (*before & (1U << target.slot)) ||
+        if (target.exclusive && !*before && display::IsForcedVirtual(original.paths) &&
+            MatchesTarget(original.paths.front(), target.adapter, target.id))
+            original = {};
+        if ((!target.exclusive && original.paths.empty()) ||
+            target.slot >= OSMIUM_VDD_MAX_MONITORS || (*before & (1U << target.slot)) ||
             FindTarget(original, target.adapter, target.id) != original.paths.end()) return 3;
         DisplayRecovery::Target done{};
         if (ReadFile(pipe, &done, sizeof(done), &count, nullptr) &&
@@ -858,8 +876,9 @@ namespace osmium
                 }
                 Sleep(350);
                 if (exclusive && !RestoreTopology(original))
-                    SetDisplayConfig(0, nullptr, 0, nullptr, SDC_APPLY | SDC_USE_DATABASE_CURRENT);
-                if (ReadTopology(QDC_ONLY_ACTIVE_PATHS, current) && current.paths.size() == original.paths.size() &&
+                    RestoreWindowsTopology(&target.adapter, target.id);
+                if (!original.paths.empty() && ReadTopology(QDC_ONLY_ACTIVE_PATHS, current) &&
+                    current.paths.size() == original.paths.size() &&
                     std::all_of(original.paths.begin(), original.paths.end(), [&](const auto& path)
                     {
                         return FindTarget(current, path.targetInfo.adapterId, path.targetInfo.id) != current.paths.end();
@@ -948,6 +967,7 @@ namespace osmium
 
         VirtualDisplayTopology before;
         if (!ReadTopology(QDC_ONLY_ACTIVE_PATHS, before)) return false;
+        if (recovery && before.paths.empty() && behavior != HostDisplayBehavior::Only) return false;
         if (width <= 0 || height <= 0)
         {
             for (const auto& path : before.paths)
@@ -968,9 +988,12 @@ namespace osmium
             RestoreTopology(before);
             return false;
         }
+        const auto target = GetTarget(outInfo.slotId);
+        if (recovery && behavior == HostDisplayBehavior::Only && target && display::IsForcedVirtual(before.paths) &&
+            MatchesTarget(before.paths.front(), target->adapterId, target->id))
+            before = {};
         m_HostDisplayLease.emplace(HostDisplayLease{outInfo.slotId, behavior, std::move(before)});
         const auto& original = m_HostDisplayLease->before;
-        const auto target = GetTarget(outInfo.slotId);
         VirtualDisplayTopology active;
         bool applied = false;
         if (target && ReadTopology(QDC_ONLY_ACTIVE_PATHS, active))
@@ -1028,14 +1051,15 @@ namespace osmium
     {
         if (!m_HostDisplayLease || m_HostDisplayLease->slotId != slotId) return false;
         VirtualDisplayTopology restore;
+        const auto leased = GetTarget(slotId);
+        const bool exclusive = m_HostDisplayLease->behavior == HostDisplayBehavior::Only;
         const auto& before = m_HostDisplayLease->before;
         for (const auto& path : before.paths) AppendPath(restore, before, path);
 
         VirtualDisplayTopology active;
         if (ReadTopology(QDC_ONLY_ACTIVE_PATHS, active))
         {
-            const auto leased = GetTarget(slotId);
-            if (leased && leased->mirrored && m_HostDisplayLease->behavior != HostDisplayBehavior::Only)
+            if (leased && leased->mirrored && !exclusive)
             {
                 const bool sameOutputs = active.paths.size() == before.paths.size() + 1 &&
                     FindTarget(active, leased->adapterId, leased->id) != active.paths.end() &&
@@ -1067,8 +1091,7 @@ namespace osmium
         if (restored && (restore.paths.empty() || MatchesCurrentLayout(restore))) return unplugged;
         if (RestoreTopology(restore)) return unplugged;
 
-        const LONG result = SetDisplayConfig(0, nullptr, 0, nullptr, SDC_APPLY | SDC_USE_DATABASE_CURRENT);
-        if (result != ERROR_SUCCESS) OSM_LOG_ERROR("Could not restore Windows display topology (result=%ld)", result);
+        RestoreWindowsTopology(exclusive && unplugged && leased ? &leased->adapterId : nullptr, leased ? leased->id : 0);
         return false;
     }
 
