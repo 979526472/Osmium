@@ -822,7 +822,7 @@ public sealed partial class SignalingClient : IDisposable
     private TaskCompletionSource<bool>? _pendingRegister;
     private TaskCompletionSource<bool>? _pendingPong;
 
-    private string _serverUrl = "https://api.osmiumremote.org";
+    private string _serverUrl = OsmiumSettings.FixedSignalingServerUrl;
     private string _deviceId = string.Empty;
     private string _deviceSecret = string.Empty;
     private string _pendingFallbackDeviceSecret = string.Empty;
@@ -993,7 +993,7 @@ public sealed partial class SignalingClient : IDisposable
     {
         if (string.IsNullOrWhiteSpace(raw))
         {
-            return "https://api.osmiumremote.org";
+            return OsmiumSettings.FixedSignalingServerUrl;
         }
 
         string trimmed = raw.Trim();

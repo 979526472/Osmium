@@ -4,8 +4,8 @@ import 'package:osmium_network/client_version.dart';
 class OsmiumConstants {
   OsmiumConstants._();
 
-  static const String defaultSignalingUrl = 'https://api.osmiumremote.org';
-  static const String defaultApiBaseUrl = 'https://api.osmiumremote.org';
+  static const String defaultSignalingUrl = 'https://api.osmium.org.cn';
+  static const String defaultApiBaseUrl = 'https://api.osmium.org.cn';
   static const String protocolVersion = clientVersion;
   static const String minimumSupportedVersion = minimumClientVersion;
   static const String userAgent = 'Osmium-Mobile/$protocolVersion';
