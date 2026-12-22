@@ -110,7 +110,7 @@ public sealed class CloudRelayTransport : IDisposable
         bool audio = route.Channel == "audio";
         string path = audio ? route.AudioRelayPath : route.RelayPath;
         if (!Uri.TryCreate(path, UriKind.Absolute, out var endpoint) ||
-            endpoint.Scheme != Uri.UriSchemeHttps || endpoint.UserInfo.Length != 0 ||
+            endpoint.Scheme is not ("https" or "wss") || endpoint.UserInfo.Length != 0 ||
             endpoint.Query.Length != 0 || endpoint.Fragment.Length != 0 ||
             endpoint.AbsolutePath != (audio ? "/relay-audio" : "/relay") ||
             string.IsNullOrWhiteSpace(route.RouteId)) return null;
