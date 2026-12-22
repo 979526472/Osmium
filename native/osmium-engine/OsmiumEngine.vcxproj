@@ -246,6 +246,7 @@
         <ClInclude Include="src\OsmiumTransport.h"/>
         <ClInclude Include="src\UsbIpVirtualDevices.h"/>
         <ClInclude Include="src\VirtualDisplayManager.h"/>
+        <ClInclude Include="src\VirtualDisplayPolicy.h"/>
     </ItemGroup>
 
     <ItemGroup>

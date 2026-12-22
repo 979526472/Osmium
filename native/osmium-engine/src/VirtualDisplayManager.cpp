@@ -5,6 +5,7 @@
 #include "OsmiumCommon.h"
 #include "VideoStreamLimits.h"
 #include "../../osmium-vdd/OsmiumVddShared.h"
+#include "VirtualDisplayPolicy.h"
 
 #include <setupapi.h>
 #include <algorithm>
@@ -300,12 +301,7 @@ namespace osmium
                 return;
             }
 
-            if (static_cast<int>(cur.dmPelsWidth) == width &&
-                static_cast<int>(cur.dmPelsHeight) == height &&
-                (refreshHz <= 0 || static_cast<int>(cur.dmDisplayFrequency) == refreshHz))
-            {
-                return;
-            }
+            if (display::MatchesMode(cur, width, height, refreshHz)) return;
 
             DEVMODEW desired = cur;
             desired.dmPelsWidth = static_cast<DWORD>(width);
@@ -909,24 +905,50 @@ namespace osmium
                MatchesTarget(current.paths.front(), target->adapterId, target->id);
     }
 
+    bool VirtualDisplayManager::GetExclusiveSourceLocked(const OsmiumVirtualDisplayInfo& info, std::wstring& name)
+    {
+        if (!m_HostDisplayLease || m_HostDisplayLease->behavior != HostDisplayBehavior::Only ||
+            m_HostDisplayLease->slotId != info.slotId) return false;
+        const auto target = GetTarget(info.slotId);
+        VirtualDisplayTopology current;
+        if (!target || !target->mirrored || !ReadTopology(QDC_ONLY_ACTIVE_PATHS, current) ||
+            current.paths.size() != 1) return false;
+        const auto& path = current.paths.front();
+        if (!MatchesTarget(path, target->adapterId, target->id) || !path.targetInfo.targetAvailable ||
+            (path.targetInfo.statusFlags & DISPLAYCONFIG_TARGET_FORCED_AVAILABILITY_SYSTEM) ||
+            !QuerySourceGdiName(path.sourceInfo.adapterId, path.sourceInfo.id, name)) return false;
+        return name == std::wstring(info.deviceName, info.deviceName + std::strlen(info.deviceName));
+    }
+
+    bool VirtualDisplayManager::ExclusiveModeMatches(const OsmiumVirtualDisplayInfo& info)
+    {
+        std::lock_guard lock(m_TopologyMutex);
+        std::wstring name;
+        DEVMODEW current{};
+        current.dmSize = sizeof(current);
+        return GetExclusiveSourceLocked(info, name) &&
+            EnumDisplaySettingsExW(name.c_str(), ENUM_CURRENT_SETTINGS, &current, 0) &&
+            display::MatchesMode(current, info.width, info.height, info.refreshRate);
+    }
+
     bool VirtualDisplayManager::TryExclusiveMode(int width, int height, int refreshHz, OsmiumVirtualDisplayInfo& info)
     {
         std::lock_guard lock(m_TopologyMutex);
-        if (!m_HostDisplayLease || m_HostDisplayLease->behavior != HostDisplayBehavior::Only ||
-            m_HostDisplayLease->slotId != info.slotId || !IsExclusiveOutput(info.slotId)) return false;
-        const auto target = GetTarget(info.slotId);
         std::wstring name;
-        if (!target || !FindActiveTargetGdiName(target->adapterId, target->id, name)) return false;
+        if (!GetExclusiveSourceLocked(info, name)) return false;
 
         DEVMODEW mode{};
         mode.dmSize = sizeof(mode);
         for (DWORD i = 0; EnumDisplaySettingsExW(name.c_str(), i, &mode, 0); ++i)
         {
-            if (mode.dmPelsWidth != static_cast<DWORD>(width) || mode.dmPelsHeight != static_cast<DWORD>(height) ||
-                mode.dmDisplayFrequency != static_cast<DWORD>(refreshHz)) continue;
+            if (!display::MatchesMode(mode, width, height, refreshHz)) continue;
+            if (!GetExclusiveSourceLocked(info, name)) return false;
             EnsureDisplayModeMatches(name, width, height, refreshHz);
-            return ReadDisplayInfo(name, 0, info) && info.width == width && info.height == height &&
-                   info.refreshRate == refreshHz && IsExclusiveOutput(info.slotId);
+            auto applied = info;
+            if (!ReadDisplayInfo(name, 0, applied) || applied.width != width || applied.height != height ||
+                applied.refreshRate != refreshHz || !IsExclusiveOutput(info.slotId)) return false;
+            info = applied;
+            return true;
         }
         return false;
     }
