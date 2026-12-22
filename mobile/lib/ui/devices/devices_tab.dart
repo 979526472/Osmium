@@ -337,27 +337,6 @@ class _DevicesTabState extends ConsumerState<DevicesTab> {
     );
   }
 
-  static Widget _layoutResults(Widget? current, List<Widget> outgoing) {
-    return Stack(
-      alignment: Alignment.topCenter,
-      clipBehavior: Clip.none,
-      children: [
-        for (final layer in [...outgoing, ?current])
-          TickerMode(
-            key: layer.key,
-            enabled: layer == current,
-            child: IgnorePointer(
-              ignoring: layer != current,
-              child: ExcludeSemantics(
-                excluding: layer != current,
-                child: ExcludeFocus(excluding: layer != current, child: layer),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final app = ref.watch(appControllerProvider);
@@ -518,17 +497,8 @@ class _DevicesTabState extends ConsumerState<DevicesTab> {
                       onOpenConnect: widget.onOpenConnect,
                     )
                   else
-                    AnimatedSwitcher(
+                    _DeviceResultsTransition(
                       key: ValueKey(app.account?.userId),
-                      duration: OsmiumMotion.durationOr(
-                        context,
-                        OsmiumMotion.pagePush,
-                      ),
-                      switchInCurve: Curves.easeInOutSine,
-                      switchOutCurve: Curves.easeInOutSine,
-                      transitionBuilder: (child, animation) =>
-                          FadeTransition(opacity: animation, child: child),
-                      layoutBuilder: _layoutResults,
                       child: _buildDeviceResults(context, app),
                     ),
                 ],
@@ -537,6 +507,44 @@ class _DevicesTabState extends ConsumerState<DevicesTab> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _DeviceResultsTransition extends StatelessWidget {
+  const _DeviceResultsTransition({super.key, required this.child});
+
+  final Widget child;
+
+  static Widget _layoutResults(Widget? current, List<Widget> outgoing) {
+    return Stack(
+      alignment: Alignment.topCenter,
+      clipBehavior: Clip.none,
+      children: [
+        for (final layer in [...outgoing, ?current])
+          TickerMode(
+            key: layer.key,
+            enabled: layer == current,
+            child: IgnorePointer(
+              ignoring: layer != current,
+              child: ExcludeSemantics(
+                excluding: layer != current,
+                child: ExcludeFocus(excluding: layer != current, child: layer),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: OsmiumMotion.durationOr(context, OsmiumMotion.pagePush),
+      switchInCurve: Curves.easeInOutSine,
+      switchOutCurve: Curves.easeInOutSine,
+      layoutBuilder: _layoutResults,
+      child: child,
     );
   }
 }

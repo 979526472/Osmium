@@ -94,6 +94,35 @@ class _LanDevicesTabState extends ConsumerState<LanDevicesTab> {
           }) {
             final text = context.l10n;
             final top = MediaQuery.paddingOf(context).top;
+            final Widget results;
+            if (online.isNotEmpty || offline.isNotEmpty) {
+              results = Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _FilterSection(
+                    key: const ValueKey('online'),
+                    child: online.isEmpty ? null : _group(online, true, forget),
+                  ),
+                  _FilterSection(
+                    key: const ValueKey('offline'),
+                    child: offline.isEmpty
+                        ? null
+                        : _group(offline, false, forget, checking: loading),
+                  ),
+                ],
+              );
+            } else if (loading) {
+              results = _DeviceListSkeleton(gridMode: _gridMode);
+            } else {
+              results = MobileCard(
+                child: MobileListTile(
+                  icon: Icons.lan_outlined,
+                  title: text.lanEmpty,
+                  subtitle: text.lanScanSettings,
+                  onTap: openSettings,
+                ),
+              );
+            }
             return MobilePullToRefresh(
               topInset: top,
               onRefresh: refresh,
@@ -131,25 +160,16 @@ class _LanDevicesTabState extends ConsumerState<LanDevicesTab> {
                           ],
                         ),
                       ),
-                      if (error != null)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: Text(error),
-                        ),
-                      if (loading && online.isEmpty && offline.isEmpty)
-                        _DeviceListSkeleton(gridMode: _gridMode)
-                      else if (online.isEmpty && offline.isEmpty)
-                        MobileCard(
-                          child: MobileListTile(
-                            icon: Icons.lan_outlined,
-                            title: text.lanEmpty,
-                            subtitle: text.lanScanSettings,
-                            onTap: openSettings,
-                          ),
-                        ),
-                      if (online.isNotEmpty) _group(online, true, forget),
-                      if (offline.isNotEmpty)
-                        _group(offline, false, forget, checking: loading),
+                      _FilterSection(
+                        key: const ValueKey('error'),
+                        child: error == null
+                            ? null
+                            : Padding(
+                                padding: const EdgeInsets.only(bottom: 12),
+                                child: Text(error),
+                              ),
+                      ),
+                      _DeviceResultsTransition(child: results),
                     ],
                   );
                 },
