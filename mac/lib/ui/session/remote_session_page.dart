@@ -242,7 +242,7 @@ class _RemoteSessionPageState extends ConsumerState<RemoteSessionPage> {
       if (!mounted || _closing) return;
       window?.ready();
       final bridge = _session.platformBridge;
-      _wasFullScreen = await bridge.isFullScreen();
+      _wasFullScreen = await bridge.beginSessionWindow();
       if (!mounted || _closing) return;
       final fullScreen =
           _wasFullScreen ||
