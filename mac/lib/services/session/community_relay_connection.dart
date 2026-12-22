@@ -154,8 +154,7 @@ class CommunityRelayConnection {
         audio ? route.audioRelayPath : route.relayPath,
       );
       bool ready = false;
-      if (endpoint != null && endpoint.hasAuthority &&
-          (endpoint.isScheme('https') || endpoint.isScheme('wss'))) {
+      if (endpoint?.scheme == 'https' && endpoint?.hasAuthority == true) {
         try {
           ready = await open(
             route, cancelled, failed, route.replacement ? commit : null,

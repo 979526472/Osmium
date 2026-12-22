@@ -1886,14 +1886,14 @@ class RemoteSessionController extends ChangeNotifier {
     };
     if (Uri.parse(trimmed).hasScheme) {
       final parsed = Uri.parse(trimmed);
-      if ((!parsed.isScheme('https') && !parsed.isScheme('wss')) ||
-          parsed.userInfo.isNotEmpty || parsed.hasFragment || parsed.hasQuery) {
+      if (!parsed.isScheme('https') || parsed.userInfo.isNotEmpty || parsed.hasFragment || parsed.hasQuery) {
         throw const FormatException('Invalid relay endpoint');
       }
       final normalizedPath = parsed.path.isEmpty || parsed.path == '/'
           ? '/relay'
           : parsed.path;
       return parsed.replace(
+        scheme: 'https',
         path: normalizedPath,
         queryParameters: query,
       );

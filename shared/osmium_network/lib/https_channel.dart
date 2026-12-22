@@ -2,10 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 import 'dart:typed_data';
-
-import 'package:crypto/crypto.dart';
 
 import 'native_http3.dart';
 import 'tls_socket.dart';
@@ -25,12 +22,7 @@ final class HttpsChannel extends Stream<dynamic> {
   final _outgoing = Queue<Uint8List>();
   final _activity = Stopwatch()..start();
   NativeHttp3? _h3;
-  WebSocket? _socket;
-  String get protocol => _socket != null
-      ? 'WSS'
-      : _h3 == null
-      ? 'HTTP/1.1'
-      : 'HTTP/3';
+  String get protocol => _h3 == null ? 'HTTP/1.1' : 'HTTP/3';
   HttpClientRequest? _upload;
   Timer? _heartbeat;
   String? _key;
@@ -56,10 +48,11 @@ final class HttpsChannel extends Stream<dynamic> {
   );
 
   static HttpClient pinnedClient(Uri endpoint, InternetAddress address) {
-    final origin = endpoint.replace(scheme: 'https').origin;
     final client = HttpClient()..findProxy = (_) => 'DIRECT';
     client.connectionFactory = (uri, proxyHost, proxyPort) async {
-      if (proxyHost != null || !uri.isScheme('https') || uri.origin != origin) {
+      if (proxyHost != null ||
+          !uri.isScheme('https') ||
+          uri.origin != endpoint.origin) {
         throw StateError('Relay endpoint changed');
       }
       const timeout = Duration(seconds: 5);
@@ -95,9 +88,7 @@ final class HttpsChannel extends Stream<dynamic> {
     bool? allowHttp3,
     String? address,
   }) async {
-    final target = Uri.parse(url);
-    final useSocket = signalVersion == null && target.isScheme('wss');
-    final uri = useSocket ? target.replace(scheme: 'https') : target;
+    final uri = Uri.parse(url);
     final channel = HttpsChannel._(
       uri,
       customClient ?? HttpClient(),
@@ -109,10 +100,6 @@ final class HttpsChannel extends Stream<dynamic> {
           uri.hasFragment) {
         throw const HttpException('Expected HTTPS');
       }
-      if (useSocket) {
-        await channel._startSocket(headers).timeout(const Duration(seconds: 7));
-        return channel;
-      }
       if (!poll &&
           (allowHttp3 ??
               HttpClient.findProxyFromEnvironment(uri) == 'DIRECT')) {
@@ -123,11 +110,7 @@ final class HttpsChannel extends Stream<dynamic> {
           headers?['Authorization'] as String?,
         );
       }
-      try {
-        await channel._start(headers, poll).timeout(const Duration(seconds: 7));
-      } on _RelayUpgradeRequired {
-        await channel._startSocket(headers).timeout(const Duration(seconds: 7));
-      }
+      await channel._start(headers, poll).timeout(const Duration(seconds: 7));
       return channel;
     } catch (_) {
       await channel.close(1006);
@@ -156,21 +139,7 @@ final class HttpsChannel extends Stream<dynamic> {
       (name, value) => request.headers.set(name, value as Object),
     );
     if (poll) request.headers.set('X-Osmium-Poll', '1');
-    final openingRelay = _version == null && _key == null;
-    final response = openingRelay
-        ? await request.close().timeout(
-            const Duration(seconds: 4),
-            onTimeout: () {
-              request.abort();
-              throw const _RelayUpgradeRequired();
-            },
-          )
-        : await request.close();
-    if (openingRelay &&
-        const {404, 405, 426, 501, 502, 504}.contains(response.statusCode)) {
-      unawaited(response.listen(null).cancel());
-      throw const _RelayUpgradeRequired();
-    }
+    final response = await request.close();
     final key = response.headers.value('X-Osmium-Channel');
     final type = _version == null
         ? 'application/octet-stream'
@@ -184,68 +153,6 @@ final class HttpsChannel extends Stream<dynamic> {
     }
     _key = key;
     return response;
-  }
-
-  Future<void> _startSocket(Map<String, dynamic>? headers) async {
-    final auth = headers?['Authorization'];
-    if (auth is! String || !RegExp(r'^Bearer [a-f0-9]{64}$').hasMatch(auth)) {
-      throw const HttpException('Invalid relay ticket');
-    }
-    final random = Random.secure();
-    final nonce = base64.encode(
-      List<int>.generate(16, (_) => random.nextInt(256)),
-    );
-    final request = await _request('GET');
-    request.headers
-      ..set(HttpHeaders.connectionHeader, 'Upgrade')
-      ..set(HttpHeaders.upgradeHeader, 'websocket')
-      ..set('Sec-WebSocket-Key', nonce)
-      ..set('Sec-WebSocket-Version', '13')
-      ..set(HttpHeaders.authorizationHeader, auth);
-    final response = await request.close();
-    final expected = base64.encode(
-      sha1
-          .convert(ascii.encode('${nonce}258EAFA5-E914-47DA-95CA-C5AB0DC85B11'))
-          .bytes,
-    );
-    if (response.statusCode != HttpStatus.switchingProtocols ||
-        !(response.headers[HttpHeaders.connectionHeader] ?? const <String>[])
-            .expand((value) => value.split(','))
-            .any((value) => value.trim().toLowerCase() == 'upgrade') ||
-        response.headers.value(HttpHeaders.upgradeHeader)?.toLowerCase() !=
-            'websocket' ||
-        response.headers.value('Sec-WebSocket-Accept') != expected ||
-        response.headers.value('Sec-WebSocket-Extensions') != null ||
-        response.headers.value('Sec-WebSocket-Protocol') != null) {
-      throw HttpException(
-        'Relay upgrade rejected (HTTP ${response.statusCode})',
-      );
-    }
-    final transport = await response.detachSocket();
-    if (readyState == 3) {
-      transport.destroy();
-      return;
-    }
-    final socket = _socket = WebSocket.fromUpgradedSocket(
-      transport,
-      serverSide: false,
-      compression: CompressionOptions.compressionOff,
-    )..pingInterval = const Duration(seconds: 5);
-    readyState = open;
-    socket.listen(
-      (dynamic data) {
-        if (readyState != open) return;
-        if (data is String
-            ? data.length > 4096
-            : data is! List<int> || data.length > 131072) {
-          unawaited(close(1009));
-          return;
-        }
-        _events.add(data);
-      },
-      onError: (Object _) => unawaited(close(1006)),
-      onDone: () => unawaited(close(socket.closeCode ?? 1006)),
-    );
   }
 
   Future<void> _start(Map<String, dynamic>? headers, bool poll) async {
@@ -377,11 +284,6 @@ final class HttpsChannel extends Stream<dynamic> {
     if (bytes.isEmpty || bytes.length > (text ? 512 : 131072)) {
       throw const FormatException('Invalid relay packet');
     }
-    final socket = _socket;
-    if (socket != null) {
-      socket.add(data);
-      return;
-    }
     final record = Uint8List(4 + bytes.length);
     ByteData.sublistView(record)
         .setInt32(0, text ? -bytes.length : bytes.length);
@@ -466,15 +368,10 @@ final class HttpsChannel extends Stream<dynamic> {
         await _disconnect().timeout(const Duration(seconds: 1));
       } catch (_) {}
     }
-    _socket?.close().ignore();
     _h3?.close();
     _upload?.abort();
     _http.close(force: true);
     _done.complete();
     unawaited(_events.close());
   }
-}
-
-final class _RelayUpgradeRequired implements Exception {
-  const _RelayUpgradeRequired();
 }
