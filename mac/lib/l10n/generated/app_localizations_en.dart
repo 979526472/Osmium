@@ -2264,6 +2264,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get networkOsdSmall => 'Small';
 
   @override
+  String osdSignalProtocol(String protocol) {
+    return 'Signal $protocol';
+  }
+
+  @override
+  String osdRelayProtocol(String protocol) {
+    return 'Relay $protocol';
+  }
+
+  @override
   String get networkOsdTitle => 'Network';
 
   @override

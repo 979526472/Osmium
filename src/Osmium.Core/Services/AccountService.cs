@@ -163,7 +163,7 @@ public sealed partial class AccountService : IDisposable
             return new Uri("https://api.osmiumremote.org/", UriKind.Absolute);
         }
 
-        string scheme = string.Equals(wsUri.Scheme, "ws", StringComparison.OrdinalIgnoreCase) ? "http" : "https";
+        const string scheme = "https";
         var builder = new UriBuilder(wsUri)
         {
             Scheme = scheme,

@@ -866,6 +866,17 @@ public sealed partial class RemoteSessionWindow : Window
     private double _osdFps, _osdBitrate, _osdDecode, _osdLoss;
     private uint _osdRtt;
 
+    private string HttpProtocolLabel(int route, bool compact = false)
+    {
+        string? protocol = _launchArgs.GetSignalingProtocol?.Invoke();
+        string signal = string.IsNullOrEmpty(protocol) ? string.Empty :
+            LocalizationService.Format("Session_OsdSignalHttp", protocol);
+        if (route != 4 || _launchArgs.GetVideoRelayInfo?.Invoke() is not { Protocol.Length: > 0 } relay)
+            return signal;
+        string media = LocalizationService.Format("Session_OsdRelayHttp", relay.Protocol);
+        return compact || signal.Length == 0 ? media : media + Environment.NewLine + signal;
+    }
+
     private void AccumulateOsdReadouts(in OsmiumClientStats stats, long tick)
     {
         ++_osdSampleCount;
@@ -938,6 +949,8 @@ public sealed partial class RemoteSessionWindow : Window
         int vidH = s.VideoHeight > 0 ? s.VideoHeight : natH;
 
         OsdConnTypeText.Text = LocalizationService.Format("Session_OsdConnTypeFmt", routeLabel);
+        OsdHttpText.Text = HttpProtocolLabel(route);
+        OsdHttpText.Visibility = OsdHttpText.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         OsdLatencyText.Text = LocalizationService.Format("Session_OsdLatencyFmt", s.RttMs);
         OsdNativeResText.Text = LocalizationService.Format("Session_OsdNativeResFmt", natW, natH);
         OsdStreamResText.Text = LocalizationService.Format("Session_OsdStreamResFmt", vidW, vidH);
@@ -1025,6 +1038,8 @@ public sealed partial class RemoteSessionWindow : Window
             : (s.LocalPort > 0 ? $"0.0.0.0:{s.LocalPort}" : LocalizationService.GetString("Session_LocalAutoPort"));
         var sb = new StringBuilder();
         sb.AppendLine(LocalizationService.Format("Session_DbgLineRouteFmt", routeLabel));
+        var protocols = HttpProtocolLabel(route);
+        if (protocols.Length > 0) sb.AppendLine(protocols);
         sb.AppendLine(LocalizationService.Format("Session_DbgLineLocalFmt", localEp));
         if (route == 4)
         {

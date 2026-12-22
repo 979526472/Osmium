@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
-using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using Osmium.Core.Interop;
@@ -783,7 +782,7 @@ public sealed class QuickLaunchStartRequestEventArgs : EventArgs
 public sealed partial class SignalingClient : IDisposable
 {
     private const int OfflineFailureThreshold = 3;
-    private static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan HeartbeatTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan HeartbeatRetryDelay = TimeSpan.FromMilliseconds(1500);
 
@@ -804,7 +803,7 @@ public sealed partial class SignalingClient : IDisposable
     private readonly RouteIpv4Resolver _routeIpv4 = new();
     private readonly object _wakeLock = new();
 
-    private ClientWebSocket? _ws;
+    private HttpsSignalChannel? _ws;
     private CancellationTokenSource? _loopCts;
     private Task? _loopTask;
     private CancellationTokenSource? _reconnectDelayWakeCts;
@@ -813,8 +812,8 @@ public sealed partial class SignalingClient : IDisposable
     private long _activeConnectStartedTickMs;
     private int _disposed;
     private volatile bool _isTransportRegistered;
-    private volatile ClientWebSocket? _peerSessionSocket;
-    private sealed record AuthenticatedLogin(ClientWebSocket Socket, long Generation);
+    private volatile HttpsSignalChannel? _peerSessionSocket;
+    private sealed record AuthenticatedLogin(HttpsSignalChannel Socket, long Generation);
     private volatile AuthenticatedLogin? _authenticatedLogin;
     private volatile bool _registerInFlight;
     private volatile bool _statusPending;
@@ -823,7 +822,7 @@ public sealed partial class SignalingClient : IDisposable
     private TaskCompletionSource<bool>? _pendingRegister;
     private TaskCompletionSource<bool>? _pendingPong;
 
-    private string _serverUrl = "wss://api.osmiumremote.org";
+    private string _serverUrl = "https://api.osmiumremote.org";
     private string _deviceId = string.Empty;
     private string _deviceSecret = string.Empty;
     private string _pendingFallbackDeviceSecret = string.Empty;
@@ -988,28 +987,19 @@ public sealed partial class SignalingClient : IDisposable
         NetworkChange.NetworkAddressChanged += OnNetworkAddressChanged;
     }
 
+    public string? HttpProtocol => _ws is { Open: true } channel ? channel.Protocol : null;
+
     public static string NormalizeServerUrl(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw))
         {
-            return "wss://api.osmiumremote.org";
+            return "https://api.osmiumremote.org";
         }
 
         string trimmed = raw.Trim();
-        if (trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-        {
-            trimmed = "wss://" + trimmed["https://".Length..];
-        }
-        else if (trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
-        {
-            trimmed = "ws://" + trimmed["http://".Length..];
-        }
-        else if (!trimmed.StartsWith("wss://", StringComparison.OrdinalIgnoreCase) &&
-                 !trimmed.StartsWith("ws://", StringComparison.OrdinalIgnoreCase))
-        {
-            trimmed = "wss://" + trimmed;
-        }
-
+        int separator = trimmed.IndexOf("://", StringComparison.Ordinal);
+        if (separator >= 0) trimmed = trimmed[(separator + 3)..];
+        trimmed = "https://" + trimmed;
         return trimmed.TrimEnd('/');
     }
 
@@ -1066,7 +1056,7 @@ public sealed partial class SignalingClient : IDisposable
     private async Task ReRegisterActiveSocketAsync()
     {
         var ws = _ws;
-        if (ws == null || ws.State != WebSocketState.Open) return;
+        if (ws == null || !ws.Open) return;
         var profile = _powerProfile;
         string reqDeviceId = _deviceId;
         string reqLtoken = _ltoken;
@@ -1582,7 +1572,7 @@ public sealed partial class SignalingClient : IDisposable
         _ = SendRelayPathRequestAsync(_ws);
     }
 
-    private async Task SendRelayPathRequestAsync(ClientWebSocket? socket)
+    private async Task SendRelayPathRequestAsync(HttpsSignalChannel? socket)
     {
         await _routeIpv4.RefreshAsync().ConfigureAwait(false);
         if (socket != null && socket == _ws)
@@ -1613,7 +1603,7 @@ public sealed partial class SignalingClient : IDisposable
         }
     }
 
-    private async Task ReplyToRelayPathProbeAsync(JsonElement message, ClientWebSocket? signalingSocket)
+    private async Task ReplyToRelayPathProbeAsync(JsonElement message, HttpsSignalChannel? signalingSocket)
     {
         if (signalingSocket == null || !await _relayPathProbeGate.WaitAsync(0)) return;
         try
@@ -1738,7 +1728,7 @@ public sealed partial class SignalingClient : IDisposable
 
     internal async Task<bool> VerifyRelayProofAsync(RelayFallbackEventArgs route, string proof, CancellationToken ct)
     {
-        if (!Uri.TryCreate(_serverUrl, UriKind.Absolute, out var server) || server.Scheme != "wss") return false;
+        if (!Uri.TryCreate(_serverUrl, UriKind.Absolute, out var server) || server.Scheme != "https") return false;
         var key = (route.SessionId.ToUpperInvariant(), route.Channel, route.RouteId);
         var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!_relayProofChecks.TryAdd(key, completion)) return false;
@@ -1969,9 +1959,9 @@ public sealed partial class SignalingClient : IDisposable
     private Task<bool> SendJsonAsync(object payload, CancellationToken ct = default)
         => SendJsonAsync(_ws, payload, ct);
 
-    private async Task<bool> SendJsonAsync(ClientWebSocket? ws, object payload, CancellationToken ct = default)
+    private async Task<bool> SendJsonAsync(HttpsSignalChannel? ws, object payload, CancellationToken ct = default)
     {
-        if (ws == null || ws.State != WebSocketState.Open) return false;
+        if (ws == null || !ws.Open) return false;
 
         string json = JsonSerializer.Serialize(payload);
         byte[] bytes = Encoding.UTF8.GetBytes(json);
@@ -1986,9 +1976,9 @@ public sealed partial class SignalingClient : IDisposable
             await _sendLock.WaitAsync(sendToken);
             lockAcquired = true;
 
-            if (ws.State == WebSocketState.Open)
+            if (ws.Open)
             {
-                await ws.SendAsync(bytes, WebSocketMessageType.Text, true, sendToken);
+                await ws.SendAsync(bytes, sendToken);
                 return true;
             }
 

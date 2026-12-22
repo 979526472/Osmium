@@ -24,7 +24,7 @@ internal sealed class DirectRelayRecovery : IDisposable
     public RelayConnectionInfo? ConnectionInfo => Volatile.Read(ref _relay)?.ConnectionInfo;
 
     public DirectRelayRecovery(SignalingClient signaling, LoggingService log, string sessionId,
-        string signalingOrigin, byte[] sessionToken, IntPtr transport, int role, int timeout, bool automatic = true,
+        byte[] sessionToken, IntPtr transport, int role, int timeout, bool automatic = true,
         Func<bool>? hasExistingRelay = null, Func<bool>? automaticEnabled = null)
     {
         _signaling = signaling;
@@ -71,8 +71,6 @@ internal sealed class DirectRelayRecovery : IDisposable
                              (automatic && (automaticEnabled?.Invoke() ?? true) &&
                               NativeMethods.Osmium_GetDirectRecoveryState(transport) == 2));
                         if (!CanOpenRelay()) continue;
-                        var uri = CloudRelayTransport.BuildRelayUri(signalingOrigin, offer.RelayPath,
-                            sessionId, role == 2 ? "host" : "client", offer.RelayToken);
                         var relay = new CloudRelayTransport(transport, "Relay", log);
                         bool connected = false;
                         try
@@ -80,7 +78,7 @@ internal sealed class DirectRelayRecovery : IDisposable
                             using var manualLifetime = role == 1 && !recover && manual != null
                                 ? CancellationTokenSource.CreateLinkedTokenSource(token, manual.Deadline)
                                 : null;
-                            connected = await relay.ConnectAndBindAsync(uri, sessionToken, role, timeout,
+                            connected = await relay.ConnectAndBindAsync(sessionToken, role, timeout,
                                 manualLifetime?.Token ?? token,
                                 signaling, offer, canOpen: CanOpenRelay);
                             if (connected)

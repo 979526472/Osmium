@@ -1778,6 +1778,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get networkOsd => '网络状态OSD';
 
   @override
+  String osdSignalProtocol(String protocol) {
+    return '信令$protocol';
+  }
+
+  @override
+  String osdRelayProtocol(String protocol) {
+    return '中继$protocol';
+  }
+
+  @override
   String get networkOsdTitle => '网络状态';
 
   @override
@@ -2097,7 +2107,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String serverAddressHint(Object url) {
-    return '留空使用默认官方服 ($url)，支持 wss://、ws://、https://、http:// 或域名。';
+    return '留空使用默认官方服 ($url)，支持HTTPS地址或域名。';
   }
 
   @override

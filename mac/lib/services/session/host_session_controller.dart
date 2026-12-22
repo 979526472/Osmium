@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:math';
 
+import 'package:osmium_network/https_channel.dart';
 import 'package:flutter/foundation.dart';
 import 'package:osmium_network/lan_channel.dart';
 import 'package:osmium_network/lan_network.dart';
@@ -1344,44 +1345,25 @@ class HostSessionController extends ChangeNotifier {
       }
 
       Future<bool> switchToRelay() async {
-        RelayFallbackEvent? allocation;
-        var relayToken = route.relayToken;
-        var path = route.relayPath;
-        if (relayToken.isEmpty && !fallback.isCompleted) {
+        if (!fallback.isCompleted) {
           _signaling.sendRelayFallback(sessionId: sid);
         }
-        if (relayToken.isEmpty) {
-          final result = await _signaling
-              .waitForRelayAllocation(
-                fallback.future,
-                sessionId: sid,
-                channel: 'video',
-                cancelled: () => !attempt.active,
-              )
-              .then<RelayFallbackEvent?>(
-                (event) => event,
-                onError: (Object _) => null,
-              );
-          allocation = result;
-          relayToken = result?.relayToken ?? '';
-          path = result?.relayPath ?? path;
+        final initial = await _signaling
+            .waitForRelayAllocation(
+              fallback.future,
+              sessionId: sid,
+              channel: 'video',
+              cancelled: () => !attempt.active,
+            )
+            .then<RelayFallbackEvent?>(
+              (event) => event,
+              onError: (Object _) => null,
+            );
+        if (!attempt.active || initial == null || initial.routeId.isEmpty || initial.relayToken.isEmpty) {
+          return false;
         }
-        if (!attempt.active || relayToken.isEmpty) return false;
         attempt.relay = _HostRelay(_engine, transport, _signaling);
-        final initial = allocation;
-        final connected = initial != null && initial.routeId.isNotEmpty
-            ? await attempt.relay!.follow(_signaling, initial, token, attempt)
-            : await attempt.relay!.open(
-                buildRelayUri(
-                  _signaling.serverUrl,
-                  path,
-                  sid,
-                  relayToken,
-                  role: 'host',
-                ),
-                token,
-                attempt,
-              );
+        final connected = await attempt.relay!.follow(_signaling, initial, token, attempt);
         return connected;
       }
 
@@ -1858,48 +1840,29 @@ class HostSessionController extends ChangeNotifier {
         if (fallback.isCompleted) break;
       }
       if (!attempt.active) return false;
-      RelayFallbackEvent? allocation;
-      var relayToken = route.audioRelayToken;
-      var path = route.audioRelayPath;
-      if (relayToken.isEmpty) {
+      if (!fallback.isCompleted) {
         _signaling.sendRelayFallback(sessionId: sid, channel: 'audio');
       }
-      if (relayToken.isEmpty) {
-        final event = await _signaling
-            .waitForRelayAllocation(
-              fallback.future,
-              sessionId: sid,
-              channel: 'audio',
-              cancelled: () => !attempt.active,
-            )
-            .then<RelayFallbackEvent?>(
-              (event) => event,
-              onError: (Object _) => null,
-            );
-        allocation = event;
-        relayToken = event?.audioRelayToken ?? '';
-        path = event?.audioRelayPath ?? path;
+      final initial = await _signaling
+          .waitForRelayAllocation(
+            fallback.future,
+            sessionId: sid,
+            channel: 'audio',
+            cancelled: () => !attempt.active,
+          )
+          .then<RelayFallbackEvent?>(
+            (event) => event,
+            onError: (Object _) => null,
+          );
+      if (!attempt.active || initial == null || initial.routeId.isEmpty || initial.audioRelayToken.isEmpty) {
+        return false;
       }
-      if (!attempt.active || relayToken.isEmpty) return false;
       final relay = attempt.audioRelay = _HostRelay(
         _engine,
         transport,
         _signaling,
       );
-      final initial = allocation;
-      final connected = initial != null && initial.routeId.isNotEmpty
-          ? await relay.follow(_signaling, initial, token, attempt)
-          : await relay.open(
-              buildRelayUri(
-                _signaling.serverUrl,
-                path,
-                sid,
-                relayToken,
-                role: 'host',
-              ),
-              token,
-              attempt,
-            );
+      final connected = await relay.follow(_signaling, initial, token, attempt);
       if (!connected) relay.close();
       return connected;
     } catch (_) {
@@ -2211,44 +2174,25 @@ class HostSessionController extends ChangeNotifier {
       }
 
       Future<bool> switchToRelay() async {
-        RelayFallbackEvent? allocation;
-        var relayToken = route.relayToken;
-        var path = route.relayPath;
-        if (relayToken.isEmpty && !fallback.isCompleted) {
+        if (!fallback.isCompleted) {
           _signaling.sendRelayFallback(sessionId: sid);
         }
-        if (relayToken.isEmpty) {
-          final result = await _signaling
-              .waitForRelayAllocation(
-                fallback.future,
-                sessionId: sid,
-                channel: 'video',
-                cancelled: () => !rt.active,
-              )
-              .then<RelayFallbackEvent?>(
-                (event) => event,
-                onError: (Object _) => null,
-              );
-          allocation = result;
-          relayToken = result?.relayToken ?? '';
-          path = result?.relayPath ?? path;
+        final initial = await _signaling
+            .waitForRelayAllocation(
+              fallback.future,
+              sessionId: sid,
+              channel: 'video',
+              cancelled: () => !rt.active,
+            )
+            .then<RelayFallbackEvent?>(
+              (event) => event,
+              onError: (Object _) => null,
+            );
+        if (!rt.active || initial == null || initial.routeId.isEmpty || initial.relayToken.isEmpty) {
+          return false;
         }
-        if (!rt.active || relayToken.isEmpty) return false;
         rt.relay = _HostRelay(_engine, transport, _signaling);
-        final initial = allocation;
-        final connected = initial != null && initial.routeId.isNotEmpty
-            ? await rt.relay!.follow(_signaling, initial, token, rt)
-            : await rt.relay!.open(
-                buildRelayUri(
-                  _signaling.serverUrl,
-                  path,
-                  sid,
-                  relayToken,
-                  role: 'host',
-                ),
-                token,
-                rt,
-              );
+        final connected = await rt.relay!.follow(_signaling, initial, token, rt);
         return connected;
       }
 
@@ -2674,7 +2618,7 @@ class _HostRelay {
   final SignalingClient _signaling;
   final OsmiumEngine engine;
   final Pointer<Void> transport;
-  WebSocket? _ws;
+  HttpsChannel? _ws;
   Timer? _pump;
   Timer? _silenceTimer;
 
@@ -2727,10 +2671,10 @@ class _HostRelay {
     String ticket = '',
   }) async {
     bool closed() => !attempt.active || _closed || cancelled?.call() == true;
-    WebSocket? opened;
+    HttpsChannel? opened;
     try {
       final headers = relayAdmissionHeaders(allocation, ticket);
-      final ws = await openVerifiedRelaySocket(
+      final ws = await openHttpsRelay(
         uri,
         allocation?.node?.address,
         () => _signaling.connectSocket(uri, headers: headers),
@@ -2758,7 +2702,7 @@ class _HostRelay {
       final inbound = await openRelayInbound(
         _signaling, ws, allocation,
         commit: commit == null ? null : () => commit(
-          () => !closed() && ws.readyState == WebSocket.open && bindNative(),
+          () => !closed() && ws.readyState == HttpsChannel.open && bindNative(),
         ),
       );
       if (inbound == null || closed() ||
@@ -2820,7 +2764,7 @@ class _HostRelay {
               raw is Uint8List ? raw : Uint8List.fromList(raw),
             );
             received += raw.length;
-            if (flow && ws.readyState == WebSocket.open) {
+            if (flow && ws.readyState == HttpsChannel.open) {
               ws.add('{"type":"relay_ack","bytes":$received}');
             }
           }
@@ -2836,7 +2780,7 @@ class _HostRelay {
         if (!mediaAllowed ||
             closed() ||
             !identical(_ws, ws) ||
-            ws.readyState != WebSocket.open ||
+            ws.readyState != HttpsChannel.open ||
             (flow && sent - acked >= 768 * 1024)) {
           return;
         }

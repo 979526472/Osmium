@@ -4040,6 +4040,10 @@ abstract class AppLocalizations {
   /// **'Network'**
   String get networkOsdTitle;
 
+  String osdSignalProtocol(String protocol);
+
+  String osdRelayProtocol(String protocol);
+
   /// No description provided for @osdLossPercent.
   ///
   /// In en, this message translates to:

@@ -277,7 +277,7 @@ class AppController extends ChangeNotifier {
     };
     final proxies = <String, String>{};
     for (final uri in origins) {
-      final secure = uri.scheme == 'https' || uri.scheme == 'wss';
+      final secure = uri.scheme == 'https';
       final scheme = secure ? 'https' : 'http';
       final port = uri.hasPort ? uri.port : (secure ? 443 : 80);
       final key = '$scheme://${uri.host}:$port';

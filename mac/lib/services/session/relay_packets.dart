@@ -16,22 +16,19 @@ Uri buildRelayUri(
   final query = {
     'sessionId': sessionId,
     'role': role,
-    if (routeId == null) 'token': relayToken else 'routeId': routeId,
+    'routeId': ?routeId,
     'flow': '1',
   };
-  if (trimmed.startsWith('wss://') ||
-      trimmed.startsWith('ws://') ||
-      trimmed.startsWith('https://') ||
-      trimmed.startsWith('http://')) {
+  if (Uri.parse(trimmed).hasScheme) {
     final parsed = Uri.parse(trimmed);
-    final wsScheme = (parsed.scheme == 'http' || parsed.scheme == 'ws')
-        ? 'ws'
-        : 'wss';
+    if (!parsed.isScheme('https') || parsed.userInfo.isNotEmpty || parsed.hasFragment || parsed.hasQuery) {
+      throw const FormatException('Invalid relay endpoint');
+    }
     final normalizedPath = parsed.path.isEmpty || parsed.path == '/'
         ? '/relay'
         : parsed.path;
     return parsed.replace(
-      scheme: wsScheme,
+      scheme: 'https',
       path: normalizedPath,
       queryParameters: query,
     );

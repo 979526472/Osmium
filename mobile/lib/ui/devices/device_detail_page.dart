@@ -178,7 +178,7 @@ class _DeviceDetailPageState extends ConsumerState<DeviceDetailPage> {
                   title: context.l10n.forceDisconnect,
                   onTap: () {
                     Navigator.of(ctx).pop();
-                    app.forceDisconnectDevice(device.deviceId);
+                    app.forceDisconnectDevice(device);
                   },
                 ),
               ],

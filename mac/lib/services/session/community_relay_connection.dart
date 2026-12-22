@@ -1,8 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
+
+import 'package:osmium_network/https_channel.dart';
+import 'package:osmium_network/socket_timeout.dart' show openVerifiedRelaySocket;
 
 import '../signaling/signaling_client.dart';
+
+export 'package:osmium_network/socket_timeout.dart' show openVerifiedRelaySocket;
 
 typedef CommitRelay = Future<bool> Function(bool Function() canSwitch);
 
@@ -150,7 +154,7 @@ class CommunityRelayConnection {
         audio ? route.audioRelayPath : route.relayPath,
       );
       bool ready = false;
-      if (endpoint?.scheme == 'wss' && endpoint?.hasAuthority == true) {
+      if (endpoint?.scheme == 'https' && endpoint?.hasAuthority == true) {
         try {
           ready = await open(
             route, cancelled, failed, route.replacement ? commit : null,
@@ -183,7 +187,7 @@ class CommunityRelayConnection {
   }
 }
 
-void closeRelaySocket(WebSocket? socket, bool defer) {
+void closeRelaySocket(HttpsChannel? socket, bool defer) {
   if (socket == null) return;
   // Normally the server retires the old relay after both peers are ready.
   if (defer) {
@@ -193,43 +197,26 @@ void closeRelaySocket(WebSocket? socket, bool defer) {
   }
 }
 
-Future<WebSocket> openVerifiedRelaySocket(
+Future<HttpsChannel> openHttpsRelay(
   Uri endpoint,
   String? address,
-  Future<WebSocket> Function() legacy,
+  Future<HttpsChannel> Function() byHostname,
   Map<String, dynamic>? headers,
-) async {
-  if (address == null || address.isEmpty) return openRelaySocket(legacy());
-  final target = InternetAddress.tryParse(address);
-  if (target == null || target.type != InternetAddressType.IPv4) {
-    return openRelaySocket(legacy());
-  }
-  final port = endpoint.hasPort ? endpoint.port : 443;
-  final client = HttpClient();
-  client.findProxy = (_) => 'DIRECT';
-  client.connectionFactory = (uri, proxyHost, proxyPort) {
-    if (proxyHost != null || uri.host != endpoint.host || uri.port != port) {
-      throw StateError('Relay endpoint changed');
-    }
-    return Socket.startConnect(target, port);
-  };
-  try {
-    return await openRelaySocket(WebSocket.connect(
-      endpoint.toString(),
-      headers: headers,
-      customClient: client,
-    ));
-  } catch (_) {
-    // Fall back to the endpoint host name (and configured proxy policy) when
-    // connecting directly to the pinned IPv4 node address fails.
-  } finally {
-    client.close();
-  }
-  return openRelaySocket(legacy());
-}
+) => openVerifiedRelaySocket(
+  endpoint,
+  address,
+  () => openRelaySocket(byHostname()),
+  (client) => openRelaySocket(HttpsChannel.connect(
+    endpoint.toString(),
+    headers: headers,
+    customClient: client,
+    allowHttp3: true,
+    address: address,
+  )),
+);
 
-Future<WebSocket> openRelaySocket(
-  Future<WebSocket> opening, {
+Future<HttpsChannel> openRelaySocket(
+  Future<HttpsChannel> opening, {
   RelayWaitSink? progress,
 }) async {
   const timeout = Duration(seconds: 8);
@@ -247,16 +234,20 @@ Future<WebSocket> openRelaySocket(
   }
 }
 
-Map<String, dynamic>? relayAdmissionHeaders(RelayFallbackEvent? route, String ticket) =>
-    route == null ? null : {'Authorization': 'Bearer $ticket'};
+Map<String, dynamic> relayAdmissionHeaders(RelayFallbackEvent? route, String ticket) {
+  if (route == null || route.routeId.isEmpty || !RegExp(r'^[0-9a-f]{64}$').hasMatch(ticket)) {
+    throw const FormatException('Invalid relay allocation');
+  }
+  return {'Authorization': 'Bearer $ticket'};
+}
 
 Future<({Stream<dynamic> stream, bool? flowControl})?> openRelayInbound(
   SignalingClient signaling,
-  WebSocket socket,
+  HttpsChannel socket,
   RelayFallbackEvent? route, {
   Future<bool> Function()? commit,
 }) async {
-  if (route == null) return (stream: socket, flowControl: null);
+  if (route == null || route.routeId.isEmpty) return null;
   final messages = StreamIterator<dynamic>(socket);
   var accepted = false;
   try {

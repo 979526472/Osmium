@@ -246,6 +246,8 @@ class SessionSignals {
       a.colorFlags == b.colorFlags &&
       a.transportRoute == b.transportRoute &&
       a.relayLocation == b.relayLocation &&
+      a.signalProtocol == b.signalProtocol &&
+      a.relayProtocol == b.relayProtocol &&
       a.receivedFrames == b.receivedFrames &&
       a.droppedFrames == b.droppedFrames &&
       a.firstFrameRendered == b.firstFrameRendered &&

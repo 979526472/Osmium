@@ -665,6 +665,8 @@
   "networkOsdMedium": "中",
   "networkOsdSize": "网络浮层尺寸",
   "networkOsdSmall": "小",
+  "osdSignalProtocol": "信令{protocol}",
+  "osdRelayProtocol": "中继{protocol}",
   "networkOsdTitle": "网络",
   "osdLossPercent": "丢包 {percent}%",
   "osdPositionLocked": "锁定浮层位置",

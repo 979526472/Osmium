@@ -23,7 +23,30 @@ val gitCommitHash = runCatching {
     ?: providers.environmentVariable("GITHUB_SHA").orNull
         ?.takeIf(gitCommitPattern::matches).orEmpty()
 
+val http3Dir = layout.buildDirectory.dir("generated/http3")
+val http3Source = rootProject.file("../../native/osmium-h3")
+val buildHttp3 = tasks.register("buildHttp3") {
+    inputs.dir(http3Source)
+    outputs.dir(http3Dir)
+    val output = http3Dir.get().asFile
+    val cache = layout.buildDirectory.dir("cargo").get().asFile
+    val ndk = androidComponents.sdkComponents.ndkDirectory
+    doLast {
+        val python = if (System.getProperty("os.name").startsWith("Windows")) listOf("py", "-3") else listOf("python3")
+        for (abi in listOf("arm64-v8a", "x86_64")) {
+            val command = python + listOf(http3Source.resolve("build.py").absolutePath, "android", abi,
+                output.resolve("$abi/libosmium_h3.so").absolutePath, "--ndk", ndk.get().asFile.absolutePath)
+            val process = ProcessBuilder(command).inheritIO()
+            process.environment()["CARGO_TARGET_DIR"] = cache.absolutePath
+            check(process.start().waitFor() == 0) { "HTTP/3 build failed for $abi" }
+        }
+    }
+}
+
+tasks.named("preBuild") { dependsOn(buildHttp3) }
+
 android {
+    sourceSets.getByName("main").jniLibs.srcDir(http3Dir.get().asFile)
     namespace = "com.osmium.osmium_mobile"
     compileSdk = 36
     ndkVersion = "28.2.13676358"

@@ -404,6 +404,7 @@ public sealed class RemoteSessionLaunchArgs
         init;
     }
 
+    public Func<string?>? GetSignalingProtocol { get; init; }
     public Func<RelayConnectionInfo?>? GetVideoRelayInfo { get; init; }
     public Func<RelayConnectionInfo?>? GetAudioRelayInfo { get; init; }
     public Func<Task<bool>>? RequestRelaySwitchAsync { get; init; }
@@ -1857,39 +1858,30 @@ public sealed partial class P2PCoordinator : IDisposable
                     relayAttempted = true;
 
                     RelayFallbackEventArgs? allocation = null;
-                    string rToken = bridge.RelayToken;
-                    string rPath = string.IsNullOrWhiteSpace(bridge.RelayPath) ? "/relay" : bridge.RelayPath;
-                    if (string.IsNullOrWhiteSpace(rToken))
+                    ReportStage(Tr("Conn_RequestingRelay", "Requesting Cloud Relay…"));
+                    try
                     {
-                        ReportStage(Tr("Conn_RequestingRelay", "Requesting Cloud Relay…"));
-                        try
-                        {
-                            if (!relayFallbackTcs.Task.IsCompleted)
-                                await _signaling.SendRelayFallbackAsync(sessionId, ct: ct);
-                            var rf = allocation = await _signaling.WaitForRelayAllocationAsync(
-                                relayFallbackTcs.Task, sessionId, "video", ct, ReportRelayWait);
-                            rToken = rf.RelayToken;
-                            if (!string.IsNullOrWhiteSpace(rf.RelayPath)) rPath = rf.RelayPath;
-                        }
-                        catch (TimeoutException)
-                        {
-                            relayTimedOut = true;
-                        }
-                        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-                        {
-                        }
+                        if (!relayFallbackTcs.Task.IsCompleted)
+                            await _signaling.SendRelayFallbackAsync(sessionId, ct: ct);
+                        allocation = await _signaling.WaitForRelayAllocationAsync(
+                            relayFallbackTcs.Task, sessionId, "video", ct, ReportRelayWait);
+                    }
+                    catch (TimeoutException)
+                    {
+                        relayTimedOut = true;
+                    }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                    {
                     }
 
-                    if (string.IsNullOrWhiteSpace(rToken)) return false;
+                    if (allocation == null || string.IsNullOrWhiteSpace(allocation.RelayToken)) return false;
 
                     clientRelay?.Dispose();
-                    string sigNorm = SignalingClient.NormalizeServerUrl(_settings.Settings.SignalingServerUrl);
-                    var relayUri = CloudRelayTransport.BuildRelayUri(sigNorm, rPath, sessionId, "client", rToken);
                     clientRelay = new CloudRelayTransport(transport, "Relay", _log)
                     {
                         StartupProgress = ReportRelayWait
                     };
-                    bool relayOk = await clientRelay.ConnectAndBindAsync(relayUri, sessionToken, 1,
+                    bool relayOk = await clientRelay.ConnectAndBindAsync(sessionToken, 1,
                         GetEffectiveRelayConnectTimeoutMs(), ct, _signaling, allocation);
                     ct.ThrowIfCancellationRequested();
                     if (!relayOk)
@@ -2109,7 +2101,7 @@ public sealed partial class P2PCoordinator : IDisposable
                 if (!relayOnly && transportRoute != 1 && (transportRoute != 4 || automaticVideoRecovery))
                 {
                     clientRecovery = new DirectRelayRecovery(_signaling, _log, sessionId,
-                        SignalingClient.NormalizeServerUrl(s.SignalingServerUrl), sessionToken, transport, 1,
+                        sessionToken, transport, 1,
                         GetEffectiveRelayConnectTimeoutMs(), automatic: relayFallbackAllowed,
                         hasExistingRelay: () => clientRelay?.ConnectionInfo != null,
                         automaticEnabled: () => _settings.Settings.AutomaticRelayFallback);
@@ -2145,6 +2137,7 @@ public sealed partial class P2PCoordinator : IDisposable
                         TargetDeviceName = targetDeviceName,
                         TransportRoute = transportRoute,
                         ActiveEndpoint = epSb.ToString(),
+                        GetSignalingProtocol = () => _signaling.HttpProtocol,
                         GetVideoRelayInfo = () => clientRelay?.ConnectionInfo ?? clientRecovery?.ConnectionInfo,
                         GetAudioRelayInfo = () => clientRelay?.ConnectionInfo ?? clientRecovery?.ConnectionInfo,
                         RequestRelaySwitchAsync = clientRecovery == null ? null : clientRecovery.RequestRelayAsync,
@@ -2316,7 +2309,7 @@ public sealed partial class P2PCoordinator : IDisposable
         }
         catch (Exception ex)
         {
-            if (ex is IOException or System.Net.WebSockets.WebSocketException or System.Net.Sockets.SocketException)
+            if (ex is IOException or HttpRequestException or System.Net.Sockets.SocketException)
                 RetryNetwork();
             _log.Error($"ConnectToRemoteAsync error: {ex}");
             return (false, ex.Message);

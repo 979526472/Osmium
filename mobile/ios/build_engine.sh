@@ -17,5 +17,7 @@ cmake -S "$SRCROOT/../native" -B "$build" -G "Unix Makefiles" \
     -DCMAKE_OSX_ARCHITECTURES="$archs" \
     -DCMAKE_OSX_DEPLOYMENT_TARGET="$IPHONEOS_DEPLOYMENT_TARGET"
 cmake --build "$build" --target osmium_ios_engine --parallel
+export CARGO_TARGET_DIR="$TARGET_TEMP_DIR/osmium-h3"
+python3 "$SRCROOT/../../native/osmium-h3/build.py" "$PLATFORM_NAME" "$ARCHS" "$build/libosmium_h3.a"
 xcrun libtool -static -o "$SCRIPT_OUTPUT_FILE_0" \
-    "$build/lib/libosmium_ios_engine.a" "$build/lib/libmbedx509.a" "$build/lib/libmbedcrypto.a" "$build/lib/libopus.a"
+    "$build/libosmium_h3.a" "$build/lib/libosmium_ios_engine.a" "$build/lib/libmbedx509.a" "$build/lib/libmbedcrypto.a" "$build/lib/libopus.a"

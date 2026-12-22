@@ -350,6 +350,10 @@ class _SessionOsdOverlayState extends State<SessionOsdOverlay> {
     final stats = widget.readouts ?? widget.stats;
     final level = widget.settings.osdLevel;
     final parts = <String>[
+      if (stats.relayProtocol case final String version)
+        context.l10n.osdRelayProtocol(version),
+      if (stats.signalProtocol case final String version)
+        context.l10n.osdSignalProtocol(version),
       '${stats.fps} FPS  ·  ${stats.rttMs} ms',
       if (level.index >= OsdLevel.standard.index)
         '${stats.codecLabel}${stats.isHdr ? ' HDR' : ''}  ·  ${(stats.bitrateKbps / 1000).toStringAsFixed(1)} Mbps  ·  ${stats.routeLabel}',
@@ -416,7 +420,11 @@ class _SessionOsdOverlayState extends State<SessionOsdOverlay> {
                 children: [
                   Expanded(
                     child: Text(
-                      context.l10n.networkOsdTitle,
+                      switch ((stats.relayProtocol, stats.signalProtocol)) {
+                        (final String v, _) => context.l10n.osdRelayProtocol(v),
+                        (_, final String v) => context.l10n.osdSignalProtocol(v),
+                        _ => context.l10n.networkOsdTitle,
+                      },
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: fontSize,

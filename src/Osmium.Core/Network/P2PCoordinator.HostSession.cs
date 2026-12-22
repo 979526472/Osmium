@@ -772,7 +772,7 @@ public sealed partial class P2PCoordinator : IDisposable
                                 {
                                     try
                                     {
-                                        if (!skipDirectAudio || string.IsNullOrWhiteSpace(bridge.AudioRelayToken))
+                                        if (!audioFbTcs.Task.IsCompleted)
                                         {
                                             await _signaling.SendRelayFallbackAsync(sidForAudio, "audio");
                                         }
@@ -782,34 +782,20 @@ public sealed partial class P2PCoordinator : IDisposable
                                     }
 
                                     RelayFallbackEventArgs? allocation = null;
-                                    string arToken = bridge.AudioRelayToken;
-                                    string arPath = string.IsNullOrWhiteSpace(bridge.AudioRelayPath)
-                                        ? "/relay-audio"
-                                        : bridge.AudioRelayPath;
-                                    if (string.IsNullOrWhiteSpace(arToken))
+                                    try
                                     {
-                                        try
-                                        {
-                                            var rf = allocation = await _signaling.WaitForRelayAllocationAsync(
-                                                audioFbTcs.Task, sidForAudio, "audio", audioCt);
-                                            arToken = rf.AudioRelayToken;
-                                            if (!string.IsNullOrWhiteSpace(rf.AudioRelayPath))
-                                                arPath = rf.AudioRelayPath;
-                                        }
-                                        catch
-                                        {
-                                        }
+                                        allocation = await _signaling.WaitForRelayAllocationAsync(
+                                            audioFbTcs.Task, sidForAudio, "audio", audioCt);
+                                    }
+                                    catch
+                                    {
                                     }
 
-                                    if (!string.IsNullOrWhiteSpace(arToken) && !audioCt.IsCancellationRequested)
+                                    if (allocation != null && !string.IsNullOrWhiteSpace(allocation.AudioRelayToken) && !audioCt.IsCancellationRequested)
                                     {
-                                        string sigNorm = SignalingClient.NormalizeServerUrl(
-                                            _settings.Settings.SignalingServerUrl);
-                                        var relayUri = CloudRelayTransport.BuildRelayUri(
-                                            sigNorm, arPath, sidForAudio, "host", arToken);
                                         var aRelay = new CloudRelayTransport(audioTxLocal, "Audio Relay", _log);
                                         bool relayOk = await aRelay.ConnectAndBindAsync(
-                                            relayUri, audioSessionToken, 2, GetEffectiveRelayConnectTimeoutMs(), audioCt, _signaling,
+                                            audioSessionToken, 2, GetEffectiveRelayConnectTimeoutMs(), audioCt, _signaling,
                                             allocation, canOpen: CanUseAudioRelay);
                                         if (relayOk && !audioCt.IsCancellationRequested)
                                         {
@@ -826,7 +812,7 @@ public sealed partial class P2PCoordinator : IDisposable
                                             }
 
                                             aReady = true;
-                                            _log.Info($"Host independent audio connected via {arPath}");
+                                            _log.Info($"Host independent audio connected via {allocation.AudioRelayPath}");
                                         }
                                         else
                                         {
@@ -952,7 +938,7 @@ public sealed partial class P2PCoordinator : IDisposable
 
                         try
                         {
-                            if (string.IsNullOrWhiteSpace(bridge.RelayToken) && !relayFallbackTcs.Task.IsCompleted)
+                            if (!relayFallbackTcs.Task.IsCompleted)
                             {
                                 await _signaling.SendRelayFallbackAsync(args.SessionId);
                             }
@@ -962,30 +948,20 @@ public sealed partial class P2PCoordinator : IDisposable
                         }
 
                         RelayFallbackEventArgs? allocation = null;
-                        string rToken = bridge.RelayToken;
-                        string rPath = string.IsNullOrWhiteSpace(bridge.RelayPath) ? "/relay" : bridge.RelayPath;
-                        if (string.IsNullOrWhiteSpace(rToken))
+                        try
                         {
-                            try
-                            {
-                                var rf = allocation = await _signaling.WaitForRelayAllocationAsync(
-                                    relayFallbackTcs.Task, args.SessionId, "video", lifetime);
-                                rToken = rf.RelayToken;
-                                if (!string.IsNullOrWhiteSpace(rf.RelayPath)) rPath = rf.RelayPath;
-                            }
-                            catch
-                            {
-                            }
+                            allocation = await _signaling.WaitForRelayAllocationAsync(
+                                relayFallbackTcs.Task, args.SessionId, "video", lifetime);
+                        }
+                        catch
+                        {
                         }
 
-                        if (string.IsNullOrWhiteSpace(rToken)) return false;
+                        if (allocation == null || string.IsNullOrWhiteSpace(allocation.RelayToken)) return false;
 
                         hostRelay?.Dispose();
-                        string sigNorm = SignalingClient.NormalizeServerUrl(_settings.Settings.SignalingServerUrl);
-                        var relayUri =
-                            CloudRelayTransport.BuildRelayUri(sigNorm, rPath, args.SessionId, "host", rToken);
                         hostRelay = new CloudRelayTransport(transport, "Relay", _log);
-                        bool relayOk = await hostRelay.ConnectAndBindAsync(relayUri, sessionToken, 2,
+                        bool relayOk = await hostRelay.ConnectAndBindAsync(sessionToken, 2,
                             GetEffectiveRelayConnectTimeoutMs(), lifetime, _signaling, allocation);
                         if (!relayOk)
                         {
@@ -1341,7 +1317,7 @@ public sealed partial class P2PCoordinator : IDisposable
                     lifetime.ThrowIfCancellationRequested();
                     _activeHostRecovery = !relayOnly && hostRelayAllowed && transportRoute != 1
                         ? new DirectRelayRecovery(_signaling, _log, args.SessionId,
-                            SignalingClient.NormalizeServerUrl(_settings.Settings.SignalingServerUrl), sessionToken,
+                            sessionToken,
                             transport, 2, GetEffectiveRelayConnectTimeoutMs(),
                             hasExistingRelay: () => hostRelay?.ConnectionInfo != null)
                         : null;

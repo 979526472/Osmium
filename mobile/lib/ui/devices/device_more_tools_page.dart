@@ -439,7 +439,7 @@ class _DeviceMoreToolsPageState extends ConsumerState<DeviceMoreToolsPage> {
                               title: context.l10n.forceDisconnect,
                               onTap: () {
                                 OsmiumHaptics.confirm();
-                                app.forceDisconnectDevice(device.deviceId);
+                                app.forceDisconnectDevice(device);
                               },
                             ),
                           ],

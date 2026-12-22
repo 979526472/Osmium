@@ -629,6 +629,8 @@
   <data name="Session_RouteLan" xml:space="preserve"><value>局域网直连</value></data>
   <data name="Session_RouteIpv6" xml:space="preserve"><value>IPv6公网直连</value></data>
   <data name="Session_RouteDirect" xml:space="preserve"><value>直接连接</value></data>
+  <data name="Session_OsdSignalHttp" xml:space="preserve"><value>信令{0}</value></data>
+  <data name="Session_OsdRelayHttp" xml:space="preserve"><value>中继{0}</value></data>
   <data name="Session_OsdConnTypeFmt" xml:space="preserve"><value>连接类型: {0}</value></data>
   <data name="Session_OsdLatencyFmt" xml:space="preserve"><value>网络延迟: {0} ms</value></data>
   <data name="Session_OsdNativeResFmt" xml:space="preserve"><value>被控端分辨率: {0} × {1}</value></data>

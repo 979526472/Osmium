@@ -1,36 +1,24 @@
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:osmium_network/client_version.dart';
+
 import '../strings.dart';
 
 class OsmiumConstants {
   OsmiumConstants._();
 
-  static const String defaultSignalingUrl = 'wss://api.osmiumremote.org';
+  static const String defaultSignalingUrl = 'https://api.osmiumremote.org';
   static const String defaultApiBaseUrl = 'https://api.osmiumremote.org';
-  static const String protocolVersion = '1.4.0.0';
-  static const String minimumSupportedVersion = '1.3.0.0';
+  static const String protocolVersion = clientVersion;
+  static const String minimumSupportedVersion = minimumClientVersion;
   static String get userAgent =>
       'Osmium-${Platform.isLinux ? 'Linux' : 'Mac'}/$protocolVersion';
 
   static String get osVersion =>
       '${Platform.isLinux ? 'Linux' : 'macOS'} ${Platform.operatingSystemVersion}';
 
-  static bool isVersionSupported(String? raw) {
-    if (raw == null) return false;
-    final clean = raw.trim().replaceFirst(RegExp(r'^[vV]'), '');
-    final m = RegExp(r'^(\d+)\.(\d+)(?:\.(\d+))?(?:\.(\d+))?')
-        .firstMatch(clean);
-    if (m == null) return false;
-    final maj = int.parse(m.group(1)!);
-    final min = int.parse(m.group(2)!);
-    final pat = int.parse(m.group(3) ?? '0');
-    final bld = int.parse(m.group(4) ?? '0');
-    if (maj != 1) return maj > 1;
-    if (min != 3) return min > 3;
-    if (pat != 0) return pat > 0;
-    return bld >= 0;
-  }
+  static bool isVersionSupported(String? raw) => supportsClientVersion(raw);
 
   /// Frame-rate choices supported by the Windows host.
   static const int minStreamFps = 10;

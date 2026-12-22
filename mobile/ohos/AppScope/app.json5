@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "org.osmiumremote.harmony",
     "vendor": "OsmiumRemote",
-    "versionCode": 1040013,
-    "versionName": "1.4.0.0",
+    "versionCode": 1040114,
+    "versionName": "1.4.1.0",
     "icon": "$media:layered_image",
     "label": "$string:app_name"
   }

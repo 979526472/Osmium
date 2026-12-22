@@ -4,7 +4,7 @@ namespace Osmium.Core.Models;
 
 public static class AppVersionInfo
 {
-    public const string MinimumSupported = "1.3.1.0";
+    public const string MinimumSupported = "1.4.1.0";
     private static readonly Version MinimumSupportedVersion = Version.Parse(MinimumSupported);
 
     public static string Current

@@ -8,6 +8,7 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'dart:ui' show Offset;
 
+import 'package:osmium_network/https_channel.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show PhysicalKeyboardKey;
@@ -609,7 +610,7 @@ class RemoteSessionController extends ChangeNotifier {
   bool get relaySwitchPending => _relaySwitchPending;
   bool get isLanVideo => engine.getTransportRoute(_transportHandle) == 1;
   final _relayBound = <int>{};
-  WebSocket? _relayWs;
+  HttpsChannel? _relayWs;
   Timer? _relayPumpTimer;
   Timer? _relaySilenceTimer;
   Timer? _videoRouteTimer;
@@ -1444,55 +1445,31 @@ class RemoteSessionController extends ChangeNotifier {
           updateStatus();
         }
 
-        RelayFallbackEvent? allocation;
-        var relayToken = bridge.relayToken;
-        if (relayToken.trim().isEmpty && !relayFallbackComp.isCompleted) {
+        if (!relayFallbackComp.isCompleted) {
           signaling.sendRelayFallback(sessionId: sid);
         }
-        var relayPath = bridge.relayPath;
-        if (relayToken.trim().isEmpty) {
-          try {
-            final rf = await signaling.waitForRelayAllocation(
-              relayFallbackComp.future,
-              sessionId: sid,
-              channel: 'video',
-              cancelled: aborted,
-              progress: reportWait,
-            );
-            allocation = rf;
-            if (rf.relayToken.trim().isNotEmpty) relayToken = rf.relayToken;
-            if (rf.relayPath.trim().isNotEmpty) relayPath = rf.relayPath;
-          } catch (_) {}
-        }
-        if (aborted() || relayToken.trim().isEmpty) {
-          debugPrint(
-            '[OsmiumRelay] no relay token (bridge=${bridge.relayToken.isEmpty}, '
-            'allocation=${allocation == null ? 'none' : allocation.routeId}) '
-            'session=$sid',
+        final RelayFallbackEvent route;
+        try {
+          route = await signaling.waitForRelayAllocation(
+            relayFallbackComp.future,
+            sessionId: sid,
+            channel: 'video',
+            cancelled: aborted,
+            progress: reportWait,
           );
+        } catch (_) {
+          return false;
+        }
+        if (aborted() || route.routeId.isEmpty || route.relayToken.isEmpty) {
           _relayStage = 'no-token';
           return false;
         }
-
-        final route = allocation;
-        final bool relayOk;
-        if (route != null && route.routeId.isNotEmpty) {
-          relayOk = await _openCommunityVideoRelay(
-            route,
-            sessionToken,
-            aborted,
-            progress: reportWait,
-          );
-        } else {
-          relayOk = await _connectCloudRelay(
-            sessionId: sid,
-            relayPath: relayPath,
-            relayToken: relayToken,
-            sessionToken: sessionToken,
-            aborted: aborted,
-            progress: reportWait,
-          );
-        }
+        final relayOk = await _openCommunityVideoRelay(
+          route,
+          sessionToken,
+          aborted,
+          progress: reportWait,
+        );
         if (aborted() || !relayOk) {
           if (!aborted() && _relayStage.isEmpty) _relayStage = 'route';
           return false;
@@ -1904,22 +1881,19 @@ class RemoteSessionController extends ChangeNotifier {
     final query = {
       'sessionId': sessionId,
       'role': 'client',
-      if (routeId == null) 'token': relayToken else 'routeId': routeId,
+      'routeId': ?routeId,
       'flow': '1',
     };
-    if (trimmed.startsWith('wss://') ||
-        trimmed.startsWith('ws://') ||
-        trimmed.startsWith('https://') ||
-        trimmed.startsWith('http://')) {
+    if (Uri.parse(trimmed).hasScheme) {
       final parsed = Uri.parse(trimmed);
-      final wsScheme = (parsed.scheme == 'http' || parsed.scheme == 'ws')
-          ? 'ws'
-          : 'wss';
+      if (!parsed.isScheme('https') || parsed.userInfo.isNotEmpty || parsed.hasFragment || parsed.hasQuery) {
+        throw const FormatException('Invalid relay endpoint');
+      }
       final normalizedPath = parsed.path.isEmpty || parsed.path == '/'
           ? '/relay'
           : parsed.path;
       return parsed.replace(
-        scheme: wsScheme,
+        scheme: 'https',
         path: normalizedPath,
         queryParameters: query,
       );
@@ -2189,7 +2163,7 @@ class RemoteSessionController extends ChangeNotifier {
     bool Function()? canOpen,
   }) async {
     Uri? relayUri;
-    WebSocket? opened;
+    HttpsChannel? opened;
     try {
       if (aborted() || canOpen?.call() == false) return false;
       final targetUri = relayUri = _buildRelayUri(
@@ -2200,9 +2174,9 @@ class RemoteSessionController extends ChangeNotifier {
       );
 
       final headers = relayAdmissionHeaders(allocation, relayToken);
-      Future<WebSocket> openSocket() => WebSocket.connect(targetUri.toString(), headers: headers);
+      Future<HttpsChannel> openSocket() => HttpsChannel.connect(targetUri.toString(), headers: headers);
       final ws = allocation != null || progress == null
-          ? await openVerifiedRelaySocket(targetUri, allocation?.node?.address, openSocket, headers)
+          ? await openHttpsRelay(targetUri, allocation?.node?.address, openSocket, headers)
           : await openRelaySocket(openSocket(), progress: progress);
       if (aborted() || canOpen?.call() == false || _transportHandle == null) {
         await ws.close();
@@ -2223,7 +2197,7 @@ class RemoteSessionController extends ChangeNotifier {
             !engine.enableRelay(
               transport: transport,
               sessionToken16: sessionToken,
-              label: 'wss-relay',
+              label: 'https-relay',
             )) {
           return false;
         }
@@ -2236,7 +2210,7 @@ class RemoteSessionController extends ChangeNotifier {
       final inbound = await openRelayInbound(
         signaling, ws, allocation,
         commit: commit == null ? null : () => commit(
-          () => !aborted() && ws.readyState == WebSocket.open && bindNative(),
+          () => !aborted() && ws.readyState == HttpsChannel.open && bindNative(),
         ),
       );
       if (inbound == null || aborted() ||
@@ -2299,7 +2273,7 @@ class RemoteSessionController extends ChangeNotifier {
               receivedBytes += bytes.length;
               final now = ackClock.elapsedMilliseconds;
               if (flowControl &&
-                  ws.readyState == WebSocket.open &&
+                  ws.readyState == HttpsChannel.open &&
                   (lastAckBytes == 0 || now - lastAckMs >= 20 ||
                       receivedBytes - lastAckBytes >= 32 * 1024)) {
                 ws.add('{"type":"relay_ack","bytes":$receivedBytes}');
@@ -2440,8 +2414,8 @@ class RemoteSessionController extends ChangeNotifier {
     );
   }
 
-  void _flushRelayOutgoing(WebSocket ws, Pointer<Void> transport) {
-    if (ws.readyState != WebSocket.open) return;
+  void _flushRelayOutgoing(HttpsChannel ws, Pointer<Void> transport) {
+    if (ws.readyState != HttpsChannel.open) return;
 
     final batch = BytesBuilder(copy: false);
     var count = 0;
@@ -2765,7 +2739,7 @@ class RemoteSessionController extends ChangeNotifier {
           case 5: // RelayOutgoingPacket
             final ws = _relayWs;
             if (ws != null &&
-                ws.readyState == WebSocket.open &&
+                ws.readyState == HttpsChannel.open &&
                 ev.payload.isNotEmpty) {
               final framed = Uint8List(2 + ev.payload.length);
               ByteData.sublistView(framed)
@@ -2852,9 +2826,11 @@ class RemoteSessionController extends ChangeNotifier {
       if (next.firstFrameRendered && !_hasReceivedFirstFrame) {
         _onFirstFrameRendered();
       }
-      _stats = next.transportRoute == 4 && _videoRelayLocation.isNotEmpty
-          ? next.withRelayLocation(_videoRelayLocation)
-          : next;
+      _stats = next.withTransport(
+        next.transportRoute == 4 ? _videoRelayLocation : '',
+        _request?.lanPeer == null ? signaling.httpProtocol : null,
+        _relayWs?.readyState == HttpsChannel.open ? _relayWs?.protocol : null,
+      );
       _osdStats = _osdAverager.add(_stats);
       if (yuvFallbackStarted) _emitToast(OsmiumI18n.current.yuv420DecodeFallback);
       final now = networkClock.elapsedMilliseconds;
@@ -3815,7 +3791,7 @@ class RemoteSessionController extends ChangeNotifier {
     _displaySwitchTimeout?.cancel();
     _displaySwitchTimeout = null;
     if (current.videoWidth != _stats.videoWidth || current.videoHeight != _stats.videoHeight) {
-      _stats = current.withRelayLocation(_stats.relayLocation);
+      _stats = current.withTransport(_stats.relayLocation, _stats.signalProtocol, _stats.relayProtocol);
       notifyListeners();
     }
     if (!_disposed && _displaySwitch.value == pending) {

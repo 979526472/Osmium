@@ -1828,6 +1828,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get networkOsd => 'Network status OSD';
 
   @override
+  String osdSignalProtocol(String protocol) {
+    return 'Signal $protocol';
+  }
+
+  @override
+  String osdRelayProtocol(String protocol) {
+    return 'Relay $protocol';
+  }
+
+  @override
   String get networkOsdTitle => 'Network status';
 
   @override
@@ -2148,7 +2158,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String serverAddressHint(Object url) {
-    return 'Leave empty to use the official server ($url). Accepts wss://, ws://, https://, http:// or a domain.';
+    return 'Leave empty to use the official server ($url). Enter an HTTPS URL or domain.';
   }
 
   @override

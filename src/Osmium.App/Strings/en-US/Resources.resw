@@ -629,6 +629,8 @@
   <data name="Session_RouteLan" xml:space="preserve"><value>LAN Direct</value></data>
   <data name="Session_RouteIpv6" xml:space="preserve"><value>IPv6 Direct</value></data>
   <data name="Session_RouteDirect" xml:space="preserve"><value>Direct</value></data>
+  <data name="Session_OsdSignalHttp" xml:space="preserve"><value>Signal {0}</value></data>
+  <data name="Session_OsdRelayHttp" xml:space="preserve"><value>Relay {0}</value></data>
   <data name="Session_OsdConnTypeFmt" xml:space="preserve"><value>Connection: {0}</value></data>
   <data name="Session_OsdLatencyFmt" xml:space="preserve"><value>Latency: {0} ms</value></data>
   <data name="Session_OsdNativeResFmt" xml:space="preserve"><value>Host Res: {0} × {1}</value></data>

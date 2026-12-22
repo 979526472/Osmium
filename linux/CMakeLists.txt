@@ -139,3 +139,15 @@ if(NOT CMAKE_BUILD_TYPE MATCHES "Debug")
   install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
     COMPONENT Runtime)
 endif()
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+get_filename_component(H3_PROJECT "${CMAKE_CURRENT_LIST_FILE}" REALPATH)
+get_filename_component(H3_PROJECT_DIR "${H3_PROJECT}" DIRECTORY)
+set(H3_RUNTIME "${CMAKE_CURRENT_BINARY_DIR}/libosmium_h3.so")
+add_custom_target(osmium_http3 ALL
+  COMMAND "${Python3_EXECUTABLE}" "${H3_PROJECT_DIR}/../native/osmium-h3/build.py"
+          linux "${CMAKE_SYSTEM_PROCESSOR}" "${H3_RUNTIME}"
+  BYPRODUCTS "${H3_RUNTIME}"
+  VERBATIM)
+add_dependencies(${BINARY_NAME} osmium_http3)
+install(FILES "${H3_RUNTIME}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}" COMPONENT Runtime)

@@ -1,6 +1,6 @@
 {
   "name": "entry",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Osmium for HarmonyOS",
   "license": "Apache-2.0",
   "dependencies": {}

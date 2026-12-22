@@ -1047,6 +1047,10 @@
   "networkOsdMedium": "Medium",
   "networkOsdSize": "Network Monitor Size",
   "networkOsdSmall": "Small",
+  "osdSignalProtocol": "Signal {protocol}",
+  "osdRelayProtocol": "Relay {protocol}",
+  "@osdSignalProtocol": {"placeholders": {"protocol": {"type": "String"}}},
+  "@osdRelayProtocol": {"placeholders": {"protocol": {"type": "String"}}},
   "networkOsdTitle": "Network",
   "osdLossPercent": "Loss {percent}%",
   "@osdLossPercent": {

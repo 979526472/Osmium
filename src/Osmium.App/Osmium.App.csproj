@@ -6,9 +6,9 @@
         <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
         <RootNamespace>Osmium.App</RootNamespace>
         <AssemblyName>Osmium</AssemblyName>
-        <Version>1.4.0.0</Version>
-        <AssemblyVersion>1.4.0.0</AssemblyVersion>
-        <FileVersion>1.4.0.0</FileVersion>
+        <Version>1.4.1.0</Version>
+        <AssemblyVersion>1.4.1.0</AssemblyVersion>
+        <FileVersion>1.4.1.0</FileVersion>
         <Copyright>Copyright © Osmium Development Team</Copyright>
         <DefaultLanguage>zh-CN</DefaultLanguage>
         <SatelliteResourceLanguages>zh-CN;zh-Hans;en-US</SatelliteResourceLanguages>
@@ -178,6 +178,14 @@
             <OsmiumNativeBinDir Condition="'$(OsmiumNativeBinDir)' == '' and Exists('..\..\native\bin\$(OsmiumNativePlatform)\Release\OsmiumEngine.dll')">..\..\native\bin\$(OsmiumNativePlatform)\Release</OsmiumNativeBinDir>
             <OsmiumNativeBinDir Condition="'$(OsmiumNativeBinDir)' == '' and '$(OsmiumNativePlatform)' == 'x64'">..\..\native\build\bin\Release</OsmiumNativeBinDir>
         </PropertyGroup>
+        <PropertyGroup>
+            <Http3Output>$(IntermediateOutputPath)osmium_h3.dll</Http3Output>
+            <Http3Python Condition="'$(Http3Python)' == ''">py -3</Http3Python>
+        </PropertyGroup>
+        <Exec Condition="'$(DesignTimeBuild)' != 'true'" Command="$(Http3Python) &quot;..\..\native\osmium-h3\build.py&quot; windows $(OsmiumNativePlatform) &quot;$(Http3Output)&quot;" />
+        <ItemGroup Condition="Exists('$(Http3Output)')">
+            <None Include="$(Http3Output)" Link="osmium_h3.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+        </ItemGroup>
         <ItemGroup Condition="Exists('$(OsmiumNativeBinDir)\OsmiumEngine.dll')">
             <None Include="$(OsmiumNativeBinDir)\OsmiumEngine.dll" Link="OsmiumEngine.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
             <None Include="$(OsmiumNativeBinDir)\SDL3.dll" Condition="Exists('$(OsmiumNativeBinDir)\SDL3.dll')" Link="SDL3.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

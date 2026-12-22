@@ -2215,7 +2215,7 @@ namespace osmium::mobile
         SwitchMediaPath(static_cast<int32_t>(TransportRoute::CloudRelay), true);
         m_Connected.store(true, std::memory_order_release);
         m_RelayRebinding.store(false, std::memory_order_release);
-        LOGI("Cloud Relay enabled: %s", label ? label : "WSS");
+        LOGI("Cloud Relay enabled: %s", label ? label : "HTTPS");
         upgradeLock.unlock();
         m_UpgradeCv.notify_all();
         if (stayOnRelay && (GetPeerCaps() & proto::kPeerCapAdaptiveRoute) != 0)

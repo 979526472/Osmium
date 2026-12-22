@@ -6,6 +6,7 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:math';
 
+import 'package:osmium_network/https_channel.dart';
 import 'package:flutter/foundation.dart';
 import 'package:osmium_network/lan_channel.dart';
 import 'package:osmium_network/lan_client.dart';
@@ -554,7 +555,7 @@ class RemoteSessionController extends ChangeNotifier {
 
   CommunityRelayConnection? _videoCommunityRelay;
   final _relayBound = <int>{};
-  WebSocket? _relayWs;
+  HttpsChannel? _relayWs;
   Timer? _relayPumpTimer;
   Timer? _relaySilenceTimer;
   Timer? _videoRouteTimer;
@@ -1357,67 +1358,50 @@ class RemoteSessionController extends ChangeNotifier {
           updateStatus();
         }
 
-        RelayFallbackEvent? allocation;
-        var relayToken = bridge.relayToken;
-        if (relayToken.trim().isEmpty && !relayFallbackComp.isCompleted) {
+        if (!relayFallbackComp.isCompleted) {
           signaling.sendRelayFallback(sessionId: sid);
         }
-        var relayPath = bridge.relayPath;
-        if (relayToken.trim().isEmpty) {
-          try {
-            final rf = await signaling.waitForRelayAllocation(
-              relayFallbackComp.future,
-              sessionId: sid,
-              channel: 'video',
-              cancelled: aborted,
-              progress: reportWait,
-            );
-            allocation = rf;
-            if (rf.relayToken.trim().isNotEmpty) relayToken = rf.relayToken;
-            if (rf.relayPath.trim().isNotEmpty) relayPath = rf.relayPath;
-          } catch (_) {}
-        }
-        if (aborted() || relayToken.trim().isEmpty) return false;
-
-        final route = allocation;
-        final bool relayOk;
-        if (route != null && route.routeId.isNotEmpty) {
-          _videoCommunityRelay?.close();
-          final connection = _videoCommunityRelay = CommunityRelayConnection(
-            signaling,
-            (offer, cancelled, lost, commit) => _connectCloudRelay(
-              sessionId: sid,
-              relayPath: offer.relayPath,
-              relayToken: offer.relayToken,
-              sessionToken: sessionToken,
-              aborted: () => aborted() || cancelled(),
-              connectionLost: lost,
-              allocation: offer,
-              commit: commit,
-            ),
-            (defer) {
-              _relayPumpTimer?.cancel();
-              _relaySilenceTimer?.cancel();
-              _videoRelayLocation = '';
-              final socket = _relayWs;
-              _relayWs = null;
-              closeRelaySocket(socket, defer);
-            },
-          );
-          relayOk = await connection.start(route, progress: reportWait);
-          if (!relayOk && identical(_videoCommunityRelay, connection)) {
-            _videoCommunityRelay = null;
-            connection.close();
-          }
-        } else {
-          relayOk = await _connectCloudRelay(
+        final RelayFallbackEvent route;
+        try {
+          route = await signaling.waitForRelayAllocation(
+            relayFallbackComp.future,
             sessionId: sid,
-            relayPath: relayPath,
-            relayToken: relayToken,
-            sessionToken: sessionToken,
-            aborted: aborted,
+            channel: 'video',
+            cancelled: aborted,
             progress: reportWait,
           );
+        } catch (_) {
+          return false;
+        }
+        if (aborted() || route.routeId.isEmpty || route.relayToken.isEmpty) {
+          return false;
+        }
+        _videoCommunityRelay?.close();
+        final connection = _videoCommunityRelay = CommunityRelayConnection(
+          signaling,
+          (offer, cancelled, lost, commit) => _connectCloudRelay(
+            sessionId: sid,
+            relayPath: offer.relayPath,
+            relayToken: offer.relayToken,
+            sessionToken: sessionToken,
+            aborted: () => aborted() || cancelled(),
+            connectionLost: lost,
+            allocation: offer,
+            commit: commit,
+          ),
+          (defer) {
+            _relayPumpTimer?.cancel();
+            _relaySilenceTimer?.cancel();
+            _videoRelayLocation = '';
+            final socket = _relayWs;
+            _relayWs = null;
+            closeRelaySocket(socket, defer);
+          },
+        );
+        final relayOk = await connection.start(route, progress: reportWait);
+        if (!relayOk && identical(_videoCommunityRelay, connection)) {
+          _videoCommunityRelay = null;
+          connection.close();
         }
         if (aborted() || !relayOk) return false;
         _relayAttempts++;
@@ -1798,7 +1782,7 @@ class RemoteSessionController extends ChangeNotifier {
     RelayWaitSink? progress,
   }) async {
     Uri? relayUri;
-    WebSocket? opened;
+    HttpsChannel? opened;
     try {
       final targetUri = _buildRelayUri(
         relayPath: relayPath,
@@ -1809,9 +1793,9 @@ class RemoteSessionController extends ChangeNotifier {
       relayUri = targetUri;
 
       final headers = relayAdmissionHeaders(allocation, relayToken);
-      Future<WebSocket> openSocket() => signaling.connectSocket(targetUri, headers: headers);
+      Future<HttpsChannel> openSocket() => signaling.connectSocket(targetUri, headers: headers);
       final ws = allocation != null || progress == null
-          ? await openVerifiedRelaySocket(targetUri, allocation?.node?.address, openSocket, headers)
+          ? await openHttpsRelay(targetUri, allocation?.node?.address, openSocket, headers)
           : await openRelaySocket(openSocket(), progress: progress);
       if (aborted() || _transportHandle == null) {
         await ws.close();
@@ -1830,7 +1814,7 @@ class RemoteSessionController extends ChangeNotifier {
             !engine.enableRelay(
               transport: transport,
               sessionToken16: sessionToken,
-              label: 'wss-relay',
+              label: 'https-relay',
             )) {
           return false;
         }
@@ -1843,7 +1827,7 @@ class RemoteSessionController extends ChangeNotifier {
       final inbound = await openRelayInbound(
         signaling, ws, allocation,
         commit: commit == null ? null : () => commit(
-          () => !aborted() && ws.readyState == WebSocket.open && bindNative(),
+          () => !aborted() && ws.readyState == HttpsChannel.open && bindNative(),
         ),
       );
       if (inbound == null || aborted() ||
@@ -1903,7 +1887,7 @@ class RemoteSessionController extends ChangeNotifier {
               receivedBytes += bytes.length;
               final now = ackClock.elapsedMilliseconds;
               if (flowControl &&
-                  ws.readyState == WebSocket.open &&
+                  ws.readyState == HttpsChannel.open &&
                   (lastAckBytes == 0 ||
                       now - lastAckMs >= 20 ||
                       receivedBytes - lastAckBytes >= 32 * 1024)) {
@@ -2032,8 +2016,8 @@ class RemoteSessionController extends ChangeNotifier {
     );
   }
 
-  void _flushRelayOutgoing(WebSocket ws, Pointer<Void> transport) {
-    if (ws.readyState != WebSocket.open) return;
+  void _flushRelayOutgoing(HttpsChannel ws, Pointer<Void> transport) {
+    if (ws.readyState != HttpsChannel.open) return;
     final batch = pollRelayBatch(engine, transport);
     if (batch != null) {
       try {
@@ -2258,7 +2242,7 @@ class RemoteSessionController extends ChangeNotifier {
           case 5: // RelayOutgoingPacket
             final ws = _relayWs;
             if (ws != null &&
-                ws.readyState == WebSocket.open &&
+                ws.readyState == HttpsChannel.open &&
                 ev.payload.isNotEmpty) {
               final framed = Uint8List(2 + ev.payload.length);
               ByteData.sublistView(framed)
@@ -2315,9 +2299,11 @@ class RemoteSessionController extends ChangeNotifier {
       }
       final enteredYuv420Fallback =
           next.yuv420FallbackActive && !_stats.yuv420FallbackActive;
-      _stats = next.transportRoute == 4 && _videoRelayLocation.isNotEmpty
-          ? next.withRelayLocation(_videoRelayLocation)
-          : next;
+      _stats = next.withTransport(
+        next.transportRoute == 4 ? _videoRelayLocation : '',
+        _request?.lanPeer == null ? signaling.httpProtocol : null,
+        _relayWs?.readyState == HttpsChannel.open ? _relayWs?.protocol : null,
+      );
       _osdStats = _osdAverager.add(_stats);
       if (enteredYuv420Fallback && _settings.enableYuv444) {
         _emitToast(appStrings.yuv444FallbackToast);

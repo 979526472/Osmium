@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
-using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using Osmium.Core.Models;
@@ -11,31 +10,11 @@ namespace Osmium.Core.Network;
 
 public sealed partial class SignalingClient : IDisposable
 {
-    private async Task ReceiveLoopAsync(ClientWebSocket ws, CancellationToken ct)
+    private async Task ReceiveLoopAsync(HttpsSignalChannel ws, CancellationToken ct)
     {
-        var buffer = new byte[64 * 1024];
-        using var ms = new MemoryStream();
-
-        while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
+        while (ws.Open && !ct.IsCancellationRequested && await ws.ReceiveAsync(ct) is { } text)
         {
-            ms.SetLength(0);
-            WebSocketReceiveResult result;
-            do
-            {
-                result = await ws.ReceiveAsync(buffer, ct);
-                if (result.MessageType == WebSocketMessageType.Close)
-                {
-                    return;
-                }
-
-                ms.Write(buffer, 0, result.Count);
-            } while (!result.EndOfMessage);
-
-            if (result.MessageType != WebSocketMessageType.Text) continue;
-            if (ws != _ws) continue;
-
-            string text = Encoding.UTF8.GetString(ms.ToArray());
-            ProcessMessage(ws, text);
+            if (ws == _ws) ProcessMessage(ws, text);
         }
     }
 
@@ -82,12 +61,12 @@ public sealed partial class SignalingClient : IDisposable
             ? GetLoginGeneration?.Invoke(id.GetString()!) : null;
 
     // Pushes carry a user ID but cannot authenticate a new login of the same user.
-    private long? AccountPushGeneration(ClientWebSocket socket, JsonElement root)
+    private long? AccountPushGeneration(HttpsSignalChannel socket, JsonElement root)
         => _isTransportRegistered && socket == _ws && _authenticatedLogin is { } login &&
            login.Socket == socket && login.Generation == CurrentLoginGeneration(root)
             ? login.Generation : null;
 
-    private void ProcessMessage(ClientWebSocket socket, string json)
+    private void ProcessMessage(HttpsSignalChannel socket, string json)
     {
         try
         {
@@ -1316,7 +1295,7 @@ public sealed partial class SignalingClient : IDisposable
     }
 
     private async Task RunHeartbeatLoopAsync(
-        ClientWebSocket ws,
+        HttpsSignalChannel ws,
         TaskCompletionSource<bool> registerTcs,
         Action markHeartbeatAbort,
         CancellationToken ct)
@@ -1359,7 +1338,7 @@ public sealed partial class SignalingClient : IDisposable
         while (!ct.IsCancellationRequested)
         {
             TimeSpan waitDelay = firstTick || Volatile.Read(ref _consecutiveFailures) == 0
-                ? HeartbeatInterval
+                ? (_liveSessions.IsEmpty ? HeartbeatInterval : TimeSpan.FromSeconds(10))
                 : HeartbeatRetryDelay;
             firstTick = false;
 
@@ -1439,7 +1418,7 @@ public sealed partial class SignalingClient : IDisposable
         while (!ct.IsCancellationRequested)
         {
             int heartbeatAborted = 0;
-            ClientWebSocket? activeWs = null;
+            HttpsSignalChannel? activeWs = null;
 
             try
             {
@@ -1456,15 +1435,11 @@ public sealed partial class SignalingClient : IDisposable
                     throw new NotSupportedException("Signaling server only supports IPv4.");
                 }
 
-                using var ws = new ClientWebSocket();
                 _ = _routeIpv4.RefreshAsync(reconnect: true);
-                activeWs = ws;
-                ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(15);
-                ws.Options.HttpVersion = HttpVersion.Version11;
-                ws.Options.HttpVersionPolicy = HttpVersionPolicy.RequestVersionExact;
-
                 using var ipv4Handler = new SocketsHttpHandler
                 {
+                    AllowAutoRedirect = false,
+                    UseCookies = false,
                     Proxy = LocalProxyPolicy.Instance,
                     ConnectCallback = async (context, token) =>
                     {
@@ -1499,6 +1474,8 @@ public sealed partial class SignalingClient : IDisposable
                     }
                 };
                 using var invoker = new HttpMessageInvoker(ipv4Handler);
+                using var ws = new HttpsSignalChannel(serverUri, invoker);
+                activeWs = ws;
                 using var connectWakeCts = new CancellationTokenSource();
                 using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct, connectWakeCts.Token);
                 connectCts.CancelAfter(ConnectTimeout);
@@ -1511,7 +1488,7 @@ public sealed partial class SignalingClient : IDisposable
 
                 try
                 {
-                    await ws.ConnectAsync(serverUri, invoker, connectCts.Token);
+                    await ws.ConnectAsync(connectCts.Token);
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested &&
                                                          connectWakeCts.IsCancellationRequested)

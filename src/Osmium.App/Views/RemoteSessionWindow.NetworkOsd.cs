@@ -125,6 +125,8 @@ public sealed partial class RemoteSessionWindow
 
         var shown = stats;
         ApplyOsdReadouts(ref shown);
+        var protocol = HttpProtocolLabel(stats.TransportRoute, compact: true);
+        NetworkOsdTitle.Text = protocol.Length > 0 ? protocol : LocalizationService.GetString("Session_NetworkOsdTitle");
         uint shownRtt = _osdReadoutsHeld ? shown.RttMs : rtt;
         NetworkOsdLatency.Text = shownRtt > 0 ? string.Format(CultureInfo.CurrentCulture, "{0} ms", shownRtt) : "—";
         NetworkOsdBitrate.Text = LocalizationService.Format("Session_NetworkOsdBitrateFmt", Math.Max(0, shown.BitrateMbps));

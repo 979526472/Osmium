@@ -2119,6 +2119,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get networkOsdSmall => '小';
 
   @override
+  String osdSignalProtocol(String protocol) {
+    return '信令$protocol';
+  }
+
+  @override
+  String osdRelayProtocol(String protocol) {
+    return '中继$protocol';
+  }
+
+  @override
   String get networkOsdTitle => '网络';
 
   @override

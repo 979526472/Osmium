@@ -125,7 +125,7 @@ jobs:
           assets=resources/rawfile/flutter_assets
           files=(ets/modules.abc "$assets/AssetManifest.bin" "$assets/assets/fonts/zh-cn-l.ttf"
             "$assets/assets/images/osmium_launch_atlas.webp" "$assets/assets/images/osmium_launch_frames.json")
-          libs=(libflutter.so libosmium_mobile_engine.so libc++_shared.so)
+          libs=(libflutter.so libosmium_mobile_engine.so libosmium_h3.so libc++_shared.so)
           if [[ "$BUILD_MODE" == debug ]]; then
             files+=("$assets/kernel_blob.bin")
           else

@@ -5,7 +5,7 @@
     <UseWPF>true</UseWPF>
     <StartupObject>Osmium.Updater.Program</StartupObject>
     <ApplicationIcon>..\..\assets\osmium.ico</ApplicationIcon>
-    <Version>1.4.0.0</Version>
+    <Version>1.4.1.0</Version>
     <Platforms>x64;ARM64</Platforms>
     <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
     <CetCompat Condition="'$(RuntimeIdentifier)' == 'win-x64'">false</CetCompat>

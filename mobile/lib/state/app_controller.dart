@@ -1038,8 +1038,8 @@ class AppController extends ChangeNotifier {
     });
   }
 
-  void forceDisconnectDevice(String deviceId) {
-    signaling.sendForceDisconnect(deviceId);
+  void forceDisconnectDevice(AccountDeviceDto device) {
+    signaling.sendForceDisconnect(device);
   }
 
   Future<({bool ok, String message})> executeRemotePowerAction(

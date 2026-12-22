@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
-using System.Net.WebSockets;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -38,15 +37,10 @@ public static class RelayDiagnostics
         string corrId = ExtractCorrelationId(responseHeaders);
 
         int httpStatus = (int)statusCode;
-        string wsErr = string.Empty;
         string sockErr = string.Empty;
         for (Exception? cur = ex; cur != null; cur = cur.InnerException)
         {
-            if (cur is WebSocketException wse && string.IsNullOrEmpty(wsErr))
-            {
-                wsErr = wse.WebSocketErrorCode.ToString();
-            }
-            else if (cur is HttpRequestException hre && httpStatus == 0 && hre.StatusCode.HasValue)
+            if (cur is HttpRequestException hre && httpStatus == 0 && hre.StatusCode.HasValue)
             {
                 httpStatus = (int)hre.StatusCode.Value;
             }
@@ -61,7 +55,6 @@ public static class RelayDiagnostics
         if (!string.IsNullOrEmpty(sessionId)) sb.Append($", session={sessionId}");
         if (httpStatus > 0) sb.Append($", http={httpStatus}");
         if (!string.IsNullOrEmpty(corrId)) sb.Append($", reqId={corrId}");
-        if (!string.IsNullOrEmpty(wsErr)) sb.Append($", wsErr={wsErr}");
         if (!string.IsNullOrEmpty(sockErr)) sb.Append($", sockErr={sockErr}");
         sb.Append(')');
         if (ex != null)

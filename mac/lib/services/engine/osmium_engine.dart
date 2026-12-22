@@ -324,7 +324,7 @@ class OsmiumEngine {
   bool enableRelay({
     required Pointer<Void> transport,
     required Uint8List sessionToken16,
-    String label = 'wss-relay',
+    String label = 'https-relay',
   }) {
     final b = _bindings;
     if (b == null || transport == nullptr) return false;

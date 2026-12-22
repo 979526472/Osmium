@@ -3161,7 +3161,7 @@ namespace osmium
         }
         {
             std::lock_guard<std::mutex> st(m_StatsMutex);
-            m_RelayEndpointStr = (endpointLabel && *endpointLabel) ? endpointLabel : "Cloud Relay (WSS)";
+            m_RelayEndpointStr = (endpointLabel && *endpointLabel) ? endpointLabel : "Cloud Relay (HTTPS)";
         }
 
         m_ActiveLocalPort.store(0);
@@ -3171,7 +3171,7 @@ namespace osmium
         upgradeLock.unlock();
         m_UpgradeCv.notify_all();
         m_Connected.store(true, std::memory_order_release);
-        OSM_LOG_INFO("OsmiumTransport switched to Cloud Relay (WSS) mode");
+        OSM_LOG_INFO("OsmiumTransport switched to Cloud Relay (HTTPS) mode");
         if (stayOnRelay && (GetPeerCaps() & proto::kPeerCapAdaptiveRoute) != 0)
             SendUpgradeControl(proto::P2pUpgradeOp::Decline, 0, sessionToken, "");
         MaybeStartUpgradeLoop();

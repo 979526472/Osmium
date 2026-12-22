@@ -3044,6 +3044,10 @@ abstract class AppLocalizations {
   /// **'Network status'**
   String get networkOsdTitle;
 
+  String osdSignalProtocol(String protocol);
+
+  String osdRelayProtocol(String protocol);
+
   /// No description provided for @networkOsdSize.
   ///
   /// In en, this message translates to:
@@ -3563,7 +3567,6 @@ abstract class AppLocalizations {
   /// No description provided for @serverAddressHint.
   ///
   /// In en, this message translates to:
-  /// **'Leave empty to use the official server ({url}). Accepts wss://, ws://, https://, http:// or a domain.'**
   String serverAddressHint(Object url);
 
   /// No description provided for @auto.

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'client_version.dart';
+import 'https_channel.dart';
 import 'tls_socket.dart';
 
 // Future.timeout stops waiting, but the handshake can still return a live socket.
@@ -17,21 +19,59 @@ Future<T> withSocketTimeout<T extends Object>(
   },
 );
 
-Future<WebSocket> connectSignalingSocket(
+String httpsServerUrl(String raw) {
+  var url = raw.trim().replaceFirst(
+    RegExp(r'^(?:wss?|http)://', caseSensitive: false),
+    'https://',
+  );
+  if (!url.contains('://')) url = 'https://$url';
+  return url.replaceFirst(RegExp(r'/+$'), '');
+}
+
+Future<T> openVerifiedRelaySocket<T>(
+  Uri endpoint,
+  String? address,
+  Future<T> Function() byHostname,
+  Future<T> Function(HttpClient client)? byAddress,
+) async {
+  final target = address == null ? null : InternetAddress.tryParse(address);
+  if (target == null ||
+      target.type != InternetAddressType.IPv4 ||
+      byAddress == null) {
+    return byHostname();
+  }
+  final client = HttpsChannel.pinnedClient(endpoint, target);
+  try {
+    return await byAddress(client);
+  } catch (_) {
+    client.close(force: true);
+    return byHostname();
+  }
+}
+
+Future<HttpsChannel> connectSignalingSocket(
   String url,
   Duration timeout, {
+  String version = clientVersion,
   String Function(Uri) findProxy = HttpClient.findProxyFromEnvironment,
 }) async {
-  final endpoint = Uri.parse(url);
-  final client = HttpClient();
-  final clock = Stopwatch()..start();
-  if (endpoint.isScheme('wss')) {
-    // Own the TCP connection through CONNECT and TLS. HttpClient otherwise
-    // detaches the proxy socket before the TLS handshake can be cancelled.
+  final base = Uri.parse(httpsServerUrl(url));
+  if (!base.isScheme('https') ||
+      base.hasQuery ||
+      base.hasFragment ||
+      base.userInfo.isNotEmpty) {
+    throw const HttpException('Expected HTTPS origin');
+  }
+  final endpoint = base.replace(
+    path: '${base.path.replaceFirst(RegExp(r'/+$'), '')}/api/v2/signal',
+  );
+  var tlsConnected = false;
+  Future<HttpsChannel> openChannel(bool poll) async {
+    final client = HttpClient();
     client.findProxy = (_) => 'DIRECT';
     client.connectionFactory = (request, _, _) async {
-      // WebSocket.connect can pass the original implicit WSS port as zero.
-      final uri = request.port == 0 ? request.replace(port: HttpClient.defaultHttpsPort) : request;
+      final clock = Stopwatch()..start();
+      final uri = request;
       if (uri.scheme != 'https') throw const HttpException('Expected HTTPS');
       RawSocket? pending;
       var cancelled = false;
@@ -54,8 +94,17 @@ Future<WebSocket> connectSignalingSocket(
               timeout: remaining,
             );
             if (cancelled) throw const SocketException.closed();
-            final subscription = proxy == null ? null : await _tunnel(tcp, uri, proxy);
-            return await secureWithTimeout(tcp, uri.host, timeout, subscription: subscription);
+            final subscription = proxy == null
+                ? null
+                : await _tunnel(tcp, uri, proxy);
+            final secure = await secureWithTimeout(
+              tcp,
+              uri.host,
+              timeout,
+              subscription: subscription,
+            );
+            tlsConnected = true;
+            return secure;
           } catch (_) {
             await pending?.close();
             pending = null;
@@ -70,17 +119,29 @@ Future<WebSocket> connectSignalingSocket(
         pending?.close();
       });
     };
-  } else {
-    client.findProxy = findProxy;
+    try {
+      return await withSocketTimeout(
+        HttpsChannel.connect(
+          endpoint.toString(),
+          customClient: client,
+          signalVersion: version,
+          allowHttp3: findProxy(endpoint).split(';').first.trim() == 'DIRECT',
+          poll: poll,
+        ),
+        timeout,
+        (socket) => socket.close(1006).ignore(),
+      );
+    } catch (_) {
+      client.close(force: true);
+      rethrow;
+    }
   }
+
   try {
-    return await withSocketTimeout(
-      WebSocket.connect(url, customClient: client),
-      timeout,
-      (socket) => socket.close().ignore(),
-    );
-  } finally {
-    client.close(force: true);
+    return await openChannel(false);
+  } on TimeoutException {
+    if (!tlsConnected) rethrow;
+    return openChannel(true);
   }
 }
 
@@ -99,12 +160,18 @@ Uri _proxyAddress(String route) {
   return proxy;
 }
 
-Future<StreamSubscription<RawSocketEvent>> _tunnel(RawSocket tcp, Uri uri, Uri proxy) async {
+Future<StreamSubscription<RawSocketEvent>> _tunnel(
+  RawSocket tcp,
+  Uri uri,
+  Uri proxy,
+) async {
   final target = Uri(host: uri.host, port: uri.port).authority;
   final auth = proxy.userInfo.isEmpty
       ? ''
       : 'Proxy-Authorization: Basic ${base64Encode(utf8.encode(proxy.userInfo))}\r\n';
-  final request = ascii.encode('CONNECT $target HTTP/1.1\r\nHost: $target\r\n$auth\r\n');
+  final request = ascii.encode(
+    'CONNECT $target HTTP/1.1\r\nHost: $target\r\n$auth\r\n',
+  );
   final reply = StringBuffer();
   final ready = Completer<void>();
   var sent = 0;

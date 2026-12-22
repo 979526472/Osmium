@@ -345,6 +345,8 @@ class SessionStatsSnapshot {
     this.colorFlags = 0,
     this.transportRoute = 0,
     this.relayLocation = '',
+    this.signalProtocol,
+    this.relayProtocol,
     this.receivedFrames = 0,
     this.droppedFrames = 0,
     this.firstFrameRendered = false,
@@ -362,12 +364,14 @@ class SessionStatsSnapshot {
   final int colorFlags;
   final int transportRoute;
   final String relayLocation;
+  final String? signalProtocol;
+  final String? relayProtocol;
   final int receivedFrames;
   final int droppedFrames;
   final bool firstFrameRendered;
   final bool sessionActive;
 
-  SessionStatsSnapshot withRelayLocation(String location) =>
+  SessionStatsSnapshot withTransport(String location, String? signal, String? relay) =>
       SessionStatsSnapshot(
         fps: fps,
         rttMs: rttMs,
@@ -380,6 +384,8 @@ class SessionStatsSnapshot {
         colorFlags: colorFlags,
         transportRoute: transportRoute,
         relayLocation: location,
+        signalProtocol: signal,
+        relayProtocol: transportRoute == 4 ? relay : null,
         receivedFrames: receivedFrames,
         droppedFrames: droppedFrames,
         firstFrameRendered: firstFrameRendered,
@@ -413,6 +419,8 @@ class SessionStatsSnapshot {
         colorFlags: colorFlags,
         transportRoute: transportRoute,
         relayLocation: relayLocation,
+        signalProtocol: signalProtocol,
+        relayProtocol: relayProtocol,
         receivedFrames: receivedFrames,
         droppedFrames: droppedFrames,
         firstFrameRendered: firstFrameRendered,

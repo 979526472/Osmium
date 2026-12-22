@@ -1,7 +1,7 @@
 name: osmium_mac
 description: "Osmium for macOS - Ultra-low-latency remote desktop client."
 publish_to: 'none'
-version: 1.4.0+14
+version: 1.4.1+15
 
 environment:
   sdk: ^3.13.7

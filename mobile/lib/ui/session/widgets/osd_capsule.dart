@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'package:osmium_mobile/core/i18n/osmium_l10n.dart';
 import 'package:osmium_mobile/core/models/host_status.dart';
 import 'package:osmium_mobile/core/models/osmium_settings.dart';
 import 'package:osmium_mobile/core/theme/osmium_theme.dart';
@@ -88,8 +89,15 @@ class _OsdCapsuleState extends State<OsdCapsule> {
       ],
     );
 
+    final protocols = [
+      if (stats.relayProtocol case final String version)
+        context.l10n.osdRelayProtocol(version),
+      if (stats.signalProtocol case final String version)
+        context.l10n.osdSignalProtocol(version),
+    ];
     final List<String> lines = switch (level) {
       OsdLevel.compact => [
+        if (protocols.isNotEmpty) protocols.first,
         '${stats.fps} fps',
         '$mbps Mbps',
         '${stats.rttMs} ms',
@@ -97,6 +105,7 @@ class _OsdCapsuleState extends State<OsdCapsule> {
       OsdLevel.standard => [
         _elapsedString(),
         _routeDisplay(stats),
+        ...protocols,
         '${stats.fps} fps',
         '$mbps Mbps',
         '${stats.rttMs} ms',
@@ -106,6 +115,7 @@ class _OsdCapsuleState extends State<OsdCapsule> {
       OsdLevel.detailed => [
         _elapsedString(),
         _routeDisplay(stats),
+        ...protocols,
         '${stats.fps} fps',
         '$mbps Mbps',
         '${stats.rttMs} ms',
