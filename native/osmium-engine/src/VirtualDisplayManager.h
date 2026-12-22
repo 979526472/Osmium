@@ -47,6 +47,7 @@ namespace osmium
         bool RestoreDisplayPlacement(uint32_t slotId, const OsmiumVirtualDisplayPlacement& placement);
         bool BeginHostDisplayBehavior(HostDisplayBehavior behavior, int width, int height, int refreshHz,
                                       OsmiumVirtualDisplayInfo& outInfo, DisplayRecovery* recovery = nullptr);
+        bool ExclusiveModeMatches(const OsmiumVirtualDisplayInfo& info);
         bool TryExclusiveMode(int width, int height, int refreshHz, OsmiumVirtualDisplayInfo& info);
         bool IsExclusiveOutput(uint32_t slotId);
         int WatchMirroredDisplay(HANDLE pipe, HANDLE ready, HANDLE owner);
@@ -75,6 +76,7 @@ namespace osmium
             VirtualDisplayTopology before;
         };
 
+        bool GetExclusiveSourceLocked(const OsmiumVirtualDisplayInfo& info, std::wstring& name);
         std::optional<DisplayTarget> GetTarget(uint32_t slotId);
         bool PlugDisplayLocked(int width, int height, int refreshHz, int physicalWidthMm, int physicalHeightMm,
                                OsmiumVirtualDisplayInfo& outInfo, DisplayRecovery* recovery = nullptr, bool exclusive = false);
