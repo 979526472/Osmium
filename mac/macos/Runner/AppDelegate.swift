@@ -496,6 +496,7 @@ private final class SessionWindow: NSObject, NSWindowDelegate {
 
   func show() {
     window.center()
+    plugin.prepareSessionWindow()
     window.makeKeyAndOrderFront(nil)
   }
 

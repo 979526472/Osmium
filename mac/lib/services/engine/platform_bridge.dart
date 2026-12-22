@@ -540,8 +540,9 @@ class PlatformBridge {
   Future<bool> requestMicrophonePermission() async =>
       await _invoke<bool>('requestMicrophonePermission') ?? false;
 
-  Future<bool> isFullScreen() async =>
-      await _invoke<bool>('isFullScreen') ?? false;
+  /// Prepare first-frame sizing and return the pre-session fullscreen state.
+  Future<bool> beginSessionWindow() async =>
+      await _invoke<bool>(Platform.isMacOS ? 'beginSessionWindow' : 'isFullScreen') ?? false;
 
   Future<void> setFullScreen(bool enabled) =>
       _invoke<void>('setFullScreen', {'enabled': enabled});

@@ -334,6 +334,7 @@ final class OsmiumNativePlugin: NSObject, FlutterPlugin {
   private var hostAttention = 0
   private var hostNotification: UUID?
   private weak var windowRegistrar: FlutterPluginRegistrar?
+  private var initialSessionSize: NSSize?
   private var mainWindowFit: (before: NSRect, fitted: NSRect)?
 
 
@@ -455,7 +456,10 @@ final class OsmiumNativePlugin: NSObject, FlutterPlugin {
         return
       }
       delegate.openSessionWindow(port: name, title: title, result: result)
-    case "isFullScreen": result(window?.styleMask.contains(.fullScreen) ?? false)
+    case "beginSessionWindow":
+      // Dedicated windows already recorded their size before being shown.
+      if window is MainFlutterWindow { prepareSessionWindow() }
+      result(window?.styleMask.contains(.fullScreen) ?? false)
     case "setFullScreen":
       if let window, window.styleMask.contains(.fullScreen) != enabled {
         window.toggleFullScreen(nil)
@@ -874,10 +878,18 @@ final class OsmiumNativePlugin: NSObject, FlutterPlugin {
     }
   }
 
+  func prepareSessionWindow() {
+    initialSessionSize = window?.frame.size
+  }
+
   private func fitSessionWindow(videoPixels: CGSize, toolbar: CGFloat) {
+    // Only auto-fit once. A resize during connection takes precedence, including on retry.
+    let initialSize = initialSessionSize
+    initialSessionSize = nil
     guard (0...100).contains(toolbar),
           let window = windowRegistrar?.view?.window, let screen = window.screen,
-          !window.styleMask.contains(.fullScreen)
+          window.frame.size == initialSize, !window.inLiveResize,
+          !window.styleMask.contains(.fullScreen), !window.isZoomed
     else { return }
     let visible = screen.visibleFrame
     let frame = window.frame
