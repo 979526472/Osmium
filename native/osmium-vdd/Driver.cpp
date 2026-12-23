@@ -7,6 +7,7 @@
 #include <wdf.h>
 #include <iddcx.h>
 #include <avrt.h>
+#include <d3d10.h>
 #include <dxgi1_5.h>
 #include <d3d11_4.h>
 #include <wrl.h>
@@ -43,8 +44,18 @@ namespace
         ComPtr<IDXGIAdapter1> Adapter;
         ComPtr<ID3D11Device> Device;
         ComPtr<ID3D11DeviceContext> Context;
+        bool IsWarp = false;
 
         explicit Direct3DDevice(LUID luid) : AdapterLuid(luid) {}
+
+        ~Direct3DDevice()
+        {
+            if (Context)
+            {
+                Context->ClearState();
+                Context->Flush();
+            }
+        }
 
         HRESULT Init()
         {
@@ -84,6 +95,7 @@ namespace
                 &Context);
             if (FAILED(hr))
             {
+                IsWarp = true;
                 hr = D3D11CreateDevice(
                     nullptr,
                     D3D_DRIVER_TYPE_WARP,
@@ -96,16 +108,91 @@ namespace
                     nullptr,
                     &Context);
             }
+            else
+            {
+                ComPtr<ID3D10Multithread> multithread;
+                if (SUCCEEDED(Device.As(&multithread)) && multithread)
+                {
+                    multithread->SetMultithreadProtected(TRUE);
+                }
+            }
             return hr;
+        }
+    };
+
+    struct Direct3DDeviceCache
+    {
+        struct Entry
+        {
+            LUID adapterLuid{};
+            std::shared_ptr<Direct3DDevice> device;
+        };
+
+        std::mutex mutex;
+        std::vector<Entry> entries;
+
+        static bool LuidsEqual(const LUID& a, const LUID& b)
+        {
+            return a.LowPart == b.LowPart && a.HighPart == b.HighPart;
+        }
+
+        std::shared_ptr<Direct3DDevice> GetOrCreateDirect3DDevice(LUID renderAdapterLuid)
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            for (auto it = entries.begin(); it != entries.end();)
+            {
+                if (!LuidsEqual(it->adapterLuid, renderAdapterLuid))
+                {
+                    ++it;
+                    continue;
+                }
+                const auto& cached = it->device;
+                if (cached && cached->Device && !cached->IsWarp &&
+                    cached->Device->GetDeviceRemovedReason() == S_OK)
+                {
+                    return cached;
+                }
+                it = entries.erase(it);
+            }
+
+            auto device = std::make_shared<Direct3DDevice>(renderAdapterLuid);
+            if (FAILED(device->Init()))
+            {
+                return nullptr;
+            }
+            if (!device->IsWarp)
+            {
+                entries.push_back({renderAdapterLuid, device});
+            }
+            return device;
+        }
+
+        void InvalidateDirect3DDevice(const std::shared_ptr<Direct3DDevice>& failedDevice)
+        {
+            if (!failedDevice) return;
+            std::lock_guard<std::mutex> lock(mutex);
+            entries.erase(std::remove_if(entries.begin(), entries.end(),
+                [&](const Entry& entry) { return entry.device == failedDevice; }), entries.end());
+        }
+
+        void Clear()
+        {
+            std::vector<Entry> removed;
+            {
+                std::lock_guard<std::mutex> lock(mutex);
+                removed.swap(entries);
+            }
         }
     };
 
     class SwapChainProcessor
     {
     public:
-        SwapChainProcessor(IDDCX_SWAPCHAIN hSwapChain, std::shared_ptr<Direct3DDevice> device, HANDLE hNewFrameEvent)
+        SwapChainProcessor(IDDCX_SWAPCHAIN hSwapChain, std::shared_ptr<Direct3DDevice> device, HANDLE hNewFrameEvent,
+                           std::shared_ptr<Direct3DDeviceCache> deviceCache)
             : m_hSwapChain(hSwapChain)
             , m_Device(std::move(device))
+            , m_DeviceCache(std::move(deviceCache))
             , m_hAvailableBufferEvent(hNewFrameEvent)
         {
             m_hTerminateEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -148,10 +235,29 @@ namespace
             }
         }
 
+        void InvalidateIfRemoved()
+        {
+            if (m_Device && m_Device->Device && m_DeviceCache &&
+                m_Device->Device->GetDeviceRemovedReason() != S_OK)
+            {
+                m_DeviceCache->InvalidateDirect3DDevice(m_Device);
+            }
+        }
+
         void RunCore()
         {
+            if (!m_Device || !m_Device->Device)
+            {
+                return;
+            }
+            if (m_Device->Device->GetDeviceRemovedReason() != S_OK)
+            {
+                InvalidateIfRemoved();
+                return;
+            }
+
             ComPtr<IDXGIDevice> dxgiDevice;
-            if (!m_Device || !m_Device->Device || FAILED(m_Device->Device.As(&dxgiDevice)))
+            if (FAILED(m_Device->Device.As(&dxgiDevice)))
             {
                 return;
             }
@@ -160,6 +266,10 @@ namespace
             setDevice.pDevice = dxgiDevice.Get();
             if (FAILED(IddCxSwapChainSetDevice(m_hSwapChain, &setDevice)))
             {
+                if (m_DeviceCache)
+                {
+                    m_DeviceCache->InvalidateDirect3DDevice(m_Device);
+                }
                 return;
             }
 
@@ -185,21 +295,30 @@ namespace
                 }
                 else if (SUCCEEDED(hr))
                 {
+                    if (buffer.MetaData.pSurface)
+                    {
+                        buffer.MetaData.pSurface->Release();
+                        buffer.MetaData.pSurface = nullptr;
+                    }
                     hr = IddCxSwapChainFinishedProcessingFrame(m_hSwapChain);
                     if (FAILED(hr))
                     {
+                        InvalidateIfRemoved();
                         break;
                     }
                 }
                 else
                 {
+                    InvalidateIfRemoved();
                     break;
                 }
             }
+            InvalidateIfRemoved();
         }
 
         IDDCX_SWAPCHAIN m_hSwapChain = nullptr;
         std::shared_ptr<Direct3DDevice> m_Device;
+        std::shared_ptr<Direct3DDeviceCache> m_DeviceCache;
         HANDLE m_hAvailableBufferEvent = nullptr;
         HANDLE m_hTerminateEvent = nullptr;
         std::thread m_Thread;
@@ -278,6 +397,7 @@ namespace
         uint32_t slotId = 0;
         MonitorModeSpec spec{};
         std::mutex swapChainMutex;
+        std::shared_ptr<Direct3DDeviceCache> deviceCache;
         std::unique_ptr<SwapChainProcessor> swapChainProcessor;
 
         void AssignSwapChain(IDDCX_SWAPCHAIN swapChain, LUID renderAdapterLuid, HANDLE hNewFrameEvent)
@@ -285,13 +405,14 @@ namespace
             std::lock_guard<std::mutex> lock(swapChainMutex);
             swapChainProcessor.reset();
 
-            auto device = std::make_shared<Direct3DDevice>(renderAdapterLuid);
-            if (FAILED(device->Init()))
+            auto device = deviceCache ? deviceCache->GetOrCreateDirect3DDevice(renderAdapterLuid) : nullptr;
+            if (!device || !device->Device)
             {
                 WdfObjectDelete(swapChain);
                 return;
             }
-            swapChainProcessor = std::make_unique<SwapChainProcessor>(swapChain, std::move(device), hNewFrameEvent);
+            swapChainProcessor = std::make_unique<SwapChainProcessor>(
+                swapChain, std::move(device), hNewFrameEvent, deviceCache);
         }
 
         void UnassignSwapChain()
@@ -321,6 +442,33 @@ namespace
 
         std::mutex slotMutex;
         MonitorSlot slots[OSMIUM_VDD_MAX_MONITORS]{};
+        std::shared_ptr<Direct3DDeviceCache> direct3DDeviceCache = std::make_shared<Direct3DDeviceCache>();
+
+        ~DeviceContext()
+        {
+            ClearDirect3DDeviceCache();
+        }
+
+        std::shared_ptr<Direct3DDevice> GetOrCreateDirect3DDevice(LUID renderAdapterLuid)
+        {
+            return direct3DDeviceCache ? direct3DDeviceCache->GetOrCreateDirect3DDevice(renderAdapterLuid) : nullptr;
+        }
+
+        void InvalidateDirect3DDevice(const std::shared_ptr<Direct3DDevice>& failedDevice)
+        {
+            if (direct3DDeviceCache)
+            {
+                direct3DDeviceCache->InvalidateDirect3DDevice(failedDevice);
+            }
+        }
+
+        void ClearDirect3DDeviceCache()
+        {
+            if (direct3DDeviceCache)
+            {
+                direct3DDeviceCache->Clear();
+            }
+        }
 
         HANDLE watchdogStopEvent = nullptr;
         std::thread watchdogThread;
@@ -424,6 +572,7 @@ namespace
                 pContext->shuttingDown.store(true);
                 pContext->StopWatchdog();
                 pContext->UnplugAll();
+                pContext->ClearDirect3DDeviceCache();
                 delete pContext;
                 pContext = nullptr;
             }
@@ -609,6 +758,7 @@ namespace
         {
             wrapper->pContext->StopWatchdog();
             wrapper->pContext->UnplugAll();
+            wrapper->pContext->ClearDirect3DDeviceCache();
         }
         return STATUS_SUCCESS;
     }
@@ -871,6 +1021,7 @@ namespace
         monWrapper->pContext = new MonitorContext();
         monWrapper->pContext->slotId = slotId;
         monWrapper->pContext->spec = spec;
+        monWrapper->pContext->deviceCache = devCtx->direct3DDeviceCache;
 
         IDARG_OUT_MONITORARRIVAL arrivalOut{};
         status = IddCxMonitorArrival(createOut.MonitorObject, &arrivalOut);
