@@ -558,6 +558,8 @@
   "sessionDirectSwitching": "Trying a direct connection",
   "sessionDirectSwitched": "Switched to a direct connection",
   "sessionDirectSwitchFailed": "Could not connect directly. Continuing on the relay.",
+  "bypassLocalProxy": "Bypass local proxy",
+  "bypassLocalProxyHint": "Prefer Wi-Fi or Ethernet for LAN connections. If you still cannot connect, allow local network access in your VPN settings.",
   "ipv6Direct": "IPv6 direct connections",
   "ipv6DirectHint": "Both devices must enable this for new connections to use IPv6. Direct connections use IPv4 by default. LAN connections always use IPv4.",
   "conservativePunching": "Conservative punching",

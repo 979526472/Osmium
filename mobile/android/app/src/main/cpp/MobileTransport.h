@@ -1,6 +1,9 @@
 #pragma once
 
 #include "MobileCrypto.h"
+#if defined(__ANDROID__) || defined(OSMIUM_OHOS_CLIENT) || defined(OSMIUM_IOS_CLIENT)
+#include "MobileLanRoute.h"
+#endif
 #include "OsmiumKcp.h"
 #include "OsmiumNatPunch.h"
 #include "OsmiumPortMapper.h"
@@ -171,7 +174,18 @@ namespace osmium::mobile
             return m_LocalRole == proto::PeerRole::Host ? proto::PeerRole::Client : proto::PeerRole::Host;
         }
         void CloseExtraSockets(int keep = -1);
-        void CloseExtraV6Sockets(int keep = -1);
+        void CloseBoundSockets(int keep = -1);
+#if defined(__ANDROID__) || defined(OSMIUM_OHOS_CLIENT) || defined(OSMIUM_IOS_CLIENT)
+        struct LanCandidate
+        {
+            LanRoute route;
+            int sock;
+            uint16_t port;
+        };
+        std::vector<LanCandidate> m_LanCandidates;
+        LanRoute m_ActiveLanRoute;
+        uint16_t LanCandidatePort(uint32_t address);
+#endif
         bool RawSendTo(int sock, const sockaddr_storage& target, socklen_t addrLen, const void* data, size_t len);
         // Path migration: after a silent spell the socket is disassociated so a Wi-Fi <-> cellular
         // switch picks a new source address, and the peer is re-adopted from its next packet.

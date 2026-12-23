@@ -639,6 +639,14 @@ class AudioTransferSettingsPage extends ConsumerWidget {
                           ),
                           const MobileDivider(),
                           _SwitchRow(
+                            title: context.l10n.bypassLocalProxy,
+                            subtitle: context.l10n.bypassLocalProxyHint,
+                            value: s.bypassLocalProxy,
+                            onChanged: (v) =>
+                                update(s.copyWith(bypassLocalProxy: v)),
+                          ),
+                          const MobileDivider(),
+                          _SwitchRow(
                             title: context.l10n.ipv6Direct,
                             subtitle: context.l10n.ipv6DirectHint,
                             value: s.enableIpv6Direct,

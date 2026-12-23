@@ -2980,6 +2980,10 @@ abstract class AppLocalizations {
 
   String get ipv6DirectHint;
 
+  String get bypassLocalProxy;
+
+  String get bypassLocalProxyHint;
+
   /// No description provided for @turnOnWhenTheRouterDropsOrStuttersLowersP2pProbe.
   ///
   /// In en, this message translates to:

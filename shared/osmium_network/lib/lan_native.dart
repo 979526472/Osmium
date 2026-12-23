@@ -1,6 +1,8 @@
 import 'dart:ffi';
 import 'dart:io';
 
+import 'package:ffi/ffi.dart';
+
 class LanNative {
   static final library = _open();
 
@@ -34,6 +36,17 @@ class LanNative {
           'OsmiumMobile_GetLanSilenceMs',
         )
       : null;
+
+  static final setLanProxyBypass = library.lookupFunction<
+      Void Function(Int32), void Function(int)>('OsmiumMobile_SetLanProxyBypass');
+  static final needsLanRoute = library.lookupFunction<
+      Int32 Function(Uint32), int Function(int)>('OsmiumMobile_NeedsLanRoute');
+  static final bindLanDatagram = library.lookupFunction<
+      Int32 Function(Int32, Uint32),
+      int Function(int, int)>('OsmiumMobile_BindLanDatagram');
+  static final openLanTcp = library.lookupFunction<
+      Int32 Function(Uint32, Uint32, Uint16, Int32, Pointer<Utf8>),
+      int Function(int, int, int, int, Pointer<Utf8>)>('OsmiumMobile_OpenLanTcp');
 
   static final interfaces = library
       .lookupFunction<Int32 Function(Pointer<Uint8>, Int32), int Function(Pointer<Uint8>, int)>(

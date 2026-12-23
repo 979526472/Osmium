@@ -1,6 +1,9 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:osmium_network/lan_network.dart';
+import 'package:osmium_network/lan_socket.dart';
+
 class WakeOnLanService {
   WakeOnLanService._();
 
@@ -105,6 +108,15 @@ class WakeOnLanService {
       }
     } catch (_) {}
 
+    final routes = <String, LanNetwork>{};
+    if (localBindIps.any(LanSocket.needsRoute)) {
+      for (final network in LanNetwork.interfaces()) {
+        if (!LanSocket.needsRoute(network.localAddress)) continue;
+        routes[network.localAddress.address] = network;
+        final broadcast = LanNetwork.addressOf(network.broadcast);
+        targetIps[broadcast.address] = broadcast;
+      }
+    }
     final destinations = targetIps.values.toList();
     final bursts = repeatCount.clamp(1, 5);
     var totalSent = 0;
@@ -113,15 +125,24 @@ class WakeOnLanService {
       for (final mac in validMacs) {
         final packet = buildMagicPacket(mac);
 
+        var routed = false;
         for (final localIp in localBindIps) {
+          final route = routes[localIp.address];
+          if (routes.isNotEmpty && route == null) continue;
           RawDatagramSocket? sock;
           try {
             sock = await RawDatagramSocket.bind(localIp, 0);
+            final bound = route != null && LanSocket.bindDatagram(sock);
             sock.broadcastEnabled = true;
             for (final dest in destinations) {
+              if (route != null && dest.address != '255.255.255.255') {
+                final ip = LanNetwork.number(dest);
+                if (ip != route.broadcast && !route.reaches(ip)) continue;
+              }
               for (final port in validPorts) {
                 try {
                   if (sock.send(packet, dest, port) > 0) {
+                    routed |= bound;
                     totalSent++;
                   }
                 } catch (_) {}
@@ -133,6 +154,7 @@ class WakeOnLanService {
           }
         }
 
+        if (routed) continue;
         RawDatagramSocket? anySock;
         try {
           anySock = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);

@@ -1737,6 +1737,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get conservativePunching => '保守打洞模式';
 
   @override
+  String get bypassLocalProxy => '绕过本地代理';
+
+  @override
+  String get bypassLocalProxyHint =>
+      '局域网直连优先使用Wi-Fi或有线网络。若仍无法连接，请在VPN中允许访问局域网。';
+
+  @override
   String get ipv6Direct => 'IPv6直连';
 
   @override

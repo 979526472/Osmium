@@ -261,7 +261,7 @@ namespace osmium::mobile
         m_UdpConnected.store(false, std::memory_order_release);
         m_PunchAttemptCount = 0;
         CloseExtraSockets();
-        CloseExtraV6Sockets();
+        CloseBoundSockets();
         if (s4 >= 0) ::close(s4);
         if (s6 >= 0 && s6 != s4) ::close(s6);
         {
@@ -281,14 +281,48 @@ namespace osmium::mobile
         m_ExtraSocks.clear();
     }
 
-    void MobileTransport::CloseExtraV6Sockets(int keep)
+    void MobileTransport::CloseBoundSockets(int keep)
     {
         for (const auto& bv : m_ExtraV6Socks)
         {
             if (bv.sock >= 0 && bv.sock != keep) ::close(bv.sock);
         }
         m_ExtraV6Socks.clear();
+#if defined(__ANDROID__) || defined(OSMIUM_OHOS_CLIENT) || defined(OSMIUM_IOS_CLIENT)
+        for (const auto& candidate : m_LanCandidates)
+        {
+            if (candidate.sock != keep) ::close(candidate.sock);
+        }
+        m_LanCandidates.clear();
+#endif
     }
+
+#if defined(__ANDROID__) || defined(OSMIUM_OHOS_CLIENT) || defined(OSMIUM_IOS_CLIENT)
+    uint16_t MobileTransport::LanCandidatePort(uint32_t address)
+    {
+        for (const auto& candidate : m_LanCandidates)
+            if (candidate.route.local == address) return candidate.port;
+        if (m_LanCandidates.size() >= 4) return m_LocalPort4;
+        const auto route = LanRoute::Find(address);
+        if (!route.network) return m_LocalPort4;
+        const int fd = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        if (fd < 0) return m_LocalPort4;
+        sockaddr_in source{};
+        source.sin_family = AF_INET;
+        source.sin_addr.s_addr = htonl(address);
+        socklen_t size = sizeof(source);
+        if (!route.Bind(fd) || ::fcntl(fd, F_SETFL, O_NONBLOCK) != 0 ||
+            ::bind(fd, reinterpret_cast<const sockaddr*>(&source), size) != 0 ||
+            ::getsockname(fd, reinterpret_cast<sockaddr*>(&source), &size) != 0)
+        {
+            ::close(fd);
+            return m_LocalPort4;
+        }
+        const uint16_t port = ntohs(source.sin_port);
+        m_LanCandidates.push_back({route, fd, port});
+        return port;
+    }
+#endif
 
     bool MobileTransport::InitializeLan(uint32_t localAddress, uint16_t& port)
     {
@@ -296,6 +330,10 @@ namespace osmium::mobile
         m_Sock4 = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
         if (m_Sock4 < 0) return false;
         ConfigureUdpBuffers(m_Sock4);
+#if defined(__ANDROID__) || defined(OSMIUM_OHOS_CLIENT) || defined(OSMIUM_IOS_CLIENT)
+        const auto route = LanRoute::Find(localAddress);
+        if (route.Bind(m_Sock4)) m_ActiveLanRoute = route;
+#endif
         sockaddr_in local{};
         local.sin_family = AF_INET;
         local.sin_addr.s_addr = htonl(localAddress);
@@ -311,6 +349,9 @@ namespace osmium::mobile
     {
         if (!m_LanOnly || m_Sock4 < 0 || m_Connected.load() || !port || !key ||
             natpunch::ClassifyIPv4(peerAddress) != natpunch::IPv4Class::Lan) return false;
+#if defined(__ANDROID__) || defined(OSMIUM_OHOS_CLIENT) || defined(OSMIUM_IOS_CLIENT)
+        if (m_ActiveLanRoute.network && !m_ActiveLanRoute.Reaches(peerAddress)) return false;
+#endif
         sockaddr_in peer{};
         peer.sin_family = AF_INET;
         peer.sin_addr.s_addr = htonl(peerAddress);
@@ -434,6 +475,10 @@ namespace osmium::mobile
                     }
                     else
                     {
+#if defined(__ANDROID__) || defined(OSMIUM_OHOS_CLIENT) || defined(OSMIUM_IOS_CLIENT)
+                        if (candTier == 1)
+                            reinterpret_cast<sockaddr_in*>(&ep.addr)->sin_port = htons(LanCandidatePort(ipHost));
+#endif
                         if (appendUnique(primaryLan4, ep)) m_LocalLanIps.push_back(ipHost);
                     }
                 }
@@ -1594,10 +1639,26 @@ namespace osmium::mobile
                             }
                         }
                     }
-                    else if (m_Sock4 >= 0 && !RawSendTo(m_Sock4, cand.addr, cand.addrLen, punchPkt, sizeof(punchPkt)))
+                    else
                     {
-                        ++txFailCount;
-                        if (errno != 0) lastTxErr = errno;
+#if defined(__ANDROID__) || defined(OSMIUM_OHOS_CLIENT) || defined(OSMIUM_IOS_CLIENT)
+                        if (cand.tier == 1 && cand.addr.ss_family == AF_INET)
+                        {
+                            const auto ip = ntohl(reinterpret_cast<const sockaddr_in*>(&cand.addr)->sin_addr.s_addr);
+                            bool bound = false;
+                            for (const auto& candidate : m_LanCandidates)
+                            {
+                                if (!candidate.route.Reaches(ip)) continue;
+                                bound |= RawSendTo(candidate.sock, cand.addr, cand.addrLen, punchPkt, sizeof(punchPkt));
+                            }
+                            if (bound) continue;
+                        }
+#endif
+                        if (m_Sock4 >= 0 && !RawSendTo(m_Sock4, cand.addr, cand.addrLen, punchPkt, sizeof(punchPkt)))
+                        {
+                            ++txFailCount;
+                            if (errno != 0) lastTxErr = errno;
+                        }
                     }
                 }
                 if (m_BackgroundProbe && !peerCandidates.empty())
@@ -1899,6 +1960,9 @@ namespace osmium::mobile
 
             pfds.clear();
             pfds.push_back({m_Sock4, POLLIN, 0});
+#if defined(__ANDROID__) || defined(OSMIUM_OHOS_CLIENT) || defined(OSMIUM_IOS_CLIENT)
+            for (const auto& candidate : m_LanCandidates) pfds.push_back({candidate.sock, POLLIN, 0});
+#endif
             if (useIPv6)
             {
                 pfds.push_back({m_Sock6, POLLIN, 0});
@@ -1954,6 +2018,13 @@ namespace osmium::mobile
                             buf[6] == static_cast<uint8_t>(RemoteRole()))
                         {
                             if (IsOnLinkIPv6Peer(from)) continue;
+#if defined(__ANDROID__) || defined(OSMIUM_OHOS_CLIENT) || defined(OSMIUM_IOS_CLIENT)
+                            if (std::any_of(m_LanCandidates.begin(), m_LanCandidates.end(), [&](const auto& candidate)
+                            {
+                                return candidate.sock == rs && (from.ss_family != AF_INET ||
+                                    !candidate.route.Reaches(ntohl(reinterpret_cast<const sockaddr_in*>(&from)->sin_addr.s_addr)));
+                            })) continue;
+#endif
                             int tier = ClassifySockAddrTier(from);
                             for (const auto& c : peerCandidates)
                             {
@@ -2073,6 +2144,15 @@ namespace osmium::mobile
             return false;
         }
 
+#if defined(__ANDROID__) || defined(OSMIUM_OHOS_CLIENT) || defined(OSMIUM_IOS_CLIENT)
+        for (const auto& candidate : m_LanCandidates)
+        {
+            if (candidate.sock != bestSock) continue;
+            m_ActiveLanRoute = candidate.route;
+            bestTier = 1;
+            break;
+        }
+#endif
         bool wonOnExtraV6 = false;
         uint16_t wonExtraV6Port = 0;
         for (const auto& bv : m_ExtraV6Socks)
@@ -2088,7 +2168,7 @@ namespace osmium::mobile
         if (wonOnExtraV6)
         {
             CloseExtraSockets();
-            CloseExtraV6Sockets(bestSock);
+            CloseBoundSockets(bestSock);
             if (m_Sock4 >= 0) ::close(m_Sock4);
             if (m_Sock6 >= 0 && m_Sock6 != bestSock) ::close(m_Sock6);
             m_Sock4 = -1;
@@ -2098,9 +2178,8 @@ namespace osmium::mobile
         }
         else if (bestSock != m_Sock4 && bestSock != m_Sock6)
         {
-            // A symmetric-NAT extra socket won: it becomes the IPv4 data socket.
             CloseExtraSockets(bestSock);
-            CloseExtraV6Sockets();
+            CloseBoundSockets(bestSock);
             if (m_Sock4 >= 0) ::close(m_Sock4);
             if (m_Sock6 >= 0) ::close(m_Sock6);
             m_Sock6 = -1;
@@ -2110,12 +2189,12 @@ namespace osmium::mobile
             socklen_t laLen = sizeof(la);
             if (::getsockname(bestSock, reinterpret_cast<sockaddr*>(&la), &laLen) == 0)
                 m_LocalPort4 = ntohs(la.sin_port);
-            LOGI("Symmetric NAT punch won on an extra socket (local port %u)", m_LocalPort4);
+            LOGI("IPv4 punch won on a bound socket (local port %u)", m_LocalPort4);
         }
         else
         {
             CloseExtraSockets();
-            CloseExtraV6Sockets();
+            CloseBoundSockets();
         }
 
         for (int i = 0; i < 3; ++i)
@@ -2181,7 +2260,7 @@ namespace osmium::mobile
         m_UdpConnected.store(false, std::memory_order_release);
         m_PunchAttemptCount = 0;
         CloseExtraSockets();
-        CloseExtraV6Sockets();
+        CloseBoundSockets();
         if (m_PortMap.mapped)
         {
             portmap::PortMapResult pm = m_PortMap;
@@ -3011,6 +3090,10 @@ namespace osmium::mobile
         {
             std::lock_guard<std::mutex> pl(m_PeerAddrMutex);
             if (from.ss_family != m_PeerAddr.ss_family) return;
+#if defined(__ANDROID__) || defined(OSMIUM_OHOS_CLIENT) || defined(OSMIUM_IOS_CLIENT)
+            if (m_ActiveLanRoute.network && (from.ss_family != AF_INET ||
+                !m_ActiveLanRoute.Reaches(ntohl(reinterpret_cast<const sockaddr_in*>(&from)->sin_addr.s_addr)))) return;
+#endif
             if (m_QualityProbe && IsSameAddr(from, m_PeerAddr)) return;
             oldEp = SockAddrToString(m_PeerAddr);
             newEp = SockAddrToString(from);
@@ -3769,7 +3852,7 @@ namespace osmium::mobile
         if (m_Sock4 == won) m_Sock4 = -1;
         if (m_Sock6 == won) m_Sock6 = -1;
         CloseExtraSockets(won);
-        CloseExtraV6Sockets(won);
+        CloseBoundSockets(won);
         m_Connected.store(false, std::memory_order_release);
         return won;
     }
@@ -3795,6 +3878,9 @@ namespace osmium::mobile
 
         {
             std::lock_guard<std::mutex> pl(m_PeerAddrMutex);
+#if defined(__ANDROID__) || defined(OSMIUM_OHOS_CLIENT) || defined(OSMIUM_IOS_CLIENT)
+            m_ActiveLanRoute = probe.m_ActiveLanRoute;
+#endif
             m_PeerAddr = peerAddr;
             m_PeerAddrLen = peerLen;
         }

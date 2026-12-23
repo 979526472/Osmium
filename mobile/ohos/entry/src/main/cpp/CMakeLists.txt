@@ -31,6 +31,7 @@ add_library(osmium_mobile_engine SHARED
     "${CLIENT}/MobileTransport.cpp"
     "${CLIENT}/MobileCrypto.cpp"
     "${CLIENT}/MobileLan.cpp"
+    "${CLIENT}/MobileLanRoute.cpp"
     "${CLIENT}/VideoReassembler.cpp"
     "${CLIENT}/OsmiumMobileApi.cpp")
 target_compile_definitions(osmium_mobile_engine PRIVATE OSMIUM_OHOS_CLIENT=1)
@@ -38,7 +39,7 @@ target_include_directories(osmium_mobile_engine PRIVATE . compat "${CLIENT}" "${
 target_link_libraries(osmium_mobile_engine PRIVATE
     mbedtls mbedx509 mbedcrypto opus
     libhilog_ndk.z.so libnative_window.so libnative_media_vdec.so
-    libnative_media_codecbase.so libnative_media_core.so libohaudio.so)
+    libnative_media_codecbase.so libnative_media_core.so libohaudio.so libnet_connection.so)
 target_link_options(osmium_mobile_engine PRIVATE -Wl,--no-undefined -Wl,--exclude-libs,ALL)
 
 if(CMAKE_HOST_WIN32)

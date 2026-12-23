@@ -134,6 +134,13 @@ OSMIUM_MOBILE_API int32_t OsmiumMobile_CreateTransport(
     int32_t jsonCap);
 
 OSMIUM_MOBILE_API int32_t OsmiumMobile_LanInterfaces(uint8_t* output, int32_t capacity);
+#if defined(__ANDROID__) || defined(OSMIUM_OHOS_CLIENT) || defined(OSMIUM_IOS_CLIENT)
+OSMIUM_MOBILE_API void OsmiumMobile_SetLanProxyBypass(int32_t enabled);
+OSMIUM_MOBILE_API int32_t OsmiumMobile_NeedsLanRoute(uint32_t local);
+OSMIUM_MOBILE_API int32_t OsmiumMobile_BindLanDatagram(int32_t fd, uint32_t local);
+OSMIUM_MOBILE_API int32_t OsmiumMobile_OpenLanTcp(uint32_t local, uint32_t peer, uint16_t port,
+                                                int32_t timeoutMs, const char* path);
+#endif
 OSMIUM_MOBILE_API int32_t OsmiumMobile_GenerateLanIdentity(uint8_t* output, int32_t capacity);
 OSMIUM_MOBILE_API int32_t OsmiumMobile_CheckLanCertificate(const uint8_t* der, int32_t length);
 OSMIUM_MOBILE_API void* OsmiumMobile_CreateLanTransport(uint32_t address, uint16_t* port);

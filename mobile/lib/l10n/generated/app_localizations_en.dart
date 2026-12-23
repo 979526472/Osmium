@@ -1786,6 +1786,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get conservativePunching => 'Conservative punching';
 
   @override
+  String get bypassLocalProxy => 'Bypass local proxy';
+
+  @override
+  String get bypassLocalProxyHint =>
+      'Prefer Wi-Fi or Ethernet for LAN connections. If you still cannot connect, allow local network access in your VPN settings.';
+
+  @override
   String get ipv6Direct => 'IPv6 direct connections';
 
   @override

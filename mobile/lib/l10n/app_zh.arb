@@ -558,6 +558,8 @@
   "sessionDirectSwitching": "正在尝试直连",
   "sessionDirectSwitched": "已切换到直连",
   "sessionDirectSwitchFailed": "暂时无法直连，继续使用中转",
+  "bypassLocalProxy": "绕过本地代理",
+  "bypassLocalProxyHint": "局域网直连优先使用Wi-Fi或有线网络。若仍无法连接，请在VPN中允许访问局域网。",
   "ipv6Direct": "IPv6直连",
   "ipv6DirectHint": "双方都开启后，新连接才可使用IPv6直连。默认使用IPv4 P2P，局域网始终使用IPv4。",
   "conservativePunching": "保守打洞模式",
